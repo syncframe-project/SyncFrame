@@ -1,0 +1,28 @@
+# User runtime files & local caches
+app/syncframe_config.json
+app/phonehub_config.json
+app/syncframe_error.log
+app/SyncFrame_DiagReport.txt
+app/SyncFrame_AI_Guide.txt
+SHA256SUMS.txt
+*.dll
+*.tmp
+SyncFrame.exe
+
+# Runtime directories
+app/logs/
+app/backups/
+app/audio_cache/
+app/wallpapers/
+app/dev/modules/
+
+# Third-party binaries (never commit adb/scrcpy)
+app/bin/*.exe
+app/bin/*.dll
+app/bin/scrcpy-server
+app/bin/*.vbs
+adb.exe
+scrcpy.exe
+scrcpy-server
+clip
+clip.jar

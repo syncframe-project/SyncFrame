@@ -1,9 +1,9 @@
-﻿# SyncFrame v1.0.0 Release Integrity & Checksum Verifier
+﻿# SyncFrame v1.0.4 Release Integrity & Checksum Verifier
 param([string]$AppDir = (Split-Path $PSScriptRoot -Parent))
 
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path $AppDir -Parent
-Write-Host "=== SyncFrame v1.0.0 Release Verification ===" -ForegroundColor Cyan
+Write-Host "=== SyncFrame v1.0.4 Release Verification ===" -ForegroundColor Cyan
 
 $targets = @(
     @{ Base=$RootDir; Rel="SyncFrame.exe" },

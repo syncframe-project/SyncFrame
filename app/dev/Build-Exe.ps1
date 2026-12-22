@@ -23,8 +23,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("SyncFrame")]
 [assembly: AssemblyProduct("SyncFrame")]
 [assembly: AssemblyDescription("Zero-Footprint Android to Windows Companion Suite")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
 
 static class SyncFrameLauncher {
     [STAThread]

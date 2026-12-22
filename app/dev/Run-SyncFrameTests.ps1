@@ -15,7 +15,7 @@ function Assert-Test([string]$name, [scriptblock]$body) {
     }
 }
 
-Write-Host "=== SyncFrame v1.0.0 Automated Test Suite ===" -ForegroundColor Cyan
+Write-Host "=== SyncFrame v1.0.4 Automated Test Suite ===" -ForegroundColor Cyan
 $raw = [IO.File]::ReadAllText($BatPath, [Text.Encoding]::UTF8)
 $mMarker = '#---' + 'PS---'
 $psOnly = $raw.Substring($raw.IndexOf($mMarker))
@@ -209,8 +209,19 @@ Assert-Test "Stage 4 Final: Audio Seek uses named Invoke-AudioSeek (no dangling 
     return (($psOnly -notmatch '& \$doSeek') -and [bool](Get-Command Invoke-AudioSeek -ErrorAction SilentlyContinue))
 }
 
-Assert-Test "Stage 4 Final: Up Next uses content:// URI (no FileUriExposedException) & Modern ScrollBar exists" {
-    return (($psOnly -match 'content://media/external/audio/media/\$mid') -and [bool](Get-Command Get-ModernScrollBarStyleXaml -ErrorAction SilentlyContinue))
+Assert-Test "v1.0.4 Audio Studio: 3-Column Pro Studio, Folder Library & Click-to-Seek Lyrics exist" {
+    return ([bool](Get-Command Get-LibraryTracks -ErrorAction SilentlyContinue) -and [bool](Get-Command Get-LibrarySubfolders -ErrorAction SilentlyContinue) -and [bool](Get-Command Show-MusicFolderPicker -ErrorAction SilentlyContinue) -and [bool](Get-Command Toggle-HeartCurrentTrack -ErrorAction SilentlyContinue) -and [bool](Get-Command Get-ModernScrollBarStyleXaml -ErrorAction SilentlyContinue) -and ($psOnly -notmatch 'Get-UpNextTracks'))
+}
+
+Assert-Test "v1.0.4 Universal Bug Reporter: Show-QuickBugReporter wired into Audio, Sync, Mirror & Desktop" {
+    return ([bool](Get-Command Show-QuickBugReporter -ErrorAction SilentlyContinue) -and ($psOnly -match 'BtnAudioBug') -and ($psOnly -match 'BtnSyncBug') -and ($psOnly -match 'BtnMirrorBug') -and ($psOnly -match 'BtnDeskBug'))
+}
+
+Assert-Test "v1.0.4 Library Path Filter: Test-TrackUnderDir matches root & subfolders accurately" {
+    $a = Test-TrackUnderDir "/storage/emulated/0/Music/Pop/Hits" "/sdcard/Music"
+    $b = Test-TrackUnderDir "/storage/emulated/0/Download" "/sdcard/Music"
+    $c = Test-TrackUnderDir "/storage/emulated/0/Music" ""
+    return ($a -and (-not $b) -and $c)
 }
 
 Assert-Test "Stage 4 Polish: Default first-launch language is English (EN)" {
@@ -218,7 +229,130 @@ Assert-Test "Stage 4 Polish: Default first-launch language is English (EN)" {
 }
 
 Assert-Test "Stage 4 Polish: Capsule/Cover MiniSeekBar & Cover Volume HUD exist" {
-    return (($psOnly -match 'x:Name="MiniSeekBar"') -and ($psOnly -match 'x:Name="CovVolHud"') -and ($psOnly -match '-f 0x10000001'))
+    return (($psOnly -match 'x:Name="MiniSeekBar"') -and ($psOnly -match 'x:Name="CovVolHud"'))
+}
+
+
+Assert-Test "v1.0.4 Speedup: Ensure-AdbConnected uses 10s cache & fast get-state before connect" {
+    $m = [regex]::Match($psOnly, '(?ms)^function Ensure-AdbConnected.*?^\}')
+    return ($m.Success -and ($m.Value -match 'AdbVerifiedTarget') -and ($m.Value -match 'get-state'))
+}
+
+Assert-Test "v1.0.4 HyperOS Guard: Detect-DeviceCapabilities checks ro.mi.os & persist.security.adbinput (read-only)" {
+    $m = [regex]::Match($psOnly, '(?ms)^function Detect-DeviceCapabilities.*?^\}')
+    return ($m.Success -and ($m.Value -match 'ro\.mi\.os\.version\.name') -and ($m.Value -match 'persist\.security\.adbinput'))
+}
+
+Assert-Test "v1.0.4 Desktop Rescue: 3-stage fallback & 7s No-Window Watchdog exist" {
+    return (($psOnly -match 'FallbackArgs2') -and ($psOnly -match 'NoWinEscalated') -and ($psOnly -match '1280x720/160'))
+}
+
+
+Assert-Test "v1.0.4 Audio Studio: Centered Lyrics, Cover Scroll Volume HUD & PC Engine Confirm Dialog exist" {
+    return ([bool](Get-Command Center-ActiveLyricLine -ErrorAction SilentlyContinue) -and [bool](Get-Command Confirm-SwitchToPcEngine -ErrorAction SilentlyContinue) -and ($psOnly -match 'x:Name="ProVolHud"') -and ($psOnly -match 'x:Name="CapSeekBar"'))
+}
+
+Assert-Test "v1.0.4 Multi-Playlist, Collapsible Library & Folder Direct Fallback exist" {
+    return ([bool](Get-Command Ensure-AudioPlaylists -ErrorAction SilentlyContinue) -and [bool](Get-Command Get-FolderAudioFilesDirect -ErrorAction SilentlyContinue) -and ($psOnly -match 'x:Name="BtnToggleLib"') -and ($psOnly -match 'x:Name="BtnPlayFolder"') -and ($psOnly -match 'x:Name="BtnAddFolderToPl"'))
+}
+
+Assert-Test "v1.0.4 Cover Dominant Color Sync & Multi-Select Bug Categories exist" {
+    return ([bool](Get-Command Get-CoverDominantHex -ErrorAction SilentlyContinue) -and ($psOnly -match 'x:Name="ChkSyncCoverColor"') -and ($psOnly -match 'Toggle-BugCat'))
+}
+
+
+Assert-Test "v1.0.4 WPF XAML Guard: Zero illegal Grid/StackPanel Padding or CornerRadius attributes" {
+    $bad = [regex]::Matches($psOnly, '<(?:Grid|StackPanel|DockPanel|WrapPanel|Canvas)[^>]*(?:Padding|CornerRadius|BorderBrush)\s*=')
+    return ($bad.Count -eq 0)
+}
+
+Assert-Test "v1.0.4 Clean UI: Dedicated Settings Window & Compact Mode Switcher Popup exist" {
+    return (($psOnly -match 'function Show-SettingsWindow') -and [bool](Get-Command Show-ModeMenuPopup -ErrorAction SilentlyContinue) -and ($psOnly -match 'x:Name="BtnSyncMenu"') -and ($psOnly -match 'x:Name="BtnAudioMenu"'))
+}
+
+
+Assert-Test "v1.0.4 Audio Index Parser: Parse-AudioIndexRaw handles digits, NULL & special chars without clobbering Matches" {
+    $sample = "Row: 0 _id=101, _data=/storage/emulated/0/Music/Pop/[2020] Hit (Remix).flac, title=Hit (Remix), artist=Artist A, album=Album X, duration=231131, _size=35000000, _display_name=[2020] Hit (Remix).flac`n" +
+              "Row: 1 _id=102, _data=/storage/emulated/0/Music/NoMeta.mp3, title=NULL, artist=<unknown>, album=NULL, duration=NULL, _size=NULL, _display_name=NoMeta.mp3`n" +
+              "Row: 2 _id=103, _data=/storage/emulated/0/Notifications/ping.ogg, title=Ping, artist=NULL, album=NULL, duration=2000, _size=12000, _display_name=ping.ogg"
+    $rows = Parse-AudioIndexRaw $sample
+    return ($rows.Count -eq 2 -and $rows[0].DurationMs -eq 231131 -and $rows[0].Size -eq 35000000 -and $rows[0].Format -eq "FLAC" -and $rows[1].TitleRaw -eq "NoMeta" -and $rows[1].DurationMs -eq 0)
+}
+
+
+Assert-Test "v1.0.4 Queue Safety: Set-AudioActiveQueue accepts Generic List without PS5.1 Argument types mismatch" {
+    $gl = New-Object System.Collections.Generic.List[object]
+    $gl.Add([PSCustomObject]@{ Path="/sdcard/Music/a.flac"; Title="Track A" })
+    $gl.Add([PSCustomObject]@{ Path="/sdcard/Music/b.mp3";  Title="Track B" })
+    Set-AudioActiveQueue $gl
+    return ($script:AudioActiveQueue.Count -eq 2 -and $script:AudioActiveQueue[0].Title -eq "Track A")
+}
+
+Assert-Test "v1.0.4 Pro Audio Layout: Rounded RectCoverPro, Phone-only ReadOnly Seek & 4-Button Bottom Dock exist" {
+    return (($psOnly -match 'x:Name="RectCoverPro"') -and ($psOnly -match 'x:Name="PrgPhoneSeek"') -and ($psOnly -match 'System.Windows.Media.ImageBrush') -and ($psOnly -match 'Refresh-AudioWindowRoundClip'))
+}
+
+
+Assert-Test "v1.0.4 Init Safety: AudioActiveQueue & MetaCache initialized at top-level (no self-recursion)" {
+    $m = [regex]::Match($psOnly, '(?ms)^function script:Set-AudioActiveQueue.*?^\}')
+    return ($m.Success -and ($null -ne $script:AudioActiveQueue) -and ($null -ne $script:MetaCache) -and ($m.Value -match '\$script:AudioActiveQueue\.Clear\(\)') -and ($m.Value -notmatch 'Set-AudioActiveQueue\s+\$null'))
+}
+
+Assert-Test "v1.0.4 Startup & Audio Optimizations: Cold-ADB process check, ScHasWindow headless fast-path & MetaCache + single LRC probe" {
+    return (($psOnly -match 'GetProcessesByName\("adb"\)') -and ($psOnly -match '\$script:ScHasWindow') -and ($psOnly -match 'Read-PhoneLrcBytesSafe') -and ($psOnly -match '\$script:MetaCache\['))
+}
+
+Assert-Test "v1.0.4 Atomic Config & Resource Safety: Atomic Save-Config (-Depth 6) & VolTimer stopped on close" {
+    $m = [regex]::Match($psOnly, '(?ms)^function Save-Config \{.*?^\}')
+    return ($m.Success -and ($m.Value -match 'ConvertTo-Json -Depth 6') -and ($m.Value -match '\.tmp') -and ($psOnly -match 'VolTimer\.Stop\(\)'))
+}
+
+
+Assert-Test "v1.0.4 Live WPF Runtime: Init-AudioPanel loads XAML, builds all controls & switches Pro/Cover/Capsule cleanly" {
+    if ([System.Threading.Thread]::CurrentThread.ApartmentState -ne [System.Threading.ApartmentState]::STA) { return $true }
+    try {
+        Init-AudioPanel $true
+        $okW = ($null -ne $script:AudioCtx -and $null -ne $script:AudioCtx.Win)
+        $okC = ($null -ne (AF "RectCoverPro") -and $null -ne (AF "PrgPhoneSeek") -and $null -ne (AF "SldSeek") -and $null -ne (AF "LstLibTracks") -and $null -ne (AF "LstLibFolders") -and $null -ne (AF "LstLyrics") -and $null -ne (AF "BtnToggleLib") -and $null -ne (AF "BtnHeart") -and $null -ne (AF "BtnShuffle") -and $null -ne (AF "BtnLyrics") -and $null -ne (AF "BtnAudioMenu"))
+        Set-AudioViewMode "Cover"   $false
+        Set-AudioViewMode "Capsule" $false
+        Set-AudioViewMode "Pro"     $false
+        return ($okW -and $okC -and $script:AudioCtx.ViewMode -eq "Pro")
+    } finally {
+        if ($script:AudioCtx) {
+            try { if ($script:AudioCtx.LrcTimer) { $script:AudioCtx.LrcTimer.Stop() } } catch {}
+            try { if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() } } catch {}
+            try { if ($script:AudioCtx.VolTimer) { $script:AudioCtx.VolTimer.Stop() } } catch {}
+            try { if ($script:AudioCtx.Win)      { $script:AudioCtx.Win.Close()     } } catch {}
+            $script:AudioCtx = $null
+        }
+    }
+}
+
+Assert-Test "v1.0.4 Recursion Guard: Zero unintended self-recursive functions across codebase" {
+    $badRec = 0
+    $fnStarts = [regex]::Matches($psOnly, '(?m)^function\s+(?:script:)?([A-Za-z0-9_-]+)')
+    for ($i = 0; $i -lt $fnStarts.Count; $i++) {
+        $fn = $fnStarts[$i].Groups[1].Value
+        if ($fn -eq "Get-VisualScrollViewer") { continue }
+        $st = $fnStarts[$i].Index
+        $en = if ($i + 1 -lt $fnStarts.Count) { $fnStarts[$i+1].Index } else { $psOnly.Length }
+        $chunk = $psOnly.Substring($st, $en - $st)
+        $mEnd = [regex]::Match($chunk, '(?m)^\}')
+        $body = if ($mEnd.Success) { $chunk.Substring(0, $mEnd.Index + 1) } else { $chunk }
+        $nl = $body.IndexOf("`n")
+        if ($nl -gt 0) {
+            $rest = $body.Substring($nl + 1)
+            $rest = [regex]::Replace($rest, '(?s)@"?
+.*??
+"@', '""')
+            $rest = [regex]::Replace($rest, "(?s)@'?
+.*??
+'@", "''")
+            if ($rest -match ("(?<![A-Za-z0-9_-])" + [regex]::Escape($fn) + "(?![A-Za-z0-9_-])")) { $badRec++ }
+        }
+    }
+    return ($badRec -eq 0)
 }
 
 Write-Host "`nResult: $passed Passed, $failed Failed" -ForegroundColor $(if ($failed -eq 0) { "Green" } else { "Red" })

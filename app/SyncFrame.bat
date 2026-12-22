@@ -8,7 +8,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 #=== [PART-01: CORE, UNIFIED NATIVE DLL, GLASS, DRAG & VECTOR ICONS] ===
 #--- [SUB-01.1: PATHS, VERSION, LOGGING & ERROR HANDLER] ---
 $script:AppName            = "SyncFrame"
-$script:AppVersion         = "v1.0.0"
+$script:AppVersion         = "v1.0.4"
 $script:LogFile            = Join-Path $global:BaseDir "syncframe_error.log"
 $script:LogDir             = Join-Path $global:BaseDir "logs"
 $script:JsonlCleaned       = $false
@@ -62,7 +62,10 @@ $script:AdbStats           = @{ Total = 0; Failed = 0; Timeouts = 0; LastErr = "
 $script:LastAdbResult      = $null
 $script:ScErrTask          = $null
 $script:ScIntentionalStop  = $false
-$script:ScLaunchMeta       = @{ PrimaryArgs = ""; FallbackArgs = ""; Mode = ""; Hidden = $false }
+$script:ScLaunchMeta       = @{ PrimaryArgs = ""; FallbackArgs = ""; FallbackArgs2 = ""; Mode = ""; Hidden = $false }
+$script:AdbVerifiedTarget  = ""
+$script:AdbVerifiedAt      = [DateTime]::MinValue
+$script:LastProbeRttMs     = -1
 $script:ScRecoverAttempts  = 0
 $script:ScLastStderr       = ""
 $script:ScLastExitCode     = 0
@@ -77,9 +80,18 @@ $script:LocalTrackPath     = ""
 $script:LocalTrackKey      = ""
 $script:LocalCacheJob      = $null
 $script:LocalCacheTarget   = $null
-$script:ThumbBgJob         = $null
-$script:ThumbBgQueue       = New-Object System.Collections.Generic.List[object]
 $script:DacWin             = $null
+$script:BugWin             = $null
+$script:MusicFolderWin     = $null
+$script:ConfirmWin         = $null
+$script:ModeMenuWin        = $null
+$script:SettingsWin        = $null
+$script:AudioActiveQueue   = New-Object System.Collections.ArrayList
+$script:LibRefreshing      = $false
+$script:MetaCache          = @{}
+$script:ScHasWindow        = $false
+$script:LogDirReady        = $false
+$script:LogWriteCount      = 0
 
 function Write-PhoneHubLog([string]$level, [string]$source, [string]$message, [string]$detail = "") {
     try {
@@ -91,14 +103,18 @@ function Write-PhoneHubLog([string]$level, [string]$source, [string]$message, [s
             if ($script:DiagEvents.Count -ge 250) { $script:DiagEvents.RemoveAt(0) }
             $script:DiagEvents.Add($line)
         }
-        if ((Test-Path $script:LogFile) -and ((Get-Item $script:LogFile).Length -gt 524288)) {
+        $script:LogWriteCount++
+        if (($script:LogWriteCount % 20) -eq 1 -and (Test-Path $script:LogFile) -and ((Get-Item $script:LogFile).Length -gt 524288)) {
             $tail = Get-Content $script:LogFile -Tail 250 -Encoding UTF8
             $tail | Set-Content $script:LogFile -Encoding UTF8
         }
         Add-Content -Path $script:LogFile -Value $line -Encoding UTF8
 
         # ثبت ساختاریافته روزانه (JSONL) با نگهداری ۷ روزه برای حفظ رویدادهای ابتدای سشن
-        if (-not (Test-Path $script:LogDir)) { New-Item -ItemType Directory -Path $script:LogDir -Force | Out-Null }
+        if (-not $script:LogDirReady) {
+            if (-not (Test-Path $script:LogDir)) { New-Item -ItemType Directory -Path $script:LogDir -Force | Out-Null }
+            $script:LogDirReady = $true
+        }
         if (-not $script:JsonlCleaned) {
             $script:JsonlCleaned = $true
             $cutoff = $now.AddDays(-7)
@@ -1197,6 +1213,7 @@ $script:DeviceCaps = [PSCustomObject]@{
     AndroidVer = ""; Sdk = 0
     HasDisplayPowerCmd = $true; HasUhid = $true; HasNewDisplay = $true
     HasNoWindow = $true; HasAudioForward = $true; HasMonet = $true; HasTaskResize = $true; HasNotifPost = $true
+    IsHyperOS = $false; HyperOsVer = ""; AdbInputOk = $true
 }
 
 $script:EaseOutCubic = New-Object System.Windows.Media.Animation.CubicEase
@@ -1468,6 +1485,11 @@ $script:VectorIcons = @{
     External  = "M14,3 H21 V10 M10,14 L21,3 M19,14 V19 A2,2 0 0 1 17,21 H5 A2,2 0 0 1 3,19 V7 A2,2 0 0 1 5,5 H10"
     Capsule   = "M6,8 H18 A4,4 0 0 1 18,16 H6 A4,4 0 0 1 6,8 Z M8,12 H11 M15,12 H16.5"
     Usb       = "M12,3 V18 M12,3 L9.5,6 H14.5 Z M12,15 L7.5,11.5 V9 M12,13 L16.5,10 V8 M6,7.5 A1.5,1.5 0 1 0 9,7.5 A1.5,1.5 0 1 0 6,7.5 M15,6.5 H18 V9.5 H15 Z M10.5,19.5 A1.5,1.5 0 1 0 13.5,19.5 A1.5,1.5 0 1 0 10.5,19.5"
+    Heart     = "M12,21 C12,21 4,15.3 4,9.5 A4.5,4.5 0 0 1 12,6.7 A4.5,4.5 0 0 1 20,9.5 C20,15.3 12,21 12,21 Z"
+    Shuffle   = "M16,3 H21 V8 M4,20 L21,3 M21,16 V21 H16 M15,15 L21,21 M4,4 L9,9"
+    Back      = "M19,12 H5 M11,18 L5,12 L11,6"
+    Menu      = "M4,7 H20 M4,12 H20 M4,17 H20"
+    CoverArt  = "M4,4 H20 V20 H4 Z M8,15 L11,12 L14,15 L17,11 L20,15 M9,9 A1.2,1.2 0 1 0 9.01,9"
 }
 
 function Get-ModernScrollBarStyleXaml($T) {
@@ -1665,6 +1687,302 @@ function Export-SafeDiagnosticReport([string]$curIp = "") {
     try { [System.Windows.Clipboard]::SetText($report) } catch {}
     return @{ Path = $script:DiagFile; Text = $report }
 }
+
+# گزارشگر سریع باگ در همه حالت‌ها (Mirror / Desktop / Audio / Sync / Launcher) با جمع‌آوری خودکار کانتکست و ماسک حریم خصوصی
+function Get-VisualScrollViewer($depObj) {
+    if ($null -eq $depObj) { return $null }
+    if ($depObj -is [System.Windows.Controls.ScrollViewer]) { return $depObj }
+    try {
+        $cnt = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($depObj)
+        for ($i = 0; $i -lt $cnt; $i++) {
+            $ch = [System.Windows.Media.VisualTreeHelper]::GetChild($depObj, $i)
+            $res = Get-VisualScrollViewer $ch
+            if ($null -ne $res) { return $res }
+        }
+    } catch {}
+    return $null
+}
+
+function Build-ModeBugContext([string]$activeMode) {
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("ActiveMode: $activeMode | App: $($script:AppName) $($script:AppVersion)")
+    if ($script:DeviceCaps -and $script:DeviceCaps.Detected) { [void]$sb.AppendLine((Get-DeviceCapsSummary)) }
+    if ($script:Session) {
+        [void]$sb.AppendLine("FSM: State=$($script:Session.State) | Mode=$($script:Session.Mode) | Recoveries=$($script:Session.RecoveryCount) | LastScExit=$($script:ScLastExitCode)")
+        if ($script:ScLastStderr) { [void]$sb.AppendLine("LastScrcpyStderr: $($script:ScLastStderr)") }
+    }
+    if ($script:AdbStats) {
+        [void]$sb.AppendLine("ADB: Total=$($script:AdbStats.Total) | Failed=$($script:AdbStats.Failed) | Timeouts=$($script:AdbStats.Timeouts) | LastErr=$($script:AdbStats.LastErr)")
+    }
+    if ($activeMode -eq "Audio" -and $script:AudioCtx) {
+        $ac = $script:AudioCtx
+        [void]$sb.AppendLine("AudioState: PlayMode=$($script:Cfg.AudioPlayMode) | View=$($ac.ViewMode) | LibOpen=$($script:Cfg.AudioLibOpen) | LyricsOpen=$($script:Cfg.AudioLyricsOpen) | CoverColor=$($script:Cfg.SyncCoverColor) | Shuffle=$($script:Cfg.AudioShuffle) | Playing=$($ac.IsPlaying) | PosMs=$($ac.PosMs)/$($ac.DurationMs) | LyricsCount=$($ac.Lyrics.Count) | LibRoot=$($script:Cfg.MusicRootDir)")
+    } elseif ($activeMode -eq "Desktop" -and $script:DeskCtx) {
+        $dc = $script:DeskCtx
+        [void]$sb.AppendLine("DesktopState: Profile=$($script:Cfg.DeskProfile) | VirtDispId=$($dc.VirtDispId) | HasScHwnd=$($dc.ScHwnd -ne [IntPtr]::Zero) | Full=$($dc.IsFull) | H265=$($script:Cfg.UseH265)")
+    } elseif ($activeMode -eq "Mirror" -and $script:MirrorCtx) {
+        [void]$sb.AppendLine("MirrorState: HasScHwnd=$($script:MirrorCtx.ScHwnd -ne [IntPtr]::Zero) | Pinned=$($script:MirrorCtx.Pinned) | Quality=$($script:ActiveQualityInfo)")
+    }
+    return (Mask-SensitiveText ($sb.ToString().TrimEnd()))
+}
+
+function Show-QuickBugReporter([string]$activeMode = "General") {
+    try {
+        if ($script:BugWin -ne $null) { try { $script:BugWin.Close() } catch {}; $script:BugWin = $null }
+        $T = Get-ThemeTokens; $fa = ($script:Cfg.Lang -eq "FA")
+        $icoBug = Get-PhoneHubIconXaml "Debug"    15 $T.Primary 1.9
+        $icoCl  = Get-PhoneHubIconXaml "Close"    11 $T.OnErrCont 2.0
+        $icoExt = Get-PhoneHubIconXaml "External" 12 $T.OnSurface 1.85
+        $sbStyle = Get-ModernScrollBarStyleXaml $T
+
+        [xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SyncFrame Quick Bug Reporter" Width="500" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
+        AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False" FontFamily="Segoe UI, Tahoma">
+<Border CornerRadius="$($T.CardRadius)" BorderThickness="1.3" Padding="17">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBg)" Offset="0"/><GradientStop Color="$($T.WinBg2)" Offset="1"/></LinearGradientBrush></Border.Background>
+    <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBorder)" Offset="0"/><GradientStop Color="$($T.WinBorder2)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+    <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.6" Color="Black"/></Border.Effect>
+    <Border.Resources>
+        $sbStyle
+        <Style x:Key="BBtn" TargetType="Button"><Setter Property="Height" Value="34"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="10.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="12" Padding="11,0"><Grid><Border x:Name="hov" Background="#22FFFFFF" CornerRadius="12" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+        <Style x:Key="CatChip" TargetType="Button"><Setter Property="Height" Value="25"/><Setter Property="Padding" Value="9,0"/><Setter Property="Margin" Value="0,0,5,5"/><Setter Property="Background" Value="$($T.SurfaceHigh)"/><Setter Property="Foreground" Value="$($T.OnSurface)"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="9.6"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"><Grid><Border x:Name="hov" Background="#22FFFFFF" CornerRadius="10" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    </Border.Resources>
+    <StackPanel x:Name="BugRoot">
+        <Grid Margin="0,0,0,10" Cursor="SizeAll">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="30" Height="30" CornerRadius="10" Background="$($T.SurfaceHigh)" Margin="0,0,8,0"><Grid HorizontalAlignment="Center" VerticalAlignment="Center">$icoBug</Grid></Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="LblBugTitle" Foreground="$($T.OnSurface)" FontSize="13.8" FontWeight="Bold"/>
+                    <TextBlock x:Name="TxtBugModeBadge" Foreground="$($T.Primary)" FontSize="9.2" FontWeight="SemiBold"/>
+                </StackPanel>
+            </StackPanel>
+            <Button x:Name="BtnBugClose" HorizontalAlignment="Right" Width="26" Height="26" Background="$($T.ErrCont)" Style="{StaticResource BBtn}" Padding="0">$icoCl</Button>
+        </Grid>
+
+        <TextBlock x:Name="LblBugCat" Foreground="$($T.OnSurfaceVar)" FontSize="9.8" FontWeight="SemiBold" Margin="2,0,2,5"/>
+        <WrapPanel x:Name="BugCatWrap" Margin="0,0,0,6">
+            <Button x:Name="CatDesk"  Tag="Desktop / DeX"    Content="Desktop / DeX"  Style="{StaticResource CatChip}"/>
+            <Button x:Name="CatMir"   Tag="Mirror / Input"   Content="Mirror / Input" Style="{StaticResource CatChip}"/>
+            <Button x:Name="CatAud"   Tag="Audio / Lyrics"   Content="Audio / Lyrics" Style="{StaticResource CatChip}"/>
+            <Button x:Name="CatFile"  Tag="File Transfer"    Content="File Transfer"  Style="{StaticResource CatChip}"/>
+            <Button x:Name="CatPerf"  Tag="Lag / Startup"    Content="Lag / Startup"  Style="{StaticResource CatChip}"/>
+            <Button x:Name="CatUi"    Tag="UI / Crash"       Content="UI / Crash"     Style="{StaticResource CatChip}"/>
+        </WrapPanel>
+
+        <TextBlock x:Name="LblBugDesc" Foreground="$($T.OnSurfaceVar)" FontSize="9.8" FontWeight="SemiBold" Margin="2,0,2,5"/>
+        <TextBox x:Name="TxtBugDesc" Height="96" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                 Background="$($T.SurfaceLow)" Foreground="$($T.OnSurface)" BorderBrush="$($T.WinBorder2)" BorderThickness="1"
+                 Padding="10,8" FontSize="11.5" CaretBrush="$($T.Primary)" Margin="0,0,0,8">
+            <TextBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="12"/></Style></TextBox.Resources>
+        </TextBox>
+
+        <Border Background="$($T.SurfaceLow)" CornerRadius="10" Padding="9,6" Margin="0,0,0,10">
+            <TextBlock x:Name="TxtBugCtxPreview" Foreground="$($T.OnSurfaceVar)" FontSize="9" TextWrapping="Wrap" Opacity="0.86"/>
+        </Border>
+
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="7"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Button x:Name="BtnBugCopy" Grid.Column="0" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource BBtn}"/>
+            <Button x:Name="BtnBugGh"   Grid.Column="2" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource BBtn}">
+                <StackPanel Orientation="Horizontal"><Grid Margin="0,0,5,0" VerticalAlignment="Center">$icoExt</Grid><TextBlock x:Name="TxtBugGh" VerticalAlignment="Center"/></StackPanel>
+            </Button>
+        </Grid>
+        <TextBlock x:Name="TxtBugStatus" Foreground="$($T.Primary)" FontSize="9.8" TextWrapping="Wrap" Margin="2,7,2,0"/>
+    </StackPanel>
+</Border></Window>
+"@
+        $bw = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+        Apply-WindowGlass $bw
+        $script:BugWin = $bw
+        $script:BugState = @{ Mode = $activeMode; Categories = (New-Object System.Collections.Generic.List[string]); Tokens = $T }
+        $bw.Add_MouseLeftButtonDown({ Safe-DragWindow $script:BugWin $_.OriginalSource })
+
+        $bw.FindName("BugRoot").FlowDirection = $script:L.Dir
+        $bw.FindName("LblBugTitle").Text      = if ($fa) { "گزارش سریع مشکل و دیباگ زنده" } else { "Quick Bug & Live Log Reporter" }
+        $bw.FindName("TxtBugModeBadge").Text  = if ($fa) { "حالت فعلی: $activeMode  •  اطلاعات حساس خودکار ماسک می‌شوند" } else { "Active Mode: $activeMode  •  IPs/Serials/Usernames auto-masked" }
+        $bw.FindName("LblBugCat").Text        = if ($fa) { "دسته‌های مشکل (امکان انتخاب چند مورد هم‌زمان):" } else { "Issue Categories (select one or multiple):" }
+        $bw.FindName("LblBugDesc").Text       = if ($fa) { "مشکلی که دیدی را کوتاه بنویس (در کنار لاگ‌ها کپی می‌شود):" } else { "Describe what happened (automatically bundled with masked logs):" }
+        $bw.FindName("BtnBugCopy").Content    = if ($fa) { "کپی مشکل + لاگ امن" } else { "Copy Issue + Safe Logs" }
+        $bw.FindName("TxtBugGh").Text         = if ($fa) { "کپی و باز کردن گیت‌هاب" } else { "Copy & Open GitHub" }
+        $bw.FindName("TxtBugCtxPreview").Text = Build-ModeBugContext $activeMode
+
+        function script:Refresh-BugCatChips {
+            $bc = [Windows.Media.BrushConverter]::new(); $tk = $script:BugState.Tokens
+            foreach ($bn in @("CatDesk","CatMir","CatAud","CatFile","CatPerf","CatUi")) {
+                $b = $script:BugWin.FindName($bn)
+                $tag = [string]$b.Tag
+                $isOn = $script:BugState.Categories.Contains($tag)
+                if ($isOn) {
+                    $b.Background = $bc.ConvertFrom($tk.PrimaryCont); $b.Foreground = $bc.ConvertFrom($tk.OnPrimaryCont)
+                    $b.Content = "✓ $tag"
+                } else {
+                    $b.Background = $bc.ConvertFrom($tk.SurfaceHigh); $b.Foreground = $bc.ConvertFrom($tk.OnSurface)
+                    $b.Content = $tag
+                }
+            }
+        }
+        function script:Toggle-BugCat([string]$catTag) {
+            if ($script:BugState.Categories.Contains($catTag)) {
+                if ($script:BugState.Categories.Count -gt 1) { [void]$script:BugState.Categories.Remove($catTag) }
+            } else {
+                [void]$script:BugState.Categories.Add($catTag)
+            }
+            Refresh-BugCatChips
+        }
+        $defCat = switch ($activeMode) { "Desktop" { "Desktop / DeX" } "Mirror" { "Mirror / Input" } "Audio" { "Audio / Lyrics" } "Sync" { "File Transfer" } default { "UI / Crash" } }
+        [void]$script:BugState.Categories.Add($defCat)
+        Refresh-BugCatChips
+        foreach ($bn in @("CatDesk","CatMir","CatAud","CatFile","CatPerf","CatUi")) {
+            $bw.FindName($bn).Add_Click({ param($s,$e) Toggle-BugCat ([string]$s.Tag) })
+        }
+
+
+        function script:Export-QuickBugBundle([bool]$openGithub) {
+            $desc = $script:BugWin.FindName("TxtBugDesc").Text.Trim()
+            if ([string]::IsNullOrWhiteSpace($desc)) { $desc = "(No text description provided)" }
+            $ctx  = Build-ModeBugContext $script:BugState.Mode
+            $diag = Build-SafeDiagnosticReport $script:Target
+            $sb = New-Object System.Text.StringBuilder
+            [void]$sb.AppendLine("## SyncFrame Bug Report ($($script:AppVersion))")
+            [void]$sb.AppendLine("- **Mode:** $($script:BugState.Mode)")
+            [void]$sb.AppendLine("- **Categories:** $(($script:BugState.Categories) -join ', ')")
+            [void]$sb.AppendLine("- **Reported At:** $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')")
+            [void]$sb.AppendLine("")
+            [void]$sb.AppendLine("### What Happened")
+            [void]$sb.AppendLine($desc)
+            [void]$sb.AppendLine("")
+            [void]$sb.AppendLine("### Live Mode Context (Masked)")
+            [void]$sb.AppendLine('```text')
+            [void]$sb.AppendLine($ctx)
+            [void]$sb.AppendLine('```')
+            [void]$sb.AppendLine("")
+            [void]$sb.AppendLine("<details><summary>Full Safe Diagnostic Report & Logs</summary>")
+            [void]$sb.AppendLine("")
+            [void]$sb.AppendLine('```text')
+            [void]$sb.AppendLine($diag.TrimEnd())
+            [void]$sb.AppendLine('```')
+            [void]$sb.AppendLine("</details>")
+
+            $finalTxt = Mask-SensitiveText ($sb.ToString())
+            $outF = Join-Path $global:BaseDir ("SyncFrame_BugReport_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".md")
+            try { [IO.File]::WriteAllText($outF, $finalTxt, [Text.Encoding]::UTF8) } catch {}
+            try { [System.Windows.Clipboard]::SetText($finalTxt) } catch {}
+            $script:BugWin.FindName("TxtBugStatus").Text = if ($script:Cfg.Lang -eq "FA") { "✓ مشکل به‌همراه لاگ‌های امن کپی و ذخیره شد: $([IO.Path]::GetFileName($outF))" } else { "✓ Bug + masked logs copied & saved: $([IO.Path]::GetFileName($outF))" }
+            if ($openGithub) {
+                try { Start-Process "https://github.com/syncframe-project/SyncFrame/issues/new?template=bug_report.yml" } catch {}
+            }
+        }
+
+        $bw.FindName("BtnBugClose").Add_Click({ $script:BugWin.Close() })
+        $bw.FindName("BtnBugCopy").Add_Click({  Export-QuickBugBundle $false })
+        $bw.FindName("BtnBugGh").Add_Click({    Export-QuickBugBundle $true  })
+        $bw.ShowDialog() | Out-Null
+        $script:BugWin = $null
+    } catch { Write-PhoneHubException "BugReporter" $_ $false }
+}
+
+
+# منوی کشویی یکپارچه و جمع‌وجور برای جابه‌جایی سریع بین حالت‌ها + سنجاق روی صفحه (جلوگیری از شلوغی نوار بالای پنجره‌ها)
+function Show-ModeMenuPopup($ownerWin, [string]$currentMode, [bool]$isPinned, [scriptblock]$onPick, $extraItems = $null) {
+    try {
+        if ($script:ModeMenuWin -ne $null) { try { $script:ModeMenuWin.Close() } catch {}; $script:ModeMenuWin = $null }
+        $T = Get-ThemeTokens; $fa = ($script:Cfg.Lang -eq "FA")
+
+        [xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SyncFrame Menu" Width="228" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" Topmost="True" ShowInTaskbar="False" FontFamily="Segoe UI, Tahoma">
+<Border CornerRadius="16" BorderThickness="1.2" Padding="8">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBg)" Offset="0"/><GradientStop Color="$($T.WinBg2)" Offset="1"/></LinearGradientBrush></Border.Background>
+    <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBorder)" Offset="0"/><GradientStop Color="$($T.WinBorder2)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+    <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.58" Color="Black"/></Border.Effect>
+    <Border.Resources>
+        <Style x:Key="MmBtn" TargetType="Button">
+            <Setter Property="Height" Value="30"/><Setter Property="Margin" Value="0,1.5"/><Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="$($T.OnSurface)"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="10.2"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="9,0"><Grid><Border x:Name="hov" Background="$($T.SurfaceHigh)" CornerRadius="10" Opacity="0"/><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+        </Style>
+    </Border.Resources>
+    <StackPanel x:Name="MmRoot">
+        <TextBlock x:Name="LblMmHdr" Foreground="$($T.Primary)" FontSize="9.2" FontWeight="Bold" Margin="6,1,6,4"/>
+        <StackPanel x:Name="MmItems"/>
+    </StackPanel>
+</Border></Window>
+"@
+        $mw = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+        Apply-WindowGlass $mw
+        $script:ModeMenuWin      = $mw
+        $script:ModeMenuCallback = $onPick
+        $mw.FindName("MmRoot").FlowDirection = $script:L.Dir
+        $mw.FindName("LblMmHdr").Text = if ($fa) { "ابزارها و جابه‌جایی حالت‌ها:" } else { "Tools & Switch Modes:" }
+
+        $sp = $mw.FindName("MmItems")
+        $mStyle = $mw.Content.Resources["MmBtn"]
+        $bc = [Windows.Media.BrushConverter]::new()
+
+        function _AddMm([string]$actionTag, [string]$iconName, [string]$labelTxt, [string]$icoColor) {
+            $b = New-Object System.Windows.Controls.Button
+            $b.Tag = $actionTag; $b.Style = $mStyle
+            $row = New-Object System.Windows.Controls.StackPanel
+            $row.Orientation = "Horizontal"; $row.VerticalAlignment = "Center"
+            $icHost = New-Object System.Windows.Controls.Grid
+            $icHost.Width = 18; $icHost.Height = 18; $icHost.Margin = "0,0,8,0"
+            [void]$icHost.Children.Add((New-PhoneHubIcon $iconName 13 $icoColor 1.85))
+            $tb = New-Object System.Windows.Controls.TextBlock
+            $tb.Text = $labelTxt; $tb.VerticalAlignment = "Center"
+            [void]$row.Children.Add($icHost); [void]$row.Children.Add($tb)
+            $b.Content = $row
+            $b.Add_Click({
+                param($s,$e)
+                $act = [string]$s.Tag
+                $cb  = $script:ModeMenuCallback
+                try { if ($script:ModeMenuWin) { $script:ModeMenuWin.Close() } } catch {}
+                if ($cb) { & $cb $act }
+            })
+            [void]$sp.Children.Add($b)
+        }
+        function _AddSep {
+            $sep = New-Object System.Windows.Controls.Border
+            $sep.Height = 1; $sep.Margin = "6,4"; $sep.Opacity = 0.35; $sep.Background = $bc.ConvertFrom($T.WinBorder2)
+            [void]$sp.Children.Add($sep)
+        }
+
+        if ($null -ne $extraItems -and $extraItems.Count -gt 0) {
+            foreach ($ex in $extraItems) {
+                $col = if ($ex.Color) { $ex.Color } else { $T.Primary }
+                _AddMm $ex.Tag $ex.Icon $ex.Label $col
+            }
+            _AddSep
+        }
+
+        if ($currentMode -ne "Mirror")  { _AddMm "Mirror"  "Mirror"  $(if($fa){"حالت آینه (Mirror)"}else{"Mirror Mode"})       $T.Primary }
+        if ($currentMode -ne "Audio")   { _AddMm "Audio"   "Audio"   $(if($fa){"استودیوی صوتی (Audio)"}else{"Audio Studio"})   $T.Primary }
+        if ($currentMode -ne "Sync")    { _AddMm "Sync"    "Sync"    $(if($fa){"سینک و فایل‌ها (Sync)"}else{"Sync & Files"})   $T.Primary }
+        if ($currentMode -ne "Desktop") { _AddMm "Desktop" "Desktop" $(if($fa){"حالت دسکتاپ (DeX)"}else{"Desktop Mode (DeX)"}) $T.Primary }
+
+        _AddSep
+
+        $pinTxt = if ($fa) { if ($isPinned) { "سنجاق روی صفحه: روشن ✓" } else { "سنجاق روی صفحه: خاموش" } } else { if ($isPinned) { "Always on Top: ON ✓" } else { "Always on Top: OFF" } }
+        _AddMm "Pin"       "Pin"     $pinTxt $(if($isPinned){$T.PinActive}else{$T.OnSurfaceVar})
+        _AddMm "Reconnect" "Refresh" $(if($fa){"بازگشت به لانچر اصلی"}else{"Back to Launcher"}) $T.OnSurface
+
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $pt = [System.Windows.Forms.Cursor]::Position
+        $src = if ($ownerWin) { [System.Windows.PresentationSource]::FromVisual($ownerWin) } else { $null }
+        $dx = if ($src -and $src.CompositionTarget) { $src.CompositionTarget.TransformFromDevice.M11 } else { 1.0 }
+        $dy = if ($src -and $src.CompositionTarget) { $src.CompositionTarget.TransformFromDevice.M22 } else { 1.0 }
+        $cx = ($pt.X * $dx) - 185
+        $cy = ($pt.Y * $dy) + 12
+        $mw.Left = [Math]::Max($wa.Left + 8, [Math]::Min($wa.Right - $mw.Width - 8, $cx))
+        $mw.Top  = [Math]::Max($wa.Top  + 8, [Math]::Min($wa.Bottom - 330, $cy))
+
+        $mw.Add_Deactivated({ try { if ($script:ModeMenuWin) { $script:ModeMenuWin.Close() } } catch {} })
+        $mw.Add_Closed({ $script:ModeMenuWin = $null; $script:ModeMenuCallback = $null })
+        $mw.Show(); $mw.Activate() | Out-Null
+    } catch { Write-PhoneHubException "ModeMenu" $_ $false }
+}
+
 #--- [/SUB-01.3] ---
 #=== [/PART-01] ===
 
@@ -1919,13 +2237,13 @@ function Load-Config {
     }
 
     $def = [PSCustomObject]@{
-        ConfigVersion = 9
+        ConfigVersion = 11
         Lang = "EN"; Theme = "Glass"; SeedHex = "#6750A4"; History = @()
         ScreenOff = $true; Borderless = $false; WinNotif = $true; PhoneNotif = $true; KillAdbOnExit = $true; CallMode = "Phone"
         Quality = "Auto"; UseH265 = $true
         DeskProfile = "1920x1080/120"; DeskBg = "Aurora"; DeskAura = $true; DeskBackdropImg = ""; DeskBarPos = "Bottom"
         DeskFreeform = $true; DeskTabletMode = $true; DeskShowStrip = $true; DeskFlex = $false; DeskKeepApps = $false; DeskIsolate = $false; DeskShowLyrics = $false
-        PinnedApps = @(); DeskNote = ""; MusicAppPkg = ""; DefaultPort = 5555; AudioPlayMode = "Phone"; AudioViewMode = "Pro"; AudioProOpen = $true; DacPlayerPath = ""; DacPlayerName = ""; SessionPlaylist = @(); QuietLog = $false
+        PinnedApps = @(); DeskNote = ""; MusicAppPkg = ""; DefaultPort = 5555; AudioPlayMode = "Phone"; AudioViewMode = "Pro"; AudioLibOpen = $true; AudioLyricsOpen = $true; AudioShuffle = $false; AudioLibTab = "All"; MusicRootDir = ""; SyncCoverColor = $false; DacPlayerPath = ""; DacPlayerName = ""; ActivePlaylistName = "Favorites"; AudioPlaylists = @([PSCustomObject]@{ Name = "Favorites"; Tracks = @() }); SessionPlaylist = @(); QuietLog = $false
         ScrcpyCapsCache = $null
         Devices = [PSCustomObject]@{}
         WinPos = [PSCustomObject]@{
@@ -1972,7 +2290,19 @@ function Load-Config {
             if ($j.AudioViewMode -in @("Capsule","Cover","Pro")) { $def.AudioViewMode = $j.AudioViewMode }
             if ($null -ne $j.DacPlayerPath)  { $def.DacPlayerPath  = [string]$j.DacPlayerPath }
             if ($null -ne $j.DacPlayerName)  { $def.DacPlayerName  = [string]$j.DacPlayerName }
-            if ($null -ne $j.AudioProOpen)   { $def.AudioProOpen   = [bool]$j.AudioProOpen }
+            if ($null -ne $j.AudioLyricsOpen){ $def.AudioLyricsOpen = [bool]$j.AudioLyricsOpen }
+            if ($null -ne $j.AudioShuffle)   { $def.AudioShuffle    = [bool]$j.AudioShuffle }
+            if ($j.AudioLibTab -in @("All","Folders","Playlist")) { $def.AudioLibTab = $j.AudioLibTab }
+            if ($null -ne $j.MusicRootDir)   { $def.MusicRootDir    = [string]$j.MusicRootDir }
+            if ($null -ne $j.AudioLibOpen)   { $def.AudioLibOpen    = [bool]$j.AudioLibOpen }
+            if ($null -ne $j.SyncCoverColor) { $def.SyncCoverColor  = [bool]$j.SyncCoverColor }
+            if (-not [string]::IsNullOrWhiteSpace($j.ActivePlaylistName)) { $def.ActivePlaylistName = [string]$j.ActivePlaylistName }
+            if ($null -ne $j.AudioPlaylists) {
+                $pls = @($j.AudioPlaylists | Where-Object { $_ -and -not [string]::IsNullOrWhiteSpace($_.Name) } | ForEach-Object {
+                    [PSCustomObject]@{ Name = [string]$_.Name; Tracks = @($_.Tracks | Where-Object { $_ -and $_.Path } | Select-Object -First 200) }
+                })
+                if ($pls.Count -gt 0) { $def.AudioPlaylists = $pls }
+            }
             if ($null -ne $j.QuietLog)       { $def.QuietLog       = [bool]$j.QuietLog }
             if ($null -ne $j.DefaultPort -and [int]$j.DefaultPort -ge 1024 -and [int]$j.DefaultPort -le 65535) { $def.DefaultPort = [int]$j.DefaultPort }
             if ($null -ne $j.SessionPlaylist){ $def.SessionPlaylist = @($j.SessionPlaylist | Where-Object { $_ -and $_.Path } | Select-Object -First 40) }
@@ -2001,16 +2331,27 @@ function Load-Config {
                 $migrated = $true
             }
             if ($oldVer -lt 3) {
-                $def.ConfigVersion = 9
+                $def.ConfigVersion = 11
                 $migrated = $true
             }
         } catch {}
     }
-    if ($migrated) { try { ($def | ConvertTo-Json -Depth 5) | Set-Content $script:ConfigFile -Encoding UTF8 } catch {} }
+    if ($migrated) { try { ($def | ConvertTo-Json -Depth 6) | Set-Content $script:ConfigFile -Encoding UTF8 } catch {} }
     return $def
 }
 
-function Save-Config { try { ($script:Cfg | ConvertTo-Json -Depth 5) | Set-Content $script:ConfigFile -Encoding UTF8 } catch {} }
+function Save-Config {
+    try {
+        $json = $script:Cfg | ConvertTo-Json -Depth 6
+        $tmp  = "$($script:ConfigFile).tmp"
+        [IO.File]::WriteAllText($tmp, $json, [Text.Encoding]::UTF8)
+        if (Test-Path $script:ConfigFile) {
+            try { [IO.File]::Replace($tmp, $script:ConfigFile, $null) } catch { Copy-Item $tmp $script:ConfigFile -Force; Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+        } else {
+            Move-Item $tmp $script:ConfigFile -Force
+        }
+    } catch {}
+}
 
 function Get-SavedWinPos([string]$key, [double]$winW, [double]$winH, [double]$defX, [double]$defY) {
     $wa = [System.Windows.SystemParameters]::WorkArea
@@ -2097,8 +2438,8 @@ function Set-HexAlpha([string]$hex, [string]$alphaHex) {
     return "#$($alphaHex.ToUpper())$($clean.ToUpper())"
 }
 
-function Get-ThemeTokens {
-    $seed = if ($script:Cfg -and $script:Cfg.SeedHex) { $script:Cfg.SeedHex } else { "#6750A4" }
+function Get-ThemeTokens([string]$overrideSeedHex = "") {
+    $seed = if ($overrideSeedHex -match '^#?[0-9A-Fa-f]{6}$') { "#" + $overrideSeedHex.Replace("#","") } elseif ($script:Cfg -and $script:Cfg.SeedHex) { $script:Cfg.SeedHex } else { "#6750A4" }
     $hsl  = [SyncFrameNative]::HexToHsl($seed)
     $h = $hsl[0]
     $s = [Math]::Max(0.38, [Math]::Min(0.84, $hsl[1]))
@@ -2537,13 +2878,13 @@ function Get-ScrcpyStderrSnapshot {
     return $script:ScLastStderr
 }
 
-function Start-ScrcpyTracked([string]$primaryArgs, [string]$fallbackArgs = "", [string]$mode = "Mirror", [int]$probeMs = 450, [bool]$hideWindow = $false, [bool]$resetAttempts = $true) {
+function Start-ScrcpyTracked([string]$primaryArgs, [string]$fallbackArgs = "", [string]$mode = "Mirror", [int]$probeMs = 450, [bool]$hideWindow = $false, [bool]$resetAttempts = $true, [string]$fallbackArgs2 = "") {
     Stop-ScrcpySafe
     $script:ScIntentionalStop = $false
     $script:ScLastStderr      = ""
     $script:ScLastExitCode    = 0
     if ($resetAttempts) { $script:ScRecoverAttempts = 0 }
-    $script:ScLaunchMeta = @{ PrimaryArgs = $primaryArgs; FallbackArgs = $fallbackArgs; Mode = $mode; Hidden = $hideWindow }
+    $script:ScLaunchMeta = @{ PrimaryArgs = $primaryArgs; FallbackArgs = $fallbackArgs; FallbackArgs2 = $fallbackArgs2; Mode = $mode; Hidden = $hideWindow }
 
     if ($script:Session.State -ne "Recovering") { Set-SessionState "Starting" "Launching scrcpy ($mode)" $mode }
 
@@ -2554,6 +2895,7 @@ function Start-ScrcpyTracked([string]$primaryArgs, [string]$fallbackArgs = "", [
         return $pr
     }
 
+    $activeArgs = $primaryArgs
     $script:ScProc = _SpawnSc $primaryArgs
     if ($probeMs -gt 0) { Start-Sleep -Milliseconds $probeMs }
 
@@ -2564,13 +2906,15 @@ function Start-ScrcpyTracked([string]$primaryArgs, [string]$fallbackArgs = "", [
             Write-PhoneHubLog "WARN" "ScrcpyRunner" "$mode primary exited early (code=$ec) -> fallback" $se
             if ($script:ScProc) { try { $script:ScProc.Dispose() } catch {} }
             $script:ScLastStderr = ""
+            $activeArgs = $fallbackArgs
             $script:ScProc = _SpawnSc $fallbackArgs
             if ($probeMs -gt 0) { Start-Sleep -Milliseconds $probeMs }
         }
     }
 
     if ($null -ne $script:ScProc -and -not $script:ScProc.HasExited) {
-        if ($hideWindow) {
+        $script:ScHasWindow = ($activeArgs -notmatch '--no-window')
+        if ($hideWindow -and $script:ScHasWindow) {
             for ($i = 0; $i -lt 12; $i++) {
                 if ($script:ScProc.HasExited) { break }
                 try { $script:ScProc.Refresh() } catch {}
@@ -2585,6 +2929,7 @@ function Start-ScrcpyTracked([string]$primaryArgs, [string]$fallbackArgs = "", [
     $ec = if ($script:ScProc) { try { $script:ScProc.ExitCode } catch { -1 } } else { -1 }
     $se = Get-ScrcpyStderrSnapshot
     $script:ScLastExitCode    = $ec
+    $script:ScHasWindow       = $false
     $script:Session.LastError = "scrcpy failed to start ($mode, code=$ec): $se"
     Write-PhoneHubLog "ERR" "ScrcpyRunner" "Failed to start $mode (code=$ec)" $se
     return $false
@@ -2609,45 +2954,73 @@ function Test-ScrcpyWatchdog {
 
     if ($script:ScRecoverAttempts -lt 2 -and -not [string]::IsNullOrWhiteSpace($meta.PrimaryArgs)) {
         $script:ScRecoverAttempts++
-        if ($script:ScRecoverAttempts -eq 2) { Start-Sleep -Milliseconds 900 }
         $script:Session.RecoveryCount++
         Set-SessionState "Recovering" "scrcpy exited ($reason)"
-        $recMsg = if ($script:Cfg.Lang -eq "FA") { "اتصال scrcpy قطع شد — در حال بازیابی خودکار..." } else { "scrcpy disconnected — auto-recovering..." }
+
+        # Escalate to clean compatibility args on retries instead of repeating the exact same failing flags!
+        $nextPrimary  = $meta.PrimaryArgs
+        $nextFallback = $meta.FallbackArgs
+        if ($script:ScRecoverAttempts -eq 1 -and -not [string]::IsNullOrWhiteSpace($meta.FallbackArgs)) {
+            $nextPrimary  = $meta.FallbackArgs
+            $nextFallback = $meta.FallbackArgs2
+        } elseif ($script:ScRecoverAttempts -eq 2) {
+            Start-Sleep -Milliseconds 650
+            if (-not [string]::IsNullOrWhiteSpace($meta.FallbackArgs2)) {
+                $nextPrimary  = $meta.FallbackArgs2
+                $nextFallback = ""
+            } elseif (-not [string]::IsNullOrWhiteSpace($meta.FallbackArgs)) {
+                $nextPrimary  = $meta.FallbackArgs
+                $nextFallback = ""
+            }
+        }
+
+        $recMsg = if ($script:Cfg.Lang -eq "FA") { "در حال تلاش با حالت سازگار (H.264) برای $($meta.Mode)..." } else { "Retrying $($meta.Mode) in safe compatibility mode (H.264)..." }
         try { $script:TrayIcon.ShowBalloonTip(3000, "SyncFrame ($($meta.Mode))", $recMsg, [System.Windows.Forms.ToolTipIcon]::Warning) } catch {}
 
-        Ensure-AdbConnected $script:Target | Out-Null
-        $ok = Start-ScrcpyTracked $meta.PrimaryArgs $meta.FallbackArgs $meta.Mode 420 ([bool]$meta.Hidden) $false
+        Ensure-AdbConnected $script:Target $true | Out-Null
+        $ok = Start-ScrcpyTracked $nextPrimary $nextFallback $meta.Mode 420 ([bool]$meta.Hidden) $false $meta.FallbackArgs2
         if ($ok) {
-            Write-PhoneHubLog "INFO" "Watchdog" "Auto-recovery succeeded for $($meta.Mode)"
+            Write-PhoneHubLog "INFO" "Watchdog" "Auto-recovery succeeded for $($meta.Mode) (attempt $($script:ScRecoverAttempts))"
             return "Recovered"
         }
     }
 
     Set-SessionState "Disconnecting" "Unrecoverable exit ($reason)"
-    $failMsg = if ($script:Cfg.Lang -eq "FA") { "ارتباط با گوشی قطع شد و بازیابی موفق نشد ($reason)" } else { "Phone stream disconnected and recovery failed ($reason)" }
-    try { $script:TrayIcon.ShowBalloonTip(5000, "SyncFrame Error", $failMsg, [System.Windows.Forms.ToolTipIcon]::Error) } catch {}
+    $hint = ""
+    if ($se -match 'INJECT_EVENTS|SecurityException|security') {
+        $hint = if ($script:Cfg.Lang -eq "FA") { " — در Developer Options گوشی گزینه USB debugging (Security settings) را روشن کنید." } else { " — Enable 'USB debugging (Security settings)' in Developer Options." }
+    } elseif ($meta.Mode -eq "Desktop") {
+        $hint = if ($script:Cfg.Lang -eq "FA") { " — رام این گوشی ممکن است نمایشگر مجازی (Virtual Display) را محدود کرده باشد؛ از حالت آینه (Mirror) استفاده کنید." } else { " — This ROM may restrict Virtual Displays; try Mirror mode or disable H.265." }
+    }
+    $failMsg = if ($script:Cfg.Lang -eq "FA") { "اجرای $($meta.Mode) ناموفق بود ($reason)$hint" } else { "$($meta.Mode) failed ($reason)$hint" }
+    try { $script:TrayIcon.ShowBalloonTip(6500, "SyncFrame Error", $failMsg, [System.Windows.Forms.ToolTipIcon]::Error) } catch {}
     return "Failed"
 }
 
 function Stop-ScrcpySafe {
     $script:ScIntentionalStop = $true
+    $hadWin = [bool]$script:ScHasWindow
+    $script:ScHasWindow = $false
     if ($null -eq $script:ScProc) { $script:ScErrTask = $null; return }
     $proc = $script:ScProc
     $script:ScProc = $null
     try {
         if (-not $proc.HasExited) {
-            for ($w = 0; $w -lt 6; $w++) {
-                try { $proc.Refresh() } catch {}
-                if ($proc.HasExited -or $proc.MainWindowHandle -ne [IntPtr]::Zero) { break }
-                Start-Sleep -Milliseconds 50
-            }
-            $closedClean = $proc.HasExited
-            if (-not $closedClean -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
-                try { if ($proc.CloseMainWindow()) { $closedClean = $proc.WaitForExit(1800) } } catch {}
+            $closedClean = $false
+            if ($hadWin) {
+                for ($w = 0; $w -lt 6; $w++) {
+                    try { $proc.Refresh() } catch {}
+                    if ($proc.HasExited -or $proc.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                    Start-Sleep -Milliseconds 50
+                }
+                $closedClean = $proc.HasExited
+                if (-not $closedClean -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
+                    try { if ($proc.CloseMainWindow()) { $closedClean = $proc.WaitForExit(1500) } } catch {}
+                }
             }
             if (-not $closedClean -and -not $proc.HasExited) {
                 try { $proc.Kill() } catch {}
-                try { $proc.WaitForExit(800) | Out-Null } catch {}
+                try { $proc.WaitForExit(600) | Out-Null } catch {}
             }
         }
     } catch {} finally {
@@ -2679,13 +3052,34 @@ function Disconnect-AndCleanupAdb {
     }
 }
 
-function Ensure-AdbConnected([string]$tgt) {
+function Ensure-AdbConnected([string]$tgt, [bool]$force = $false) {
     if ([string]::IsNullOrWhiteSpace($tgt)) { return $false }
+    if (-not $force -and $script:AdbVerifiedTarget -eq $tgt -and ([DateTime]::Now - $script:AdbVerifiedAt).TotalSeconds -lt 10.0) {
+        return $true
+    }
+    # اگر سرویس adb از قبل بالا است ابتدا get-state سریع بزن؛ در استارت سرد مستقیم connect بزن تا ۲ ثانیه تایم‌اوت بی‌دلیل نگیریم!
+    $adbRunning = $false
+    try { $adbRunning = ([System.Diagnostics.Process]::GetProcessesByName("adb").Count -gt 0) } catch {}
+    if ($adbRunning) {
+        $st0 = (Invoke-AdbRaw "-s $tgt get-state" 1500 $false).Output.Trim()
+        if ($st0 -eq "device") {
+            $script:AdbVerifiedTarget = $tgt; $script:AdbVerifiedAt = [DateTime]::Now
+            return $true
+        }
+    }
     for ($try = 0; $try -lt 2; $try++) {
-        Invoke-AdbSync "connect $tgt" 2500 | Out-Null
-        $st = (Invoke-AdbSync "-s $tgt get-state" 1400).Trim()
-        if ($st -eq "device") { return $true }
-        Start-Sleep -Milliseconds 350
+        $connTimeout = if ($try -eq 0 -and -not $adbRunning) { 4500 } else { 3200 }
+        $cr = Invoke-AdbRaw "connect $tgt" $connTimeout $false
+        if ($cr.Success -and ($cr.Output -match 'connected to|already connected')) {
+            $script:AdbVerifiedTarget = $tgt; $script:AdbVerifiedAt = [DateTime]::Now
+            return $true
+        }
+        $st = (Invoke-AdbRaw "-s $tgt get-state" 1200 $false).Output.Trim()
+        if ($st -eq "device") {
+            $script:AdbVerifiedTarget = $tgt; $script:AdbVerifiedAt = [DateTime]::Now
+            return $true
+        }
+        Start-Sleep -Milliseconds 250
     }
     return $false
 }
@@ -2848,13 +3242,18 @@ function Resolve-StreamQuality([string]$mode = "Mirror") {
     $picked = $q; $rttMs = -1
 
     if ($q -eq "Auto") {
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $ok = (Invoke-AdbSync "-s $($script:Target) shell echo ok" 700).Trim()
-        $sw.Stop()
-        if ($ok -eq "ok") {
-            $rttMs = [int]$sw.ElapsedMilliseconds
-            $picked = if ($rttMs -le 110) { "High" } elseif ($rttMs -le 200) { "Balanced" } else { "Low" }
-        } else { $picked = "Balanced" }
+        if ($script:LastProbeRttMs -gt 0 -and $script:LastProbeRttMs -lt 1500) {
+            $rttMs = [int]$script:LastProbeRttMs
+            $picked = if ($rttMs -le 220) { "High" } elseif ($rttMs -le 420) { "Balanced" } else { "Low" }
+        } else {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $ok = (Invoke-AdbSync "-s $($script:Target) shell echo ok" 700).Trim()
+            $sw.Stop()
+            if ($ok -eq "ok") {
+                $rttMs = [int]$sw.ElapsedMilliseconds
+                $picked = if ($rttMs -le 110) { "High" } elseif ($rttMs -le 200) { "Balanced" } else { "Low" }
+            } else { $picked = "Balanced" }
+        }
     }
 
     $baseArgs = switch ($picked) {
@@ -2878,27 +3277,34 @@ function Detect-DeviceCapabilities([string]$tgt, [bool]$force = $false) {
     if (-not $force -and $script:DeviceCaps.Detected -and $script:DeviceCaps.Target -eq $tgt) { return $script:DeviceCaps }
 
     Ensure-AdbConnected $tgt | Out-Null
-    $cmd = "echo M=`$(getprop ro.product.marketname); echo D=`$(getprop ro.product.model); echo B=`$(getprop ro.product.brand); echo S=`$(getprop ro.build.version.sdk); echo R=`$(getprop ro.build.version.release); echo DP=`$(cmd display help 2>&1 | grep -c 'power-off'); echo MN=`$(settings get secure theme_customization_overlay_packages 2>/dev/null | head -c 140); echo AM=`$(am help 2>&1 | grep -c 'resize'); echo NP=`$(cmd notification help 2>&1 | grep -c 'post')"
+    $swProbe = [System.Diagnostics.Stopwatch]::StartNew()
+    $cmd = "echo M=`$(getprop ro.product.marketname); echo D=`$(getprop ro.product.model); echo B=`$(getprop ro.product.brand); echo S=`$(getprop ro.build.version.sdk); echo R=`$(getprop ro.build.version.release); echo OS=`$(getprop ro.mi.os.version.name 2>/dev/null || getprop ro.miui.ui.version.name 2>/dev/null); echo INP=`$(getprop persist.security.adbinput 2>/dev/null); echo DP=`$(cmd display help 2>&1 | grep -c 'power-off'); echo MN=`$(settings get secure theme_customization_overlay_packages 2>/dev/null | head -c 140); echo AM=`$(am help 2>&1 | grep -c 'resize'); echo NP=`$(cmd notification help 2>&1 | grep -c 'post')"
     $raw = Invoke-AdbSync "-s $tgt shell `"$cmd`"" 2500
+    $swProbe.Stop()
+    if (-not [string]::IsNullOrWhiteSpace($raw)) { $script:LastProbeRttMs = [int]$swProbe.ElapsedMilliseconds }
 
-    $mkt = ""; $mod = ""; $brand = ""; $sdk = 0; $rel = ""; $dp = 0; $mn = ""; $am = 0; $np = 0
-    if ($raw -match '(?m)^M=(.*)$')  { $mkt   = $Matches[1].Trim() }
-    if ($raw -match '(?m)^D=(.*)$')  { $mod   = $Matches[1].Trim() }
-    if ($raw -match '(?m)^B=(.*)$')  { $brand = $Matches[1].Trim() }
-    if ($raw -match '(?m)^S=(\d+)')  { $sdk   = [int]$Matches[1] }
-    if ($raw -match '(?m)^R=(.*)$')  { $rel   = $Matches[1].Trim() }
-    if ($raw -match '(?m)^DP=(\d+)') { $dp    = [int]$Matches[1] }
-    if ($raw -match '(?m)^MN=(.*)$') { $mn    = $Matches[1].Trim() }
-    if ($raw -match '(?m)^AM=(\d+)') { $am    = [int]$Matches[1] }
-    if ($raw -match '(?m)^NP=(\d+)') { $np    = [int]$Matches[1] }
+    $mkt = ""; $mod = ""; $brand = ""; $sdk = 0; $rel = ""; $osTag = ""; $inp = ""; $dp = 0; $mn = ""; $am = 0; $np = 0
+    if ($raw -match '(?m)^M=(.*)$')   { $mkt   = $Matches[1].Trim() }
+    if ($raw -match '(?m)^D=(.*)$')   { $mod   = $Matches[1].Trim() }
+    if ($raw -match '(?m)^B=(.*)$')   { $brand = $Matches[1].Trim() }
+    if ($raw -match '(?m)^S=(\d+)')   { $sdk   = [int]$Matches[1] }
+    if ($raw -match '(?m)^R=(.*)$')   { $rel   = $Matches[1].Trim() }
+    if ($raw -match '(?m)^OS=(.*)$')  { $osTag = $Matches[1].Trim() }
+    if ($raw -match '(?m)^INP=(.*)$') { $inp   = $Matches[1].Trim() }
+    if ($raw -match '(?m)^DP=(\d+)')  { $dp    = [int]$Matches[1] }
+    if ($raw -match '(?m)^MN=(.*)$')  { $mn    = $Matches[1].Trim() }
+    if ($raw -match '(?m)^AM=(\d+)')  { $am    = [int]$Matches[1] }
+    if ($raw -match '(?m)^NP=(\d+)')  { $np    = [int]$Matches[1] }
 
     $dispName      = if ($mkt) { $mkt } elseif ($mod) { $mod } else { "Android Device" }
+    $isHyperOS     = (-not [string]::IsNullOrWhiteSpace($osTag))
+    $adbInputOk    = if ($isHyperOS) { ($inp -eq "1") } else { $true }
     $hasDisplayOff = ($dp -gt 0 -or $sdk -ge 35)
     $hasAudio      = ($sdk -eq 0 -or $sdk -ge 30)
     $hasMonet      = ($sdk -ge 31 -and -not [string]::IsNullOrWhiteSpace($mn) -and $mn -ne "null")
     $hasTaskResize = ($am -gt 0 -or $sdk -eq 0 -or $sdk -ge 29)
     $hasDesktop    = ($sc.HasNewDisplay -and ($sdk -eq 0 -or $sdk -ge 29))
-    $hasUhid       = ($sc.HasUhid -and ($sdk -eq 0 -or $sdk -ge 28))
+    $hasUhid       = ($sc.HasUhid -and ($sdk -eq 0 -or $sdk -ge 28) -and $adbInputOk)
     $hasNotifPost  = ($np -gt 0 -or $sdk -eq 0 -or $sdk -ge 29)
 
     $script:DeviceCaps = [PSCustomObject]@{
@@ -2908,6 +3314,9 @@ function Detect-DeviceCapabilities([string]$tgt, [bool]$force = $false) {
         Brand              = $brand
         AndroidVer         = $rel
         Sdk                = $sdk
+        IsHyperOS          = $isHyperOS
+        HyperOsVer         = $osTag
+        AdbInputOk         = $adbInputOk
         HasDisplayPowerCmd = $hasDisplayOff
         HasUhid            = $hasUhid
         HasNewDisplay      = $hasDesktop
@@ -2923,8 +3332,9 @@ function Detect-DeviceCapabilities([string]$tgt, [bool]$force = $false) {
 function Get-DeviceCapsSummary {
     $c = $script:DeviceCaps
     if (-not $c -or -not $c.Detected) { return "Device: Not detected yet" }
+    $osTxt = if ($c.IsHyperOS) { " | OS=$($c.HyperOsVer) | AdbInput=$($c.AdbInputOk)" } else { "" }
     $npTxt = if ($null -ne $c.PSObject.Properties['HasNotifPost']) { " | Notif=$($c.HasNotifPost)" } else { "" }
-    return "Device: $($c.Model) | Android $($c.AndroidVer) (SDK $($c.Sdk)) | DisplayOff=$($c.HasDisplayPowerCmd) | UHID=$($c.HasUhid) | Desktop=$($c.HasNewDisplay) | Audio=$($c.HasAudioForward) | Monet=$($c.HasMonet) | Resize=$($c.HasTaskResize)$npTxt"
+    return "Device: $($c.Model) | Android $($c.AndroidVer) (SDK $($c.Sdk))$osTxt | DisplayOff=$($c.HasDisplayPowerCmd) | UHID=$($c.HasUhid) | Desktop=$($c.HasNewDisplay) | Audio=$($c.HasAudioForward) | Monet=$($c.HasMonet) | Resize=$($c.HasTaskResize)$npTxt"
 }
 
 function Find-LanDevices {
@@ -3260,7 +3670,7 @@ done
 }
 #--- [/SUB-03.2] ---
 
-#--- [SUB-03.3: COVER ART, BILINGUAL LYRICS, AUDIO SPECS ENGINE & LOCAL CACHE] ---
+#--- [SUB-03.3: COVER ART, BILINGUAL LYRICS, AUDIO SPECS ENGINE, LIBRARY INDEX & LOCAL CACHE] ---
 function Parse-LrcText([string]$lrcRaw) {
     $rawItems = New-Object System.Collections.ArrayList
     if ([string]::IsNullOrWhiteSpace($lrcRaw)) { return @() }
@@ -3318,30 +3728,76 @@ function Format-AudioSpecsString([string]$rawSpec) {
     return @{ Format=$fmt; BitrateKbps=$br; SampleRateHz=$sr; BitDepth=$bd; DurationMs=$dur; Display=($parts -join " • ") }
 }
 
-function Ensure-AudioIndex {
-    if ($null -ne $script:AudioIndex) { return $script:AudioIndex }
+function Parse-AudioIndexRaw([string]$raw) {
     $list = New-Object System.Collections.ArrayList
-    if ([string]::IsNullOrWhiteSpace($script:Target)) { $script:AudioIndex = $list; return $list }
-    $q = Invoke-AdbSync "-s $($script:Target) shell content query --uri content://media/external/audio/media --projection _id:_data:title:artist:album:duration:_size:_display_name" 6500
-    foreach ($line in ($q -split "`r?`n")) {
-        if ($line -match "_id=(\d+),\s*_data=(.+?),\s*title=(.+?),\s*artist=(.+?),\s*album=(.+?),\s*duration=(\d+),\s*_size=(\d+),\s*_display_name=(.+)$") {
-            $mid = $Matches[1].Trim()
-            $p   = $Matches[2].Trim()
-            $disp = $Matches[8].Trim()
-            $dir  = if ($p.Contains('/')) { $p.Substring(0, $p.LastIndexOf('/')) } else { "" }
-            $ext  = [IO.Path]::GetExtension($disp).TrimStart('.').ToUpperInvariant()
-            if ([string]::IsNullOrWhiteSpace($ext)) { $ext = "AUDIO" }
-            [void]$list.Add([PSCustomObject]@{
-                MediaId=$mid; Path=$p; Dir=$dir; Format=$ext
-                TitleRaw=$Matches[3].Trim(); ArtistRaw=$Matches[4].Trim(); AlbumRaw=$Matches[5].Trim()
-                DurationMs=[long]$Matches[6]; Size=[long]$Matches[7]
-                Title=$Matches[3].Trim().ToLowerInvariant(); Artist=$Matches[4].Trim().ToLowerInvariant()
-                Disp=$disp.ToLowerInvariant(); Base=[IO.Path]::GetFileNameWithoutExtension($disp).ToLowerInvariant()
-            })
-        }
+    if ([string]::IsNullOrWhiteSpace($raw)) { return ,$list }
+    foreach ($line in ($raw -split "`r?`n")) {
+        if (-not $line.Contains("_data=")) { continue }
+        # استفاده از [regex]::Match به جای -match تا متغیر $Matches هرگز در بررسی‌های بعدی بازنویسی نشود!
+        $rm = [regex]::Match($line, '_id=(\d+),\s*_data=(.+?),\s*title=(.*?),\s*artist=(.*?),\s*album=(.*?),\s*duration=([^,]+),\s*_size=([^,]+),\s*_display_name=(.+)$')
+        if (-not $rm.Success) { continue }
+
+        $mid    = $rm.Groups[1].Value.Trim()
+        $p      = $rm.Groups[2].Value.Trim()
+        $tit    = $rm.Groups[3].Value.Trim()
+        $art    = $rm.Groups[4].Value.Trim()
+        $alb    = $rm.Groups[5].Value.Trim()
+        $durRaw = $rm.Groups[6].Value.Trim()
+        $szRaw  = $rm.Groups[7].Value.Trim()
+        $disp   = $rm.Groups[8].Value.Trim()
+
+        $dur = if ($durRaw -match '^\d+$') { [long]$durRaw } else { 0L }
+        $sz  = if ($szRaw  -match '^\d+$') { [long]$szRaw  } else { 0L }
+        $dir = if ($p.Contains('/')) { $p.Substring(0, $p.LastIndexOf('/')) } else { "" }
+        $ext = [IO.Path]::GetExtension($disp).TrimStart('.').ToUpperInvariant()
+        if ([string]::IsNullOrWhiteSpace($ext)) { $ext = "AUDIO" }
+        if ($tit -eq "NULL" -or [string]::IsNullOrWhiteSpace($tit)) { $tit = [IO.Path]::GetFileNameWithoutExtension($disp) }
+        if ($art -eq "NULL" -or $art -eq "<unknown>") { $art = "" }
+        if ($alb -eq "NULL") { $alb = "" }
+        if ($dur -gt 0 -and $dur -lt 8000) { continue }
+        [void]$list.Add([PSCustomObject]@{
+            MediaId=$mid; Path=$p; Dir=$dir; Format=$ext
+            TitleRaw=$tit; ArtistRaw=$art; AlbumRaw=$alb
+            DurationMs=$dur; Size=$sz
+            Title=$tit.ToLowerInvariant(); Artist=$art.ToLowerInvariant()
+            Disp=$disp.ToLowerInvariant(); Base=[IO.Path]::GetFileNameWithoutExtension($disp).ToLowerInvariant()
+        })
     }
-    $script:AudioIndex = $list
-    return $list
+    return ,$list
+}
+
+function Ensure-AudioIndex([bool]$forceRefresh = $false) {
+    if (-not $forceRefresh -and $null -ne $script:AudioIndex) { return $script:AudioIndex }
+    if ([string]::IsNullOrWhiteSpace($script:Target)) { $script:AudioIndex = (New-Object System.Collections.ArrayList); return $script:AudioIndex }
+    $q = Invoke-AdbSync "-s $($script:Target) shell content query --uri content://media/external/audio/media --projection _id:_data:title:artist:album:duration:_size:_display_name" 9000
+    $script:AudioIndex = Parse-AudioIndexRaw $q
+    return $script:AudioIndex
+}
+
+# اسکن مستقیم فایل‌های صوتی داخل یک پوشه و زیرپوشه‌های آن با find (پشتیبان قطعی برای پوشه‌های دارای .nomedia یا ایندکس‌نشده)
+function Get-FolderAudioFilesDirect([string]$folderPath) {
+    $res = New-Object System.Collections.Generic.List[object]
+    $norm = Normalize-PhoneMusicPath $folderPath
+    if ([string]::IsNullOrWhiteSpace($norm) -or -not (Test-SafePhonePath $norm) -or [string]::IsNullOrWhiteSpace($script:Target)) { return ,$res }
+    $esc = $norm.Replace("'", "'\''")
+    $sh  = "find '$esc' -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.wav' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.opus' -o -iname '*.aac' \) 2>/dev/null | head -n 400"
+    $raw = Invoke-AdbShellScript $script:Target $sh 5000
+    foreach ($ln in ($raw -split "`r?`n")) {
+        $p = $ln.Trim()
+        if ([string]::IsNullOrWhiteSpace($p) -or -not $p.StartsWith("/")) { continue }
+        $disp = [IO.Path]::GetFileName($p)
+        $base = [IO.Path]::GetFileNameWithoutExtension($disp)
+        $ext  = [IO.Path]::GetExtension($disp).TrimStart('.').ToUpperInvariant()
+        $dir  = if ($p.Contains('/')) { $p.Substring(0, $p.LastIndexOf('/')) } else { $norm }
+        $res.Add([PSCustomObject]@{
+            MediaId=""; Path=$p; Dir=$dir; Format=$ext
+            TitleRaw=$base; ArtistRaw=""; AlbumRaw=""
+            DurationMs=0L; Size=0L
+            Title=$base.ToLowerInvariant(); Artist=""
+            Disp=$disp.ToLowerInvariant(); Base=$base.ToLowerInvariant()
+        })
+    }
+    return ,$res
 }
 
 function Find-AudioTrackInfo([string]$songTitle, [string]$songArtist) {
@@ -3377,150 +3833,158 @@ function Load-CachedCoverImage([string]$filePath, [int]$decodeW = 96) {
     } catch { return $null }
 }
 
-# استخراج غیرمسدودکننده کاور یک آهنگ در پس‌زمینه (RunspacePool) و ذخیره در کش تامبنیل
-function Start-BgThumbExtract([string]$remotePath, [string]$thumbOut) {
-    if ([string]::IsNullOrWhiteSpace($remotePath) -or [string]::IsNullOrWhiteSpace($script:Target)) { return $null }
-    try {
-        $pool = Ensure-BgPool
-        $ps = [powershell]::Create()
-        if ($pool) { $ps.RunspacePool = $pool }
-        [void]$ps.AddScript({
-            param($adbExe, $tgt, $rPath, $outFile, $localCache)
-            try {
-                $raw = $null
-                if ($localCache -and (Test-Path $localCache -PathType Leaf)) {
-                    $fs = [IO.File]::OpenRead($localCache)
-                    try {
-                        $tk = [int][Math]::Min(1572864, $fs.Length)
-                        $buf = New-Object byte[] $tk
-                        [void]$fs.Read($buf, 0, $tk)
-                        $raw = $buf
-                    } finally { $fs.Dispose() }
-                } else {
-                    # کدگذاری Base64 کل دستور شل (بدون هیچ کوتیشن تودرتو — صددرصد مقاوم در برابر فاصله، خط‌تیره و یونیکد)
-                    $esc = $rPath.Replace("'", "'\''")
-                    $innerSh = "dd if='$esc' bs=1024 count=1536 2>/dev/null"
-                    $cmdB64  = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($innerSh))
-                    $psi = New-Object System.Diagnostics.ProcessStartInfo
-                    $psi.FileName = $adbExe
-                    $psi.Arguments = "-s $tgt exec-out `"echo $cmdB64 | base64 -d | sh`""
-                    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-                    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-                    $psi.RedirectStandardOutput = $true
-                    $p = [System.Diagnostics.Process]::Start($psi)
-                    if ($p) {
-                        $ms = New-Object System.IO.MemoryStream
-                        $ct = $p.StandardOutput.BaseStream.CopyToAsync($ms)
-                        if ($p.WaitForExit(4000)) { $ct.Wait(450) | Out-Null; $raw = $ms.ToArray() }
-                        else { try { if (-not $p.HasExited) { $p.Kill() } } catch {} }
-                        $ms.Dispose(); $p.Dispose()
-                    }
-                }
-                if ($raw -and $raw.Length -gt 512) {
-                    $imgB = [SyncFrameNative]::ExtractCoverArt($raw)
-                    if ($imgB -and $imgB.Length -gt 512) {
-                        [IO.File]::WriteAllBytes($outFile, $imgB)
-                        return $true
-                    }
-                }
-                # Fallback: جستجوی cover.jpg / folder.jpg / album.jpg داخل پوشه آهنگ
-                if ($rPath.Contains('/')) {
-                    $dir = $rPath.Substring(0, $rPath.LastIndexOf('/'))
-                    if ($dir.ToLowerInvariant() -notmatch '/(music|download|downloads|telegram|audio)$') {
-                        $escD = $dir.Replace("'", "'\''")
-                        $sh2  = "f=`$(ls '$escD'/cover.jpg '$escD'/folder.jpg '$escD'/album.jpg '$escD'/cover.png 2>/dev/null | head -n 1); if [ -n `"`$f`" ]; then cat `"`$f`" 2>/dev/null; fi"
-                        $b642 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh2))
-                        $psi2 = New-Object System.Diagnostics.ProcessStartInfo
-                        $psi2.FileName = $adbExe
-                        $psi2.Arguments = "-s $tgt exec-out `"echo $b642 | base64 -d | sh`""
-                        $psi2.UseShellExecute = $false; $psi2.CreateNoWindow = $true
-                        $psi2.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-                        $psi2.RedirectStandardOutput = $true
-                        $p2 = [System.Diagnostics.Process]::Start($psi2)
-                        if ($p2) {
-                            $ms2 = New-Object System.IO.MemoryStream
-                            $ct2 = $p2.StandardOutput.BaseStream.CopyToAsync($ms2)
-                            if ($p2.WaitForExit(3000)) { $ct2.Wait(350) | Out-Null; $fb = $ms2.ToArray() }
-                            else { try { if (-not $p2.HasExited) { $p2.Kill() } } catch {} }
-                            $ms2.Dispose(); $p2.Dispose()
-                            if ($fb -and $fb.Length -gt 512) {
-                                [IO.File]::WriteAllBytes($outFile, $fb)
-                                return $true
-                            }
-                        }
-                    }
-                }
-            } catch {}
-            return $false
-        }).AddArgument($script:AdbPath).AddArgument($script:Target).AddArgument($remotePath).AddArgument($thumbOut).AddArgument((Get-LocalCachePathForRemote $remotePath))
-        $ar = $ps.BeginInvoke()
-        return @{ PS = $ps; AR = $ar; RemotePath = $remotePath; ThumbFile = $thumbOut }
-    } catch { return $null }
-}
-
-function Try-CollectBgThumb($job) {
-    if ($null -eq $job) { return @{ Done = $false; Ok = $false } }
-    if (-not $job.AR.IsCompleted) { return @{ Done = $false; Ok = $false } }
-    $ok = $false
-    try {
-        $r = $job.PS.EndInvoke($job.AR)
-        if ($r -and $r.Count -gt 0) { $ok = [bool]$r[0] }
-    } catch {} finally {
-        try { $job.PS.Dispose() } catch {}
+function Normalize-PhoneMusicPath([string]$p) {
+    if ([string]::IsNullOrWhiteSpace($p)) { return "" }
+    $n = $p.Trim().TrimEnd('/')
+    if ($n.StartsWith("/sdcard/", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $n = "/storage/emulated/0/" + $n.Substring(8)
+    } elseif ($n -ieq "/sdcard") {
+        $n = "/storage/emulated/0"
     }
-    return @{ Done = $true; Ok = $ok; RemotePath = $job.RemotePath; ThumbFile = $job.ThumbFile }
+    return $n
 }
 
-function Get-UpNextTracks($curTrackObj, [int]$limit = 10) {
+function Test-TrackUnderDir([string]$trackDir, [string]$rootDir) {
+    if ([string]::IsNullOrWhiteSpace($rootDir)) { return $true }
+    $td = Normalize-PhoneMusicPath $trackDir
+    $rd = Normalize-PhoneMusicPath $rootDir
+    if ([string]::IsNullOrWhiteSpace($rd)) { return $true }
+    return ($td.Equals($rd, [System.StringComparison]::OrdinalIgnoreCase) -or $td.StartsWith("$rd/", [System.StringComparison]::OrdinalIgnoreCase))
+}
+
+function Get-LocalCachePathForRemote([string]$remotePath) {
+    if (-not (Test-Path $script:AudioCacheDir)) { New-Item -ItemType Directory -Path $script:AudioCacheDir -Force | Out-Null }
+    $fn = [IO.Path]::GetFileName($remotePath)
+    $safeFn = [regex]::Replace($fn, '[\\/:*?"<>|]', '_')
+    return (Join-Path $script:AudioCacheDir $safeFn)
+}
+
+function Test-TrackIsCached([string]$remotePath) {
+    if ([string]::IsNullOrWhiteSpace($remotePath)) { return $false }
+    try { return (Test-Path (Get-LocalCachePathForRemote $remotePath) -PathType Leaf) } catch { return $false }
+}
+
+function Convert-IndexItemToTrackView($t) {
+    $estBr = if ($t.Size -gt 0 -and $t.DurationMs -gt 1000) { "$([int][Math]::Round(($t.Size * 8.0) / $t.DurationMs))k" } else { "" }
+    $cached = Test-TrackIsCached $t.Path
+    $tagTxt = if ($estBr) { "$($t.Format) • $estBr" } else { $t.Format }
+    if ($cached) { $tagTxt = "✓ $tagTxt" }
+    $tf = Get-ThumbCacheFile $t.Path
+    return [PSCustomObject]@{
+        MediaId=$t.MediaId; Path=$t.Path; Dir=$t.Dir
+        Title=$t.TitleRaw; Artist=$t.ArtistRaw; Album=$t.AlbumRaw
+        DurationMs=$t.DurationMs; Size=$t.Size; Format=$t.Format; Tag=$tagTxt
+        DurStr=(Format-TimeMs $t.DurationMs); IsCached=$cached
+        Cover=(Load-CachedCoverImage $tf 72)
+    }
+}
+
+# لیست تمام آهنگ‌های پوشه انتخابی و تمام زیرپوشه‌های آن (با پشتیبانی جستجو)
+function Get-LibraryTracks([string]$rootDir = "", [string]$searchQuery = "") {
     $res = New-Object System.Collections.Generic.List[object]
     $idxList = Ensure-AudioIndex
-    if ($null -eq $idxList -or $idxList.Count -eq 0) { return ,$res }
+    $q = if ($searchQuery) { $searchQuery.Trim().ToLowerInvariant() } else { "" }
 
-    $pool = @()
-    if ($null -ne $curTrackObj -and -not [string]::IsNullOrWhiteSpace($curTrackObj.Dir)) {
-        $sameDir = @($idxList | Where-Object { $_.Dir -eq $curTrackObj.Dir })
-        $pos = -1
-        for ($i = 0; $i -lt $sameDir.Count; $i++) { if ($sameDir[$i].Path -eq $curTrackObj.Path) { $pos = $i; break } }
-        if ($pos -ge 0 -and $sameDir.Count -gt 1) {
-            for ($k = 1; $k -lt $sameDir.Count -and $res.Count -lt $limit; $k++) {
-                $pool += $sameDir[($pos + $k) % $sameDir.Count]
-            }
+    $matched = New-Object System.Collections.Generic.List[object]
+    if ($idxList -and $idxList.Count -gt 0) {
+        foreach ($t in $idxList) {
+            if (-not (Test-TrackUnderDir $t.Dir $rootDir)) { continue }
+            if ($q -and (-not $t.Title.Contains($q)) -and (-not $t.Artist.Contains($q)) -and (-not $t.Disp.Contains($q))) { continue }
+            $matched.Add($t)
         }
     }
-    if ($pool.Count -eq 0) {
-        $pool = @($idxList | Select-Object -First $limit)
+    # اگر MediaStore برای این پوشه موردی نداشت، مستقیم با find از فایل‌سیستم گوشی بخوان!
+    if ($matched.Count -eq 0 -and -not [string]::IsNullOrWhiteSpace($rootDir) -and [string]::IsNullOrWhiteSpace($q)) {
+        $direct = Get-FolderAudioFilesDirect $rootDir
+        foreach ($dt in $direct) { $matched.Add($dt) }
     }
-    foreach ($t in ($pool | Select-Object -First $limit)) {
-        $estBr = if ($t.Size -gt 0 -and $t.DurationMs -gt 1000) { "$([int][Math]::Round(($t.Size * 8.0) / $t.DurationMs))k" } else { "" }
-        $tagTxt = if ($estBr) { "$($t.Format) • $estBr" } else { $t.Format }
-        $res.Add([PSCustomObject]@{
-            MediaId=$t.MediaId; Path=$t.Path; Title=$t.TitleRaw; Artist=$t.ArtistRaw; Album=$t.AlbumRaw
-            DurationMs=$t.DurationMs; Size=$t.Size; Format=$t.Format; Tag=$tagTxt
-            DurStr=(Format-TimeMs $t.DurationMs); Cover=(Load-CachedCoverImage (Get-ThumbCacheFile $t.Path) 80)
-        })
+    foreach ($t in ($matched | Sort-Object TitleRaw)) {
+        $res.Add((Convert-IndexItemToTrackView $t))
     }
     return ,$res
 }
 
-# خواندن امن فایل متنی/باینری از گوشی حتی با فاصله، خط‌تیره و کاراکترهای فارسی (exec-out + fallback به pull موقت، بدون WARN مزاحم)
+# استخراج پوشه‌ها و زیرپوشه‌های دارای موسیقی زیر مسیر انتخابی (با شمارش بازگشتی آهنگ‌ها)
+function Get-LibrarySubfolders([string]$rootDir = "") {
+    $res = New-Object System.Collections.Generic.List[object]
+    $idxList = Ensure-AudioIndex
+    if ($null -eq $idxList -or $idxList.Count -eq 0) { return ,$res }
+
+    $normRoot = Normalize-PhoneMusicPath $rootDir
+    $dirMap = @{}
+    foreach ($t in $idxList) {
+        if (-not (Test-TrackUnderDir $t.Dir $normRoot)) { continue }
+        $td = Normalize-PhoneMusicPath $t.Dir
+        if ([string]::IsNullOrWhiteSpace($td)) { continue }
+
+        # ثبت خود پوشه و والدهای میانی تا ریشه انتخابی برای پیمایش دقیق زیرپوشه‌ها
+        $cur = $td
+        $seenChain = @{}
+        while (-not [string]::IsNullOrWhiteSpace($cur)) {
+            if (-not $seenChain.ContainsKey($cur)) {
+                $seenChain[$cur] = $true
+                if (-not $dirMap.ContainsKey($cur)) { $dirMap[$cur] = 0 }
+                $dirMap[$cur] = [int]$dirMap[$cur] + 1
+            }
+            if ($cur.Equals($normRoot, [System.StringComparison]::OrdinalIgnoreCase) -or $cur -eq "/storage/emulated/0") { break }
+            $slash = $cur.LastIndexOf('/')
+            if ($slash -le 0) { break }
+            $cur = $cur.Substring(0, $slash)
+            if (-not (Test-TrackUnderDir $cur $normRoot)) { break }
+        }
+    }
+
+    foreach ($kv in ($dirMap.GetEnumerator() | Sort-Object { $_.Value } -Descending)) {
+        $p = [string]$kv.Key
+        if ($p -eq "/storage/emulated/0" -and [string]::IsNullOrWhiteSpace($normRoot)) { continue }
+        $shortName = if ($p.Contains('/')) { $p.Substring($p.LastIndexOf('/') + 1) } else { $p }
+        $relPath   = $p.Replace("/storage/emulated/0/", "")
+        $res.Add([PSCustomObject]@{ Path = $p; Name = $shortName; RelPath = $relPath; Count = [int]$kv.Value; CountLabel = "$($kv.Value)" })
+    }
+    return ,$res
+}
+
+# خواندن امن فایل متنی/باینری از گوشی حتی با فاصله، خط‌تیره و کاراکترهای فارسی
+# خواندن امن و بی‌صدا از گوشی با Base64 (صفر خطای stat برای فایل‌های اختیاری مثل .lrc ناموجود)
 function Read-PhoneFileBytesSafe([string]$remotePath, [int]$timeoutMs = 3000) {
     if ([string]::IsNullOrWhiteSpace($remotePath) -or [string]::IsNullOrWhiteSpace($script:Target)) { return $null }
     try {
         $esc = $remotePath.Replace("'", "'\''")
-        $b = Invoke-AdbBytes "-s $($script:Target) exec-out `"cat '$esc' 2>/dev/null`"" $timeoutMs
+        $sh  = "if [ -f '$esc' ]; then cat '$esc' 2>/dev/null; fi"
+        $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+        $b   = Invoke-AdbBytes "-s $($script:Target) exec-out `"echo $b64 | base64 -d | sh`"" $timeoutMs
         if ($b -and $b.Length -gt 0) { return $b }
-        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("sf_rd_" + [Guid]::NewGuid().ToString("N") + ".tmp")
-        try {
-            $pr = Invoke-AdbRaw "-s $($script:Target) pull `"$remotePath`" `"$tmp`"" $timeoutMs $false
-            if ($pr.Success -and (Test-Path $tmp)) {
-                $fb = [IO.File]::ReadAllBytes($tmp)
-                if ($fb -and $fb.Length -gt 0) { return $fb }
-            }
-        } finally {
-            if (Test-Path $tmp) { try { Remove-Item $tmp -Force -ErrorAction SilentlyContinue } catch {} }
-        }
     } catch {}
     return $null
+}
+
+# استخراج رنگ غالب و زنده از کاور آلبوم برای هماهنگی پویا با رنگ پوسته (16x16 downsample < 2ms)
+function Get-CoverDominantHex([byte[]]$imgBytes) {
+    if ($null -eq $imgBytes -or $imgBytes.Length -lt 128) { return "" }
+    $ms = $null; $bmp = $null; $small = $null
+    try {
+        $ms    = New-Object System.IO.MemoryStream(,$imgBytes)
+        $bmp   = [System.Drawing.Bitmap]::FromStream($ms)
+        $small = New-Object System.Drawing.Bitmap($bmp, 16, 16)
+        $bestHex = ""; $bestScore = -1.0
+        for ($y = 0; $y -lt 16; $y++) {
+            for ($x = 0; $x -lt 16; $x++) {
+                $px = $small.GetPixel($x, $y)
+                if ($px.A -lt 180) { continue }
+                $hx  = "#{0:X2}{1:X2}{2:X2}" -f $px.R, $px.G, $px.B
+                $hsl = [SyncFrameNative]::HexToHsl($hx)
+                $sat = $hsl[1]; $lig = $hsl[2]
+                if ($lig -lt 0.16 -or $lig -gt 0.84) { continue }
+                $score = ($sat * 2.2) + (1.0 - [Math]::Abs($lig - 0.50))
+                if ($score -gt $bestScore) { $bestScore = $score; $bestHex = $hx }
+            }
+        }
+        return $bestHex
+    } catch { return "" } finally {
+        if ($small) { try { $small.Dispose() } catch {} }
+        if ($bmp)   { try { $bmp.Dispose()   } catch {} }
+        if ($ms)    { try { $ms.Dispose()    } catch {} }
+    }
 }
 
 function Get-AudioCacheSizeMB {
@@ -3534,6 +3998,7 @@ function Get-AudioCacheSizeMB {
 
 function Clear-AudioCache {
     try {
+        if ($script:MetaCache) { $script:MetaCache.Clear() }
         Stop-LocalAudioPlayback
         if (Test-Path $script:AudioCacheDir) {
             Get-ChildItem $script:AudioCacheDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -3542,15 +4007,21 @@ function Clear-AudioCache {
     } catch {}
 }
 
-function Get-LocalCachePathForRemote([string]$remotePath) {
-    if (-not (Test-Path $script:AudioCacheDir)) { New-Item -ItemType Directory -Path $script:AudioCacheDir -Force | Out-Null }
-    $fn = [IO.Path]::GetFileName($remotePath)
-    $safeFn = [regex]::Replace($fn, '[\\/:*?"<>|]', '_')
-    return (Join-Path $script:AudioCacheDir $safeFn)
+# خواندن هم‌زمان .lrc یا .LRC در یک تماس واحد ADB (به‌جای ۲ تماس پشت‌سرهم)
+function Read-PhoneLrcBytesSafe([string]$basePath, [int]$timeoutMs = 2200) {
+    if ([string]::IsNullOrWhiteSpace($basePath) -or [string]::IsNullOrWhiteSpace($script:Target)) { return $null }
+    try {
+        $esc = $basePath.Replace("'", "'\''")
+        $sh  = "if [ -f '$esc.lrc' ]; then cat '$esc.lrc' 2>/dev/null; elif [ -f '$esc.LRC' ]; then cat '$esc.LRC' 2>/dev/null; fi"
+        $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
+        $b   = Invoke-AdbBytes "-s $($script:Target) exec-out `"echo $b64 | base64 -d | sh`"" $timeoutMs
+        if ($b -and $b.Length -gt 8) { return $b }
+    } catch {}
+    return $null
 }
 
 function Get-OfflineCoverAndLyrics([string]$songTitle, [string]$songArtist, [string]$directPath = "") {
-    $out = @{ Cover = $null; Lyrics = @(); Track = $null; Specs = (Format-AudioSpecsString ""); Album = ""; DurationMs = 0L }
+    $out = @{ Cover = $null; CoverHex = ""; Lyrics = @(); Track = $null; Specs = (Format-AudioSpecsString ""); Album = ""; DurationMs = 0L }
     $trk = $null
     if (-not [string]::IsNullOrWhiteSpace($directPath)) {
         $idxList = Ensure-AudioIndex
@@ -3560,12 +4031,17 @@ function Get-OfflineCoverAndLyrics([string]$songTitle, [string]$songArtist, [str
     $audioPath = if ($trk) { $trk.Path } else { $directPath }
     if ([string]::IsNullOrWhiteSpace($audioPath)) { return $out }
 
+    # بازگردانی فوری از کش حافظه رم (0ms برای آهنگ‌هایی که در همین سشن قبلاً خوانده شده‌اند!)
+    if ($null -eq $script:MetaCache) { $script:MetaCache = @{} }
+    if ($script:MetaCache.ContainsKey($audioPath)) { return $script:MetaCache[$audioPath] }
+
     $out.Track = $trk
     if ($trk) { $out.Album = $trk.AlbumRaw; $out.DurationMs = $trk.DurationMs }
 
-    # اگر فایل از قبل در کش محلی است، مستقیم و آنی از هارد ویندوز بخوان!
     $cachedLocal = Get-LocalCachePathForRemote $audioPath
     $bytes = $null
+    $fSize = if ($trk -and $trk.Size -gt 0) { $trk.Size } elseif (Test-Path $cachedLocal) { (Get-Item $cachedLocal).Length } else { 0L }
+
     if (Test-Path $cachedLocal -PathType Leaf) {
         try {
             $fs = [IO.File]::OpenRead($cachedLocal)
@@ -3577,28 +4053,39 @@ function Get-OfflineCoverAndLyrics([string]$songTitle, [string]$songArtist, [str
             } finally { $fs.Dispose() }
         } catch {}
     } else {
+        # خواندن سریع ۵۱۲ کیلوبایت اول (۳ برابر سریع‌تر روی Wi-Fi)
         $esc = $audioPath.Replace("'", "'\''")
-        $bytes = Invoke-AdbBytes "-s $($script:Target) exec-out `"dd if='$esc' bs=1024 count=1536 2>/dev/null`"" 4500
+        $bytes = Invoke-AdbBytes "-s $($script:Target) exec-out `"dd if='$esc' bs=1024 count=512 2>/dev/null`"" 3500
     }
 
-    $fSize = if ($trk -and $trk.Size -gt 0) { $trk.Size } elseif (Test-Path $cachedLocal) { (Get-Item $cachedLocal).Length } else { 0L }
-    $hDur  = if ($trk -and $trk.DurationMs -gt 0) { $trk.DurationMs } else { 0L }
+    $hDur    = if ($trk -and $trk.DurationMs -gt 0) { $trk.DurationMs } else { 0L }
     $rawSpec = [SyncFrameAudioMeta]::Inspect($bytes, [IO.Path]::GetFileName($audioPath), $fSize, $hDur)
     $spObj   = Format-AudioSpecsString $rawSpec
     $out.Specs = $spObj
     if ($spObj.DurationMs -gt 0) { $out.DurationMs = $spObj.DurationMs }
 
-    if ($bytes -and $bytes.Length -gt 512) {
-        $imgBytes = [SyncFrameNative]::ExtractCoverArt($bytes)
-        if ($imgBytes -and $imgBytes.Length -gt 512) {
-            try {
-                $ms = New-Object System.IO.MemoryStream(,$imgBytes)
-                $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-                $bmp.BeginInit(); $bmp.CacheOption = "OnLoad"; $bmp.DecodePixelWidth = 240; $bmp.StreamSource = $ms; $bmp.EndInit(); $bmp.Freeze()
-                $ms.Dispose(); $out.Cover = $bmp; try { $tf = Get-ThumbCacheFile $audioPath; if (-not (Test-Path $tf)) { [IO.File]::WriteAllBytes($tf, $imgBytes) } } catch {}
-            } catch {}
+    $imgBytes = $null
+    if ($bytes -and $bytes.Length -gt 512) { $imgBytes = [SyncFrameNative]::ExtractCoverArt($bytes) }
+    # اگر کاور بزرگ‌تر از ۵۱۲ کیلوبایت بود و فایل لوکال نبود، تا ۱.۵ مگابایت ادامه بده
+    if (($null -eq $imgBytes -or $imgBytes.Length -le 512) -and (-not (Test-Path $cachedLocal -PathType Leaf)) -and ($fSize -eq 0 -or $fSize -gt 524288)) {
+        $esc = $audioPath.Replace("'", "'\''")
+        $bigBytes = Invoke-AdbBytes "-s $($script:Target) exec-out `"dd if='$esc' bs=1024 count=1536 2>/dev/null`"" 4200
+        if ($bigBytes -and $bigBytes.Length -gt 512) {
+            $bytes = $bigBytes
+            $imgBytes = [SyncFrameNative]::ExtractCoverArt($bytes)
         }
     }
+
+    if ($imgBytes -and $imgBytes.Length -gt 512) {
+        try {
+            $ms = New-Object System.IO.MemoryStream(,$imgBytes)
+            $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+            $bmp.BeginInit(); $bmp.CacheOption = "OnLoad"; $bmp.DecodePixelWidth = 320; $bmp.StreamSource = $ms; $bmp.EndInit(); $bmp.Freeze()
+            $ms.Dispose(); $out.Cover = $bmp; $out.CoverHex = Get-CoverDominantHex $imgBytes
+            try { $tf = Get-ThumbCacheFile $audioPath; if (-not (Test-Path $tf)) { [IO.File]::WriteAllBytes($tf, $imgBytes) } } catch {}
+        } catch {}
+    }
+
     if ($null -eq $out.Cover -and $audioPath.Contains('/')) {
         $dir = $audioPath.Substring(0, $audioPath.LastIndexOf('/'))
         if ($dir.ToLowerInvariant() -notmatch '/(music|download|downloads|telegram|audio)$') {
@@ -3610,18 +4097,19 @@ function Get-OfflineCoverAndLyrics([string]$songTitle, [string]$songArtist, [str
                     try {
                         $ms = New-Object System.IO.MemoryStream(,$cBytes)
                         $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-                        $bmp.BeginInit(); $bmp.CacheOption = "OnLoad"; $bmp.DecodePixelWidth = 240; $bmp.StreamSource = $ms; $bmp.EndInit(); $bmp.Freeze()
-                        $ms.Dispose(); $out.Cover = $bmp
+                        $bmp.BeginInit(); $bmp.CacheOption = "OnLoad"; $bmp.DecodePixelWidth = 320; $bmp.StreamSource = $ms; $bmp.EndInit(); $bmp.Freeze()
+                        $ms.Dispose(); $out.Cover = $bmp; $out.CoverHex = Get-CoverDominantHex $cBytes
+                        try { $tf = Get-ThumbCacheFile $audioPath; if (-not (Test-Path $tf)) { [IO.File]::WriteAllBytes($tf, $cBytes) } } catch {}
                     } catch {}
                 }
             }
         }
     }
+
     $dotIdx = $audioPath.LastIndexOf('.')
     if ($dotIdx -gt 0) {
         $base = $audioPath.Substring(0, $dotIdx)
-        $lrcBytes = Read-PhoneFileBytesSafe ($base + ".lrc") 2200
-        if (-not $lrcBytes) { $lrcBytes = Read-PhoneFileBytesSafe ($base + ".LRC") 2200 }
+        $lrcBytes = Read-PhoneLrcBytesSafe $base 2200
         if ($lrcBytes -and $lrcBytes.Length -gt 8) {
             $lrcText = [Text.Encoding]::UTF8.GetString($lrcBytes)
             if ($lrcText -match '\[\d{1,2}:\d{2}') { $out.Lyrics = Parse-LrcText $lrcText }
@@ -3635,6 +4123,10 @@ function Get-OfflineCoverAndLyrics([string]$songTitle, [string]$songArtist, [str
             if ($u16Str -match '\[\d{1,2}:\d{2}[.:]\d{1,3}\]') { $out.Lyrics = Parse-LrcText $u16Str }
         }
     }
+
+    # نگهداری تا ۳۰ آهنگ در کش سریع رم
+    if ($script:MetaCache.Count -ge 30) { $script:MetaCache.Clear() }
+    $script:MetaCache[$audioPath] = $out
     return $out
 }
 #--- [/SUB-03.3] ---
@@ -4547,12 +5039,10 @@ function Show-PhoneFileBrowser {
 #=== [/PART-04] ===
 
 #=== [PART-05: AUDIO PANEL] ===
-#--- [SUB-05.1: MODERN 3-MODE AUDIO HUB (CAPSULE / COVER / PRO) + DAC PLAYER PICKER] ---
+#--- [SUB-05.1: 3-COLUMN PRO AUDIO STUDIO (ROUNDED HERO COVER, CLEAN HEADER, 4-ICON DOCK, BOTTOM SPECS & FIXED LIBRARY)] ---
 function Stop-LocalAudioPlayback {
     try {
         if ($script:LocalCacheJob) { Cancel-BgAdbCmd $script:LocalCacheJob; $script:LocalCacheJob = $null; $script:LocalCacheTarget = $null }
-        if ($script:ThumbBgJob)    { try { $script:ThumbBgJob.PS.Stop(); $script:ThumbBgJob.PS.Dispose() } catch {}; $script:ThumbBgJob = $null }
-        if ($script:ThumbBgQueue)  { $script:ThumbBgQueue.Clear() }
         if ($script:LocalPlayer) {
             try { $script:LocalPlayer.Stop() } catch {}
             try { $script:LocalPlayer.Close() } catch {}
@@ -4562,6 +5052,36 @@ function Stop-LocalAudioPlayback {
 }
 
 function script:AF([string]$n) { return $script:AudioCtx.Win.FindName($n) }
+
+function script:Set-AudioActiveQueue($items) {
+    if ($null -eq $script:AudioActiveQueue) { $script:AudioActiveQueue = New-Object System.Collections.ArrayList }
+    $script:AudioActiveQueue.Clear()
+    if ($null -ne $items) {
+        foreach ($it in $items) { if ($null -ne $it) { [void]$script:AudioActiveQueue.Add($it) } }
+    }
+}
+
+# مدیریت چند پلی‌لیست (Multi-Playlist Helpers)
+function Ensure-AudioPlaylists {
+    if ($null -eq $script:Cfg) { return }
+    $cur = @($script:Cfg.AudioPlaylists | Where-Object { $_ -and -not [string]::IsNullOrWhiteSpace($_.Name) })
+    if ($cur.Count -eq 0) {
+        $seed = if ($script:Cfg.SessionPlaylist -and $script:Cfg.SessionPlaylist.Count -gt 0) { @($script:Cfg.SessionPlaylist) } else { @() }
+        $cur = @([PSCustomObject]@{ Name = "Favorites"; Tracks = $seed })
+        $script:Cfg.AudioPlaylists = $cur
+    }
+    $act = [string]$script:Cfg.ActivePlaylistName
+    $hit = $cur | Where-Object { $_.Name -eq $act } | Select-Object -First 1
+    if ($null -eq $hit) { $script:Cfg.ActivePlaylistName = $cur[0].Name }
+}
+
+function Get-ActivePlaylistObj {
+    Ensure-AudioPlaylists
+    $act = [string]$script:Cfg.ActivePlaylistName
+    $hit = @($script:Cfg.AudioPlaylists) | Where-Object { $_.Name -eq $act } | Select-Object -First 1
+    if ($null -eq $hit) { $hit = $script:Cfg.AudioPlaylists[0] }
+    return $hit
+}
 
 function Get-InstalledAudioPlayers {
     $found = New-Object System.Collections.Generic.List[object]
@@ -4610,7 +5130,49 @@ function Launch-ExternalDacPlayer([string]$localFile, [string]$playerExe) {
     } catch { Write-PhoneHubException "DacLaunch" $_ $false }
 }
 
-# پنجره انتخاب پلیر DAC با انتخاب «فقط همین یک بار» یا «همیشه با این پلیر»
+function Confirm-SwitchToPcEngine([string]$reasonFa, [string]$reasonEn) {
+    $T = Get-ThemeTokens; $fa = ($script:Cfg.Lang -eq "FA")
+    $icoAu = Get-PhoneHubIconXaml "Audio" 15 $T.Primary 1.9
+    [xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SyncFrame PC Engine" Width="388" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
+        AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False" FontFamily="Segoe UI, Tahoma">
+<Border CornerRadius="$($T.CardRadius)" BorderThickness="1.2" Padding="17">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBg)" Offset="0"/><GradientStop Color="$($T.WinBg2)" Offset="1"/></LinearGradientBrush></Border.Background>
+    <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBorder)" Offset="0"/><GradientStop Color="$($T.WinBorder2)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+    <Border.Effect><DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.6" Color="Black"/></Border.Effect>
+    <Border.Resources>
+        <Style x:Key="CBtn" TargetType="Button"><Setter Property="Height" Value="34"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="10.4"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="11" Padding="10,0"><Grid><Border x:Name="hov" Background="#22FFFFFF" CornerRadius="11" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    </Border.Resources>
+    <StackPanel x:Name="CfgRoot">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+            <Grid Margin="0,0,8,0" VerticalAlignment="Center">$icoAu</Grid>
+            <TextBlock x:Name="LblCTitle" Foreground="$($T.OnSurface)" FontSize="13.2" FontWeight="Bold" VerticalAlignment="Center"/>
+        </StackPanel>
+        <TextBlock x:Name="LblCBody" Foreground="$($T.OnSurfaceVar)" FontSize="10.4" TextWrapping="Wrap" Margin="2,0,2,14"/>
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Button x:Name="BtnCNo"  Grid.Column="0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource CBtn}"/>
+            <Button x:Name="BtnCYes" Grid.Column="2" Background="$($T.Primary)"     Foreground="$($T.OnPrimary)" Style="{StaticResource CBtn}"/>
+        </Grid>
+    </StackPanel>
+</Border></Window>
+"@
+    $cw = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    Apply-WindowGlass $cw
+    $script:ConfirmWin = $cw; $script:ConfirmAns = $false
+    $cw.FindName("CfgRoot").FlowDirection = $script:L.Dir
+    $cw.FindName("LblCTitle").Text        = if ($fa) { "انتقال به موتور پخش PC؟" } else { "Switch to PC Audio Engine?" }
+    $cw.FindName("LblCBody").Text         = if ($fa) { $reasonFa } else { $reasonEn }
+    $cw.FindName("BtnCNo").Content        = if ($fa) { "خیر، روی گوشی بمان" } else { "No, Stay on Phone" }
+    $cw.FindName("BtnCYes").Content       = if ($fa) { "بله، برو به موتور PC" } else { "Yes, Switch to PC Engine" }
+    $cw.FindName("BtnCNo").Add_Click({  $script:ConfirmAns = $false; $script:ConfirmWin.Close() })
+    $cw.FindName("BtnCYes").Add_Click({ $script:ConfirmAns = $true;  $script:ConfirmWin.Close() })
+    $cw.ShowDialog() | Out-Null
+    $script:ConfirmWin = $null
+    return [bool]$script:ConfirmAns
+}
+
 function Show-DacPlayerPicker([string]$localFile) {
     $T = Get-ThemeTokens; $fa = ($script:Cfg.Lang -eq "FA")
     $icoExt = Get-PhoneHubIconXaml "External" 15 $T.Primary 1.9
@@ -4667,7 +5229,7 @@ function Show-DacPlayerPicker([string]$localFile) {
     $dw.Add_MouseLeftButtonDown({ Safe-DragWindow $script:DacWin $_.OriginalSource })
     $dw.FindName("DacRoot").FlowDirection = $script:L.Dir
     $dw.FindName("LblDacTitle").Text      = if ($fa) { "انتخاب پلیر صوتی / DAC ویندوز" } else { "Choose External / DAC Audio Player" }
-    $dw.FindName("LblDacSub").Text        = if ($fa) { "فایل اصلی بدون تبدیل برای پخش آماده است. پلیر دلخواه را انتخاب کن (برای تغییر بعدی، روی دکمه DAC راست‌کلیک کن):" } else { "Untouched cached audio file is ready. Pick your player (right-click DAC button anytime to change):" }
+    $dw.FindName("LblDacSub").Text        = if ($fa) { "فایل اصلی بدون تبدیل برای پخش آماده است. پلیر دلخواه را انتخاب کن:" } else { "Untouched cached audio file is ready. Pick your player:" }
     $dw.FindName("BtnDacBrowse").Content  = if ($fa) { "انتخاب دستی فایل اجرایی پلیر (.exe)..." } else { "Browse Player Executable (.exe)..." }
     $dw.FindName("BtnDacOnce").Content    = if ($fa) { "فقط همین یک بار" } else { "Just Once" }
     $dw.FindName("BtnDacAlways").Content  = if ($fa) { "همیشه با این پلیر" } else { "Always Use This" }
@@ -4713,6 +5275,104 @@ function Show-DacPlayerPicker([string]$localFile) {
     }
 }
 
+function Show-MusicFolderPicker {
+    $T = Get-ThemeTokens; $fa = ($script:Cfg.Lang -eq "FA")
+    $icoFld = Get-PhoneHubIconXaml "Folder" 15 $T.Primary 1.9
+    $icoCl  = Get-PhoneHubIconXaml "Close"  11 $T.OnErrCont 2.0
+    $sbStyle = Get-ModernScrollBarStyleXaml $T
+
+    [xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SyncFrame Music Folder" Width="430" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
+        AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False" FontFamily="Segoe UI, Tahoma">
+<Border CornerRadius="$($T.CardRadius)" BorderThickness="1.2" Padding="16">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBg)" Offset="0"/><GradientStop Color="$($T.WinBg2)" Offset="1"/></LinearGradientBrush></Border.Background>
+    <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBorder)" Offset="0"/><GradientStop Color="$($T.WinBorder2)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+    <Border.Effect><DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.58" Color="Black"/></Border.Effect>
+    <Border.Resources>
+        $sbStyle
+        <Style x:Key="FBtn" TargetType="Button"><Setter Property="Height" Value="33"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="10.4"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="11" Padding="11,0"><Grid><Border x:Name="hov" Background="#22FFFFFF" CornerRadius="11" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    </Border.Resources>
+    <StackPanel x:Name="MfRoot">
+        <Grid Margin="0,0,0,9" Cursor="SizeAll">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Grid Margin="0,0,8,0">$icoFld</Grid><TextBlock x:Name="LblMfTitle" Foreground="$($T.OnSurface)" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/></StackPanel>
+            <Button x:Name="BtnMfClose" HorizontalAlignment="Right" Width="26" Height="26" Background="$($T.ErrCont)" Style="{StaticResource FBtn}" Padding="0">$icoCl</Button>
+        </Grid>
+        <TextBlock x:Name="LblMfSub" Foreground="$($T.OnSurfaceVar)" FontSize="9.8" TextWrapping="Wrap" Margin="2,0,2,8"/>
+        <ListBox x:Name="LstMfFolders" MaxHeight="225" Background="$($T.SurfaceLow)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.8" Margin="0,0,0,8" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="12"/></Style></ListBox.Resources>
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="9,7"/><Setter Property="Margin" Value="2"/><Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" Foreground="$($T.OnSurface)" FontSize="11.2" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding RelPath}" Foreground="$($T.OnSurfaceVar)" FontSize="8.8" Opacity="0.74" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="$($T.SurfaceHigh)" CornerRadius="8" Padding="7,2" VerticalAlignment="Center"><TextBlock Text="{Binding CountLabel}" Foreground="$($T.Primary)" FontSize="9.2" FontWeight="Bold"/></Border>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBox x:Name="TxtMfCustom" Grid.Column="0" Height="32" Background="$($T.SurfaceLow)" Foreground="$($T.OnSurface)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.9" Padding="9,5" FontSize="10.8" VerticalContentAlignment="Center"><TextBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="10"/></Style></TextBox.Resources></TextBox>
+            <Button  x:Name="BtnMfAll"    Grid.Column="2" Height="32" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource FBtn}"/>
+        </Grid>
+        <Button x:Name="BtnMfOk" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource FBtn}"/>
+    </StackPanel>
+</Border></Window>
+"@
+    $fw = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    Apply-WindowGlass $fw
+    $script:MusicFolderWin = $fw
+    $fw.Add_MouseLeftButtonDown({ Safe-DragWindow $script:MusicFolderWin $_.OriginalSource })
+    $fw.FindName("MfRoot").FlowDirection = $script:L.Dir
+    $fw.FindName("LblMfTitle").Text      = if ($fa) { "انتخاب پوشه اصلی موسیقی گوشی" } else { "Select Phone Music Root Folder" }
+    $fw.FindName("LblMfSub").Text        = if ($fa) { "پوشه اصلی موزیک‌ها را انتخاب کن تا تمام آهنگ‌ها و زیرپوشه‌های آن در کتابخانه نمایش داده شوند:" } else { "Pick your main music folder to browse all tracks and subfolders:" }
+    $fw.FindName("BtnMfAll").Content     = if ($fa) { "همه حافظه" } else { "All Storage" }
+    $fw.FindName("BtnMfOk").Content      = if ($fa) { "تایید و بارگذاری کتابخانه" } else { "Apply Music Folder" }
+    $fw.FindName("TxtMfCustom").Text     = [string]$script:Cfg.MusicRootDir
+
+    $lst = $fw.FindName("LstMfFolders")
+    $folders = Get-LibrarySubfolders ""
+    foreach ($fd in $folders) { [void]$lst.Items.Add($fd) }
+
+    $script:MfPickDone = $false; $script:MfPickedPath = [string]$script:Cfg.MusicRootDir
+    $lst.Add_SelectionChanged({
+        $sel = $script:MusicFolderWin.FindName("LstMfFolders").SelectedItem
+        if ($sel) { $script:MusicFolderWin.FindName("TxtMfCustom").Text = $sel.Path }
+    })
+    $lst.Add_MouseDoubleClick({
+        $sel = $script:MusicFolderWin.FindName("LstMfFolders").SelectedItem
+        if ($sel) { $script:MfPickedPath = $sel.Path; $script:MfPickDone = $true; $script:MusicFolderWin.Close() }
+    })
+    $fw.FindName("BtnMfClose").Add_Click({ $script:MusicFolderWin.Close() })
+    $fw.FindName("BtnMfAll").Add_Click({ $script:MfPickedPath = ""; $script:MfPickDone = $true; $script:MusicFolderWin.Close() })
+    $fw.FindName("BtnMfOk").Add_Click({
+        $p = $script:MusicFolderWin.FindName("TxtMfCustom").Text.Trim()
+        if ([string]::IsNullOrWhiteSpace($p) -or (Test-SafePhonePath $p)) {
+            $script:MfPickedPath = Normalize-PhoneMusicPath $p
+            $script:MfPickDone   = $true
+            $script:MusicFolderWin.Close()
+        }
+    })
+    $fw.ShowDialog() | Out-Null
+    $script:MusicFolderWin = $null
+    if ($script:MfPickDone) {
+        $script:Cfg.MusicRootDir = $script:MfPickedPath
+        Save-Config
+        return $true
+    }
+    return $false
+}
+
 function script:Open-TrackInDacPlayer([bool]$forcePicker = $false) {
     if ($null -eq $script:AudioCtx) { return }
     $lp = ""
@@ -4722,14 +5382,14 @@ function script:Open-TrackInDacPlayer([bool]$forcePicker = $false) {
         if (Test-Path $cand) { $lp = $cand }
         else {
             if ($script:LocalCacheJob) { Cancel-BgAdbCmd $script:LocalCacheJob; $script:LocalCacheJob = $null }
-            $script:LocalCacheTarget = @{ Track = $script:AudioCtx.ActiveTrack; LocalPath = $cand; OpenDacAfter = $true; ForcePicker = $forcePicker }
+            $script:LocalCacheTarget = @{ Track = $script:AudioCtx.ActiveTrack; LocalPath = $cand; OpenDacAfter = $true; ForcePicker = $forcePicker; SeekAfterMs = -1L; CacheOnly = $false }
             (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "در حال کش کردن فایل اصلی برای پلیر DAC..." } else { "Caching original track for DAC player..." }
             $script:LocalCacheJob = Start-BgAdbCmd "-s $($script:Target) pull `"$($script:AudioCtx.ActiveTrack.Path)`" `"$cand`"" 90000
             return
         }
     }
     if ([string]::IsNullOrWhiteSpace($lp)) {
-        (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "ابتدا یک آهنگ از گوشی انتخاب یا پخش کن" } else { "Play or select a track first" }
+        (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "ابتدا یک آهنگ از کتابخانه یا گوشی پخش کن" } else { "Play or select a track first" }
         return
     }
     $savedP = [string]$script:Cfg.DacPlayerPath
@@ -4740,14 +5400,43 @@ function script:Open-TrackInDacPlayer([bool]$forcePicker = $false) {
     }
 }
 
-function script:Update-AudioCacheBadge {
+# هماهنگی زنده رنگ پوسته با رنگ کاور موزیک
+function script:Apply-DynamicAudioAccent([string]$hexSeed) {
     if ($null -eq $script:AudioCtx) { return }
     try {
-        $mb = Get-AudioCacheSizeMB
-        (AF "TxtCacheSize").Text = if ($script:Cfg.Lang -eq "FA") { "کش: $mb MB" } else { "Cache: $mb MB" }
+        $effSeed = if ($script:Cfg.SyncCoverColor -and $hexSeed -match '^#?[0-9A-Fa-f]{6}$') { $hexSeed } else { "" }
+        $tk = Get-ThemeTokens $effSeed
+        $script:AudioCtx.Tokens = $tk
+        $bc = [Windows.Media.BrushConverter]::new()
+
+        $rb = AF "AudioRootBorder"
+        $bgB = New-Object System.Windows.Media.LinearGradientBrush; $bgB.StartPoint = New-Object System.Windows.Point(0,0); $bgB.EndPoint = New-Object System.Windows.Point(1,1)
+        $bgB.GradientStops.Add((New-Object System.Windows.Media.GradientStop($bc.ConvertFrom($tk.WinBg).Color, 0.0)))
+        $bgB.GradientStops.Add((New-Object System.Windows.Media.GradientStop($bc.ConvertFrom($tk.WinBg2).Color, 1.0)))
+        $rb.Background = $bgB
+
+        $brB = New-Object System.Windows.Media.LinearGradientBrush; $brB.StartPoint = New-Object System.Windows.Point(0,0); $brB.EndPoint = New-Object System.Windows.Point(1,1)
+        $brB.GradientStops.Add((New-Object System.Windows.Media.GradientStop($bc.ConvertFrom($tk.WinBorder).Color, 0.0)))
+        $brB.GradientStops.Add((New-Object System.Windows.Media.GradientStop($bc.ConvertFrom($tk.WinBorder2).Color, 1.0)))
+        $rb.BorderBrush = $brB
+
+        $pBrush = $bc.ConvertFrom($tk.Primary); $onP = $bc.ConvertFrom($tk.OnPrimary)
+        foreach ($bn in @("BtnPlay","BtnPlayBig","BtnCapPlay")) {
+            (AF $bn).Background = $pBrush; (AF $bn).Foreground = $onP
+        }
+        foreach ($pb in @("PrgPhoneSeek","MiniSeekBar","CapSeekBar","PrgProVol","PrgCapVol","PrgCovVol")) {
+            (AF $pb).Foreground = $pBrush
+        }
+        (AF "TxtAudioSpecs").Foreground = $pBrush
+        (AF "TxtCapSpec").Foreground    = $pBrush
+        Update-AudioModeVisuals
+        Update-AudioDockToggles
     } catch {}
 }
 
+# به‌روزرسانی ظاهر و کنترل‌های حالت گوشی در مقابل موتور PC:
+# - در حالت گوشی: دکمه‌های ±10 مخفی می‌شوند و سیک‌بار غیرقابل جابه‌جایی (PrgPhoneSeek) نمایش داده می‌شود
+# - در حالت PC Engine: دکمه‌های ±10 و اسلایدر تعاملی SldSeek فعال و نمایش داده می‌شوند
 function script:Update-AudioModeVisuals {
     if ($null -eq $script:AudioCtx) { return }
     $bc = [Windows.Media.BrushConverter]::new(); $tk = $script:AudioCtx.Tokens
@@ -4756,87 +5445,290 @@ function script:Update-AudioModeVisuals {
     if ($isLoc) {
         $bPh.Background = [Windows.Media.Brushes]::Transparent; $bPh.Foreground = $bc.ConvertFrom($tk.OnSurfaceVar)
         $bLc.Background = $bc.ConvertFrom($tk.Primary); $bLc.Foreground = $bc.ConvertFrom($tk.OnPrimary)
-        (AF "TxtModeBadge").Text = if ($script:Cfg.Lang -eq "FA") { "کش مستقیم PC" } else { "PC Direct Cache" }
+        (AF "BtnRew10").Visibility     = "Visible"
+        (AF "BtnFwd10").Visibility     = "Visible"
+        (AF "SldSeek").Visibility      = "Visible"
+        (AF "PrgPhoneSeek").Visibility = "Collapsed"
     } else {
         $bPh.Background = $bc.ConvertFrom($tk.PrimaryCont); $bPh.Foreground = $bc.ConvertFrom($tk.OnPrimaryCont)
         $bLc.Background = [Windows.Media.Brushes]::Transparent; $bLc.Foreground = $bc.ConvertFrom($tk.OnSurfaceVar)
-        (AF "TxtModeBadge").Text = if ($script:Cfg.Lang -eq "FA") { "استریم گوشی" } else { "Phone Stream" }
-    }
-    Update-AudioCacheBadge
-}
-
-function script:Queue-MissingThumbsForList($items) {
-    if ($null -eq $items -or $null -eq $script:ThumbBgQueue) { return }
-    $seen = @{}
-    foreach ($q in $script:ThumbBgQueue) { $seen[$q.RemotePath] = $true }
-    foreach ($it in $items) {
-        if ($it -and $it.Path -and $null -eq $it.Cover -and -not $seen.ContainsKey($it.Path)) {
-            $tf = Get-ThumbCacheFile $it.Path
-            if (Test-Path $tf -PathType Leaf) {
-                $it.Cover = Load-CachedCoverImage $tf 80
-            } else {
-                $seen[$it.Path] = $true
-                $script:ThumbBgQueue.Add([PSCustomObject]@{ RemotePath = $it.Path; ThumbFile = $tf })
-            }
-        }
+        (AF "BtnRew10").Visibility     = "Collapsed"
+        (AF "BtnFwd10").Visibility     = "Collapsed"
+        (AF "SldSeek").Visibility      = "Collapsed"
+        (AF "PrgPhoneSeek").Visibility = "Visible"
     }
 }
 
-function script:Refresh-AudioQueueLists {
+function script:Update-AudioDockToggles {
     if ($null -eq $script:AudioCtx) { return }
-    try {
-        $lstUp = AF "LstUpNext"; $lstPl = AF "LstPlaylist"
-        $lstUp.Items.Clear()
-        if ($script:AudioCtx.UpNext -and $script:AudioCtx.UpNext.Count -gt 0) {
-            $ten = @($script:AudioCtx.UpNext | Select-Object -First 10)
-            $script:AudioCtx.UpNext = $ten
-            foreach ($u in $ten) { [void]$lstUp.Items.Add($u) }
-            (AF "TxtUpEmpty").Visibility = "Collapsed"
-            Queue-MissingThumbsForList $ten
-        } else {
-            (AF "TxtUpEmpty").Visibility = "Visible"
-        }
+    $bc = [Windows.Media.BrushConverter]::new(); $tk = $script:AudioCtx.Tokens
+    $c  = $script:AudioCtx
+    $ap = Get-ActivePlaylistObj
 
-        $lstPl.Items.Clear()
-        $pl = @($script:Cfg.SessionPlaylist)
-        $plView = New-Object System.Collections.Generic.List[object]
-        foreach ($p in $pl) {
-            if ($null -eq $p.PSObject.Properties['Cover']) {
-                $p | Add-Member -NotePropertyName "Cover" -NotePropertyValue (Load-CachedCoverImage (Get-ThumbCacheFile $p.Path) 80) -Force
-            } elseif ($null -eq $p.Cover) {
-                $p.Cover = Load-CachedCoverImage (Get-ThumbCacheFile $p.Path) 80
-            }
-            $plView.Add($p)
-            [void]$lstPl.Items.Add($p)
+    # ۱) پوشه/کتابخانه (پایین سمت چپ)
+    $btl = AF "BtnToggleLib"
+    if ($script:Cfg.AudioLibOpen) { $btl.Background = $bc.ConvertFrom($tk.PrimaryCont); $btl.Content = New-PhoneHubIcon "Folder" 15 $tk.OnPrimaryCont 1.95 }
+    else                          { $btl.Background = $bc.ConvertFrom($tk.SurfaceHigh); $btl.Content = New-PhoneHubIcon "Folder" 15 $tk.OnSurfaceVar 1.85 }
+
+    # ۲) قلب (♥) کنار پوشه
+    $isFav = $false
+    if ($c.ActiveTrack -and $c.ActiveTrack.Path -and $ap) {
+        foreach ($p in @($ap.Tracks)) { if ($p -and $p.Path -eq $c.ActiveTrack.Path) { $isFav = $true; break } }
+    }
+    $bh = AF "BtnHeart"
+    if ($isFav) { $bh.Background = $bc.ConvertFrom("#58F43F5E"); $bh.Content = New-PhoneHubIcon "Heart" 15 "#FFFF4D6D" 2.2 }
+    else        { $bh.Background = $bc.ConvertFrom($tk.SurfaceHigh); $bh.Content = New-PhoneHubIcon "Heart" 15 $tk.OnSurfaceVar 1.85 }
+
+    # ۳) شافل (🔀)
+    $bs = AF "BtnShuffle"
+    if ($script:Cfg.AudioShuffle) { $bs.Background = $bc.ConvertFrom($tk.PrimaryCont); $bs.Content = New-PhoneHubIcon "Shuffle" 15 $tk.OnPrimaryCont 2.0 }
+    else                          { $bs.Background = $bc.ConvertFrom($tk.SurfaceHigh); $bs.Content = New-PhoneHubIcon "Shuffle" 15 $tk.OnSurfaceVar 1.85 }
+
+    # ۴) لایریکس (پایین سمت راست)
+    $bl = AF "BtnLyrics"
+    if ($script:Cfg.AudioLyricsOpen) { $bl.Background = $bc.ConvertFrom($tk.PrimaryCont); $bl.Content = New-PhoneHubIcon "Lyrics" 15 $tk.OnPrimaryCont 2.0 }
+    else                             { $bl.Background = $bc.ConvertFrom($tk.SurfaceHigh); $bl.Content = New-PhoneHubIcon "Lyrics" 15 $tk.OnSurfaceVar 1.85 }
+}
+
+function script:Center-ActiveLyricLine([int]$idx) {
+    if ($null -eq $script:AudioCtx -or $idx -lt 0) { return }
+    try {
+        $lstL = AF "LstLyrics"
+        if ($null -eq $lstL -or $idx -ge $lstL.Items.Count) { return }
+        $sv = Get-VisualScrollViewer $lstL
+        if ($null -eq $sv -or $sv.ViewportHeight -le 20) { $lstL.ScrollIntoView($lstL.Items[$idx]); return }
+        $lstL.UpdateLayout()
+        $container = $lstL.ItemContainerGenerator.ContainerFromIndex($idx)
+        if ($null -eq $container) {
+            $lstL.ScrollIntoView($lstL.Items[$idx])
+            $lstL.UpdateLayout()
+            $container = $lstL.ItemContainerGenerator.ContainerFromIndex($idx)
         }
-        if ($plView.Count -gt 0) {
-            (AF "TxtPlEmpty").Visibility = "Collapsed"
-            Queue-MissingThumbsForList $plView
-        } else {
-            (AF "TxtPlEmpty").Visibility = "Visible"
+        if ($null -ne $container) {
+            $pt = $container.TransformToAncestor($sv).Transform((New-Object System.Windows.Point(0, 0)))
+            $targetOffset = $sv.VerticalOffset + $pt.Y - (($sv.ViewportHeight - $container.ActualHeight) / 2.0)
+            $clamped = [Math]::Max(0.0, [Math]::Min($sv.ScrollableHeight, $targetOffset))
+            $sv.ScrollToVerticalOffset($clamped)
         }
     } catch {}
 }
 
-function script:Add-TrackToSessionPlaylist($trkObj) {
-    if ($null -eq $trkObj -or [string]::IsNullOrWhiteSpace($trkObj.Path)) { return }
-    $cur = @($script:Cfg.SessionPlaylist | Where-Object { $_ -and $_.Path -ne $trkObj.Path } | ForEach-Object {
-        [PSCustomObject]@{ MediaId=$_.MediaId; Path=$_.Path; Title=$_.Title; Artist=$_.Artist; Album=$_.Album; DurationMs=$_.DurationMs; Size=$_.Size; Format=$_.Format; DurStr=$_.DurStr }
-    })
-    $entry = [PSCustomObject]@{
-        MediaId    = if ($trkObj.MediaId) { [string]$trkObj.MediaId } else { "" }
-        Path       = [string]$trkObj.Path
-        Title      = if ($trkObj.Title) { [string]$trkObj.Title } else { [IO.Path]::GetFileNameWithoutExtension($trkObj.Path) }
-        Artist     = if ($trkObj.Artist) { [string]$trkObj.Artist } else { "Unknown" }
-        Album      = if ($trkObj.Album) { [string]$trkObj.Album } else { "" }
-        DurationMs = if ($trkObj.DurationMs) { [long]$trkObj.DurationMs } else { 0L }
-        Size       = if ($trkObj.Size) { [long]$trkObj.Size } else { 0L }
-        Format     = if ($trkObj.Format) { [string]$trkObj.Format } else { [IO.Path]::GetExtension($trkObj.Path).TrimStart('.').ToUpperInvariant() }
-        DurStr     = Format-TimeMs $(if ($trkObj.DurationMs) { [long]$trkObj.DurationMs } else { 0L })
+function script:Populate-FullLyricsList {
+    if ($null -eq $script:AudioCtx) { return }
+    try {
+        $c = $script:AudioCtx
+        $lst = AF "LstLyrics"
+        $lst.Items.Clear()
+        $c.LastLyricIdx = -1
+        if ($null -eq $c.Lyrics -or $c.Lyrics.Count -eq 0) {
+            (AF "TxtLyricsEmpty").Visibility = "Visible"
+            return
+        }
+        (AF "TxtLyricsEmpty").Visibility = "Collapsed"
+        $idx = 0
+        foreach ($ln in $c.Lyrics) {
+            $isFa1 = ($ln.Line1 -match '[\u0600-\u06FF]')
+            $hasL2 = (-not [string]::IsNullOrWhiteSpace($ln.Line2))
+            $isFa2 = ($hasL2 -and ($ln.Line2 -match '[\u0600-\u06FF]'))
+            [void]$lst.Items.Add([PSCustomObject]@{
+                Idx      = $idx
+                Ms       = $ln.Ms
+                TimeStr  = (Format-TimeMs $ln.Ms)
+                Line1    = $ln.Line1
+                Line2    = $ln.Line2
+                Dir1     = $(if ($isFa1) { "RightToLeft" } else { "LeftToRight" })
+                Dir2     = $(if ($isFa2) { "RightToLeft" } else { "LeftToRight" })
+                Vis2     = $(if ($hasL2) { "Visible" } else { "Collapsed" })
+                IsActive = $false
+            })
+            $idx++
+        }
+    } catch {}
+}
+
+function script:Refresh-PlaylistChips {
+    if ($null -eq $script:AudioCtx) { return }
+    Ensure-AudioPlaylists
+    $wrap = AF "PlSelectorWrap"
+    $wrap.Children.Clear()
+    $bc = [Windows.Media.BrushConverter]::new(); $tk = $script:AudioCtx.Tokens
+    $cStyle = $script:AudioCtx.Win.Content.Resources["ChipSm"]
+    foreach ($pl in @($script:Cfg.AudioPlaylists)) {
+        $b = New-Object System.Windows.Controls.Button
+        $isAct = ($pl.Name -eq $script:Cfg.ActivePlaylistName)
+        $b.Content = "$($pl.Name) ($($pl.Tracks.Count))"
+        $b.Tag     = $pl.Name
+        $b.Style   = $cStyle
+        $b.Height  = 22
+        $b.Margin  = "0,0,4,4"
+        $b.Padding = "8,0"
+        $b.FontSize = 8.8
+        if ($isAct) { $b.Background = $bc.ConvertFrom($tk.Primary); $b.Foreground = $bc.ConvertFrom($tk.OnPrimary) }
+        else        { $b.Background = $bc.ConvertFrom($tk.SurfaceHigh); $b.Foreground = $bc.ConvertFrom($tk.OnSurface) }
+        $b.Add_Click({
+            param($s,$e)
+            $script:Cfg.ActivePlaylistName = [string]$s.Tag
+            Save-ConfigDebounced
+            Refresh-AudioLibraryUI
+        })
+        [void]$wrap.Children.Add($b)
     }
-    $script:Cfg.SessionPlaylist = @($cur + $entry) | Select-Object -First 40
+    (AF "BtnDelPlaylist").Visibility = if (@($script:Cfg.AudioPlaylists).Count -gt 1) { "Visible" } else { "Collapsed" }
+}
+
+# بارگذاری پنل سمت چپ کتابخانه (رفع قطعی باگ Argument types do not match با Set-AudioActiveQueue!)
+function script:Refresh-AudioLibraryUI {
+    if ($null -eq $script:AudioCtx) { return }
+    $script:LibRefreshing = $true
+    try {
+        Ensure-AudioPlaylists
+        $c   = $script:AudioCtx; $fa = ($script:Cfg.Lang -eq "FA")
+        $tab = $script:Cfg.AudioLibTab
+        $q   = (AF "TxtLibSearch").Text.Trim()
+        $rootLbl = if ([string]::IsNullOrWhiteSpace($script:Cfg.MusicRootDir)) {
+            if ($fa) { "همه حافظه گوشی" } else { "All Phone Storage" }
+        } else {
+            $script:Cfg.MusicRootDir.Substring($script:Cfg.MusicRootDir.LastIndexOf('/') + 1)
+        }
+        (AF "TxtMusicRootLbl").Text = $rootLbl
+
+        $bc = [Windows.Media.BrushConverter]::new(); $tk = $c.Tokens
+        foreach ($tp in @(@("BtnLibAll","All"),@("BtnLibFold","Folders"),@("BtnLibPl","Playlist"))) {
+            $tb = AF $tp[0]
+            if ($tp[1] -eq $tab) { $tb.Background = $bc.ConvertFrom($tk.PrimaryCont); $tb.Foreground = $bc.ConvertFrom($tk.OnPrimaryCont) }
+            else                 { $tb.Background = [Windows.Media.Brushes]::Transparent; $tb.Foreground = $bc.ConvertFrom($tk.OnSurfaceVar) }
+        }
+
+        $inSubFolder = ($tab -eq "Folders" -and -not [string]::IsNullOrWhiteSpace($c.BrowseFolder))
+        (AF "LibTracksWrap").Visibility   = if ($tab -eq "All" -or $inSubFolder) { "Visible" } else { "Collapsed" }
+        (AF "LibFoldersWrap").Visibility  = if ($tab -eq "Folders" -and -not $inSubFolder) { "Visible" } else { "Collapsed" }
+        (AF "LibPlaylistWrap").Visibility = if ($tab -eq "Playlist") { "Visible" } else { "Collapsed" }
+        (AF "FolderCrumbBar").Visibility  = if ($inSubFolder) { "Visible" } else { "Collapsed" }
+
+        if ($tab -eq "All") {
+            $tracks = Get-LibraryTracks $script:Cfg.MusicRootDir $q
+            Set-AudioActiveQueue $tracks
+            $lstT = AF "LstLibTracks"; $lstT.Items.Clear()
+            foreach ($tr in $script:AudioActiveQueue) { [void]$lstT.Items.Add($tr) }
+            (AF "TxtLibCount").Text = if ($fa) { "$($script:AudioActiveQueue.Count) آهنگ" } else { "$($script:AudioActiveQueue.Count) tracks" }
+            (AF "TxtLibEmpty").Visibility = if ($script:AudioActiveQueue.Count -eq 0) { "Visible" } else { "Collapsed" }
+        }
+        elseif ($tab -eq "Folders") {
+            if (-not $inSubFolder) {
+                $flds = Get-LibrarySubfolders $script:Cfg.MusicRootDir
+                $lstF = AF "LstLibFolders"
+                $lstF.SelectedItem = $null
+                $lstF.Items.Clear()
+                foreach ($fd in $flds) {
+                    if ([string]::IsNullOrEmpty($q) -or ([string]$fd.Name).ToLowerInvariant().Contains($q.ToLowerInvariant()) -or ([string]$fd.RelPath).ToLowerInvariant().Contains($q.ToLowerInvariant())) {
+                        [void]$lstF.Items.Add($fd)
+                    }
+                }
+                (AF "TxtLibCount").Text = if ($fa) { "$($lstF.Items.Count) پوشه" } else { "$($lstF.Items.Count) folders" }
+                (AF "TxtFoldersEmpty").Visibility = if ($lstF.Items.Count -eq 0) { "Visible" } else { "Collapsed" }
+            } else {
+                $bfName = $c.BrowseFolder.Substring($c.BrowseFolder.LastIndexOf('/') + 1)
+                (AF "TxtFolderCrumb").Text = $bfName
+                $tracks = Get-LibraryTracks $c.BrowseFolder $q
+                Set-AudioActiveQueue $tracks
+                $lstT = AF "LstLibTracks"; $lstT.Items.Clear()
+                foreach ($tr in $script:AudioActiveQueue) { [void]$lstT.Items.Add($tr) }
+                (AF "TxtLibCount").Text = if ($fa) { "$($script:AudioActiveQueue.Count) آهنگ" } else { "$($script:AudioActiveQueue.Count) tracks" }
+                (AF "TxtLibEmpty").Visibility = if ($script:AudioActiveQueue.Count -eq 0) { "Visible" } else { "Collapsed" }
+            }
+        }
+        elseif ($tab -eq "Playlist") {
+            Refresh-PlaylistChips
+            $ap = Get-ActivePlaylistObj
+            $pl = if ($ap) { @($ap.Tracks) } else { @() }
+            $lstP = AF "LstPlaylist"; $lstP.Items.Clear()
+            $plQueue = New-Object System.Collections.ArrayList
+            foreach ($p in $pl) {
+                if ($q -and (-not ([string]$p.Title).ToLowerInvariant().Contains($q.ToLowerInvariant())) -and (-not ([string]$p.Artist).ToLowerInvariant().Contains($q.ToLowerInvariant()))) { continue }
+                $cached = Test-TrackIsCached $p.Path
+                $tagP = if ($cached) { "✓ $($p.Format)" } else { $p.Format }
+                $viewP = [PSCustomObject]@{
+                    MediaId=$p.MediaId; Path=$p.Path; Title=$p.Title; Artist=$p.Artist; Album=$p.Album
+                    DurationMs=$p.DurationMs; Size=$p.Size; Format=$p.Format; Tag=$tagP; DurStr=$p.DurStr
+                    IsCached=$cached; Cover=(Load-CachedCoverImage (Get-ThumbCacheFile $p.Path) 72)
+                }
+                [void]$plQueue.Add($viewP)
+                [void]$lstP.Items.Add($viewP)
+            }
+            Set-AudioActiveQueue $plQueue
+            (AF "TxtLibCount").Text = if ($fa) { "$($plQueue.Count) آهنگ" } else { "$($plQueue.Count) tracks" }
+            (AF "TxtPlEmpty").Visibility = if ($plQueue.Count -eq 0) { "Visible" } else { "Collapsed" }
+        }
+        Update-AudioDockToggles
+    } catch { Write-PhoneHubException "AudioLib" $_ $false }
+    finally { $script:LibRefreshing = $false }
+}
+
+function script:Make-CleanPlaylistEntry($trk) {
+    return [PSCustomObject]@{
+        MediaId    = if ($trk.PSObject.Properties['MediaId'] -and $trk.MediaId) { [string]$trk.MediaId } else { "" }
+        Path       = [string]$trk.Path
+        Title      = if ($trk.Title) { [string]$trk.Title } else { [IO.Path]::GetFileNameWithoutExtension($trk.Path) }
+        Artist     = if ($trk.Artist) { [string]$trk.Artist } else { "Unknown" }
+        Album      = if ($trk.PSObject.Properties['Album'] -and $trk.Album) { [string]$trk.Album } else { "" }
+        DurationMs = if ($trk.DurationMs) { [long]$trk.DurationMs } else { 0L }
+        Size       = if ($trk.Size) { [long]$trk.Size } else { 0L }
+        Format     = if ($trk.Format) { [string]$trk.Format } else { [IO.Path]::GetExtension($trk.Path).TrimStart('.').ToUpperInvariant() }
+        DurStr     = Format-TimeMs $(if ($trk.DurationMs) { [long]$trk.DurationMs } else { 0L })
+    }
+}
+
+function script:Add-FolderTracksToActivePlaylist($tracksList) {
+    if ($null -eq $tracksList -or $tracksList.Count -eq 0) { return }
+    $ap = Get-ActivePlaylistObj
+    if ($null -eq $ap) { return }
+    $seen = @{}
+    $merged = New-Object System.Collections.Generic.List[object]
+    foreach ($ex in @($ap.Tracks)) {
+        if ($ex -and $ex.Path -and -not $seen.ContainsKey($ex.Path)) { $seen[$ex.Path] = $true; $merged.Add((Make-CleanPlaylistEntry $ex)) }
+    }
+    $added = 0
+    foreach ($t in $tracksList) {
+        if ($t -and $t.Path -and -not $seen.ContainsKey($t.Path) -and $merged.Count -lt 200) {
+            $seen[$t.Path] = $true; $merged.Add((Make-CleanPlaylistEntry $t)); $added++
+        }
+    }
+    $ap.Tracks = @($merged)
     Save-Config
-    Refresh-AudioQueueLists
+    $fa = ($script:Cfg.Lang -eq "FA")
+    (AF "TxtAudioSpecs").Text = if ($fa) { "✓ $added آهنگ به پلی‌لیست «$($ap.Name)» اضافه شد" } else { "✓ Added $added track(s) to '$($ap.Name)'" }
+    Update-AudioDockToggles
+}
+
+function script:Toggle-HeartCurrentTrack {
+    if ($null -eq $script:AudioCtx -or $null -eq $script:AudioCtx.ActiveTrack -or [string]::IsNullOrWhiteSpace($script:AudioCtx.ActiveTrack.Path)) {
+        if ($script:AudioCtx) {
+            (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "آهنگ محلی برای ذخیره پیدا نشد" } else { "No phone track found to favorite" }
+        }
+        return
+    }
+    $ap = Get-ActivePlaylistObj
+    $trk = $script:AudioCtx.ActiveTrack
+    $exists = (@($ap.Tracks | Where-Object { $_ -and $_.Path -eq $trk.Path })).Count -gt 0
+    if ($exists) {
+        $ap.Tracks = @($ap.Tracks | Where-Object { $_ -and $_.Path -ne $trk.Path })
+        Save-Config
+        Update-AudioDockToggles
+        if ($script:Cfg.AudioLibTab -eq "Playlist") { Refresh-AudioLibraryUI }
+        return
+    }
+    $cur = @($ap.Tracks | Where-Object { $_ -and $_.Path -ne $trk.Path } | ForEach-Object { Make-CleanPlaylistEntry $_ })
+    $entry = Make-CleanPlaylistEntry $trk
+    $ap.Tracks = @($cur + $entry) | Select-Object -First 200
+    Save-Config
+    Update-AudioDockToggles
+
+    $lp = Get-LocalCachePathForRemote $trk.Path
+    if (-not (Test-Path $lp -PathType Leaf) -and $null -eq $script:LocalCacheJob) {
+        $script:LocalCacheTarget = @{ Track = $entry; LocalPath = $lp; OpenDacAfter = $false; ForcePicker = $false; SeekAfterMs = -1L; CacheOnly = $true }
+        $script:LocalCacheJob = Start-BgAdbCmd "-s $($script:Target) pull `"$($trk.Path)`" `"$lp`"" 90000
+    }
+    if ($script:Cfg.AudioLibTab -eq "Playlist") { Refresh-AudioLibraryUI }
 }
 
 function script:Sync-AllAudioPlayIcons([bool]$playing) {
@@ -4849,22 +5741,73 @@ function script:Sync-AllAudioTitles([string]$t, [string]$a) {
     foreach ($an in @("TxtArtist","TxtArtistBig","TxtCapArtist")) { try { (AF $an).Text = $a } catch {} }
 }
 
+function script:Step-AudioHubVolume([int]$delta, [bool]$showHud = $true) {
+    if ($null -eq $script:AudioCtx) { return }
+    $c = $script:AudioCtx
+    $maxV = [Math]::Max(1, [int]$c.MaxVol)
+    $newV = [Math]::Max(0, [Math]::Min($maxV, ([int]$c.VolCur + $delta)))
+    $c.VolCur = $newV
+    $pct = [int][Math]::Round(($newV / $maxV) * 100)
+
+    foreach ($pair in @(@("PrgProVol","TxtProVolPct"),@("PrgCapVol","TxtCapVolPct"),@("PrgCovVol","TxtCovVolPct"))) {
+        try { (AF $pair[0]).Maximum = $maxV; (AF $pair[0]).Value = $newV; (AF $pair[1]).Text = "$pct%" } catch {}
+    }
+
+    if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and $script:LocalPlayer) {
+        $script:LocalPlayer.Volume = [Math]::Max(0.0, [Math]::Min(1.0, ($newV / [double]$maxV)))
+    } else {
+        $c.VolLockUntil = [DateTime]::Now.AddSeconds(3.0)
+        $c.VolTimer.Stop(); $c.VolTimer.Start()
+    }
+
+    if ($showHud) {
+        $until = [DateTime]::Now.AddMilliseconds(1400)
+        if ($c.ViewMode -eq "Pro") {
+            $c.ProVolHudUntil = $until
+            (AF "ProVolHud").Visibility = "Visible"
+        } elseif ($c.ViewMode -eq "Capsule") {
+            $c.CapVolHudUntil = $until
+            (AF "CapTrackInfo").Visibility = "Collapsed"; (AF "CapVolHud").Visibility = "Visible"
+        } elseif ($c.ViewMode -eq "Cover") {
+            $c.CovVolHudUntil = $until
+            (AF "CovVolHud").Visibility = "Visible"
+        }
+    }
+}
+
 function script:Apply-MetaAssetsToAudioUI($meta, [long]$fallbackDurMs = 0L) {
     if ($null -eq $script:AudioCtx -or $null -eq $meta) { return }
     $c = $script:AudioCtx
-    foreach ($pair in @(@("ImgCover","TxtIcon"),@("ImgCoverBig","TxtIconBig"),@("ImgCapCover","TxtCapIcon"))) {
+    # کاور Pro روی Rectangle گرد با ImageBrush رندر می‌شود تا لبه تیز هرگز نداشته باشد!
+    $rcPro = AF "RectCoverPro"
+    if ($meta.Cover) {
+        $ib = New-Object System.Windows.Media.ImageBrush($meta.Cover)
+        $ib.Stretch = "UniformToFill"
+        [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($ib, [System.Windows.Media.BitmapScalingMode]::HighQuality)
+        $rcPro.Fill = $ib
+        $rcPro.Visibility = "Visible"; (AF "TxtIcon").Visibility = "Collapsed"
+    } else {
+        $rcPro.Fill = $null
+        $rcPro.Visibility = "Collapsed"; (AF "TxtIcon").Visibility = "Visible"
+    }
+    foreach ($pair in @(@("ImgCoverBig","TxtIconBig"),@("ImgCapCover","TxtCapIcon"))) {
         if ($meta.Cover) { (AF $pair[0]).Source = $meta.Cover; (AF $pair[1]).Visibility = "Collapsed" }
         else             { (AF $pair[0]).Source = $null;       (AF $pair[1]).Visibility = "Visible"   }
     }
+
+    if ($script:Cfg.SyncCoverColor -and $meta.CoverHex) { Apply-DynamicAudioAccent $meta.CoverHex }
     $c.Lyrics = $meta.Lyrics
+    Populate-FullLyricsList
     if ($c.Lyrics.Count -eq 0) { (AF "TxtLyric1").Text = $script:L.NoLyrics; (AF "TxtLyric2").Visibility = "Collapsed" }
 
     $dur = if ($meta.DurationMs -gt 0) { $meta.DurationMs } else { $fallbackDurMs }
     if ($dur -gt 0) {
         $c.DurationMs = $dur
-        (AF "TxtTimeTotal").Text = Format-TimeMs $dur
-        (AF "SldSeek").Maximum   = [Math]::Max(1000, $dur)
-        (AF "MiniSeekBar").Maximum = [Math]::Max(1000, $dur)
+        (AF "TxtTimeTotal").Text    = Format-TimeMs $dur
+        (AF "SldSeek").Maximum      = [Math]::Max(1000, $dur)
+        (AF "PrgPhoneSeek").Maximum = [Math]::Max(1000, $dur)
+        (AF "MiniSeekBar").Maximum  = [Math]::Max(1000, $dur)
+        (AF "CapSeekBar").Maximum   = [Math]::Max(1000, $dur)
     }
     $specStr = if ($meta.Specs -and $meta.Specs.Display) { $meta.Specs.Display } else { "STREAM • OPUS 48 kHz" }
     $shortSpec = if ($meta.Specs -and $meta.Specs.Format) {
@@ -4874,27 +5817,31 @@ function script:Apply-MetaAssetsToAudioUI($meta, [long]$fallbackDurMs = 0L) {
     (AF "TxtAudioSpecs").Text = $specStr
     (AF "TxtCovSpec").Text    = $shortSpec
     (AF "TxtCapSpec").Text    = $shortSpec
+    Update-AudioDockToggles
 }
 
-function script:Start-LocalFilePlayback([string]$localFile, $metaObj) {
+function script:Start-LocalFilePlayback([string]$localFile, $metaObj, [long]$seekMs = 0L) {
     if (-not (Test-Path $localFile -PathType Leaf) -or $null -eq $script:AudioCtx) { return }
     try {
         if ($script:AudioCtx.Standalone) { Stop-ScrcpySafe }
+        if (-not [string]::IsNullOrWhiteSpace($script:Target)) {
+            Invoke-AdbAsync "-s $($script:Target) shell `"cmd media_session dispatch pause 2>/dev/null || true`""
+        }
         if ($null -eq $script:LocalPlayer) {
             $script:LocalPlayer = New-Object System.Windows.Media.MediaPlayer
             $script:LocalPlayer.add_MediaEnded({
-                try { if ($script:AudioCtx -and $script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LocalPlaylistTrack 1 } } catch {}
+                try { if ($script:AudioCtx -and $script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LibraryTrack 1 } } catch {}
             })
         }
         $script:LocalPlayer.Stop()
         $script:LocalPlayer.Open((New-Object System.Uri($localFile, [System.UriKind]::Absolute)))
-        $sld = AF "SldVol"
-        $script:LocalPlayer.Volume = [Math]::Max(0.0, [Math]::Min(1.0, ($sld.Value / [Math]::Max(1.0, $script:AudioCtx.MaxVol))))
+        $script:LocalPlayer.Volume = [Math]::Max(0.0, [Math]::Min(1.0, ($script:AudioCtx.VolCur / [Math]::Max(1.0, $script:AudioCtx.MaxVol))))
+        if ($seekMs -gt 0) { try { $script:LocalPlayer.Position = [TimeSpan]::FromMilliseconds($seekMs) } catch {} }
         $script:LocalPlayer.Play()
 
         $script:LocalTrackPath = $localFile
         $c = $script:AudioCtx
-        $c.IsPlaying  = $true; $c.PosMs = 0L; $c.LastSync = [DateTime]::Now; $c.ActiveTrack = $metaObj
+        $c.IsPlaying  = $true; $c.PosMs = $seekMs; $c.LastSync = [DateTime]::Now; $c.ActiveTrack = $metaObj
         $t = if ($metaObj.Title) { $metaObj.Title } else { [IO.Path]::GetFileNameWithoutExtension($localFile) }
         $a = if ($metaObj.Artist) { $metaObj.Artist } else { $script:L.Offline }
         Sync-AllAudioTitles $t $a
@@ -4902,85 +5849,122 @@ function script:Start-LocalFilePlayback([string]$localFile, $metaObj) {
 
         $info = Get-OfflineCoverAndLyrics $t $a $metaObj.Path
         Apply-MetaAssetsToAudioUI $info $metaObj.DurationMs
-        if ($info.Track) { $c.UpNext = Get-UpNextTracks $info.Track 10; Refresh-AudioQueueLists }
-        Update-AudioCacheBadge
     } catch { Write-PhoneHubException "LocalAudio" $_ $false }
 }
 
-function script:Play-TrackInCurrentMode($trkObj) {
+function script:Play-LibraryTrack($trkObj, [long]$seekMs = 0L, [bool]$askIfPhoneMode = $true) {
     if ($null -eq $trkObj -or [string]::IsNullOrWhiteSpace($trkObj.Path) -or $null -eq $script:AudioCtx) { return }
-    if ($script:Cfg.AudioPlayMode -eq "LocalCache") {
-        $localP = Get-LocalCachePathForRemote $trkObj.Path
-        if (Test-Path $localP -PathType Leaf) { Start-LocalFilePlayback $localP $trkObj; return }
-        if ($script:LocalCacheJob) { Cancel-BgAdbCmd $script:LocalCacheJob; $script:LocalCacheJob = $null }
-        $script:LocalCacheTarget = @{ Track = $trkObj; LocalPath = $localP; OpenDacAfter = $false; ForcePicker = $false }
-        (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "در حال کش کردن فایل اصلی روی سیستم..." } else { "Caching untouched audio file to PC..." }
-        $script:LocalCacheJob = Start-BgAdbCmd "-s $($script:Target) pull `"$($trkObj.Path)`" `"$localP`"" 90000
-    } else {
-        # استفاده از content:// URI استاندارد اندروید (رفع خطای FileUriExposedException در اندروید ۱۰ تا ۱۷ هنگام دبل‌کلیک در Up Next)
-        $mid = if ($trkObj.PSObject.Properties['MediaId'] -and $trkObj.MediaId) { [string]$trkObj.MediaId } else { "" }
-        if ([string]::IsNullOrWhiteSpace($mid)) {
-            $idxList = Ensure-AudioIndex
-            foreach ($it in $idxList) { if ($it.Path -eq $trkObj.Path -and $it.MediaId) { $mid = [string]$it.MediaId; break } }
+    if ($script:Cfg.AudioPlayMode -ne "LocalCache") {
+        if ($askIfPhoneMode) {
+            $ok = Confirm-SwitchToPcEngine "پخش مستقیم آهنگ از پوشه‌ها و پلی‌لیست از موتور پخش PC (کش محلی) استفاده می‌کند تا سیک‌بار، کاور و لایریکس کاملاً دقیق باشند. به موتور PC برویم؟" "Playing tracks from Folders & Playlists uses SyncFrame's PC Audio Engine for exact seek, covers & lyrics. Switch to PC Engine?"
+            if (-not $ok) { return }
         }
-        $ext = [IO.Path]::GetExtension($trkObj.Path).TrimStart('.').ToLowerInvariant()
-        $mime = switch ($ext) { "flac" { "audio/flac" } "wav" { "audio/wav" } "m4a" { "audio/mp4" } "ogg" { "audio/ogg" } "opus" { "audio/ogg" } default { "audio/mpeg" } }
-        $prefPkg = if ($script:Cfg -and $script:Cfg.MusicAppPkg -match '^[a-zA-Z0-9._]+$') { $script:Cfg.MusicAppPkg } else { "" }
-
-        if ($mid -match '^\d+$') {
-            $uri = "content://media/external/audio/media/$mid"
-            $qTxt = ("$($trkObj.Title) $($trkObj.Artist)").Trim().Replace("'", "'''")
-            $pkgArg = if ($prefPkg) { "-p $prefPkg " } else { "" }
-            $sh = @"
-am start -a android.intent.action.VIEW -d '$uri' -t '$mime' -f 0x10000001 ${pkgArg}>/dev/null 2>&1 || am start -a android.intent.action.VIEW -d '$uri' -t '$mime' -f 0x10000001 >/dev/null 2>&1 || am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH ${pkgArg}--es query '$qTxt' >/dev/null 2>&1
-sleep 0.6
-cmd media_session dispatch play 2>/dev/null || input keyevent 126 2>/dev/null || true
-"@
-            $unixSh = $sh -replace "`r`n", "`n"
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($unixSh))
-            Invoke-AdbAsync "-s $($script:Target) shell `"echo $b64 | base64 -d | sh`""
-        } else {
-            # اگر شناسه مدیا پیدا نشد، خودکار از طریق کش محلی پخش کن تا دبل‌کلیک هرگز بی‌نتیجه نماند
-            $script:Cfg.AudioPlayMode = "LocalCache"; Save-Config; Update-AudioModeVisuals
-            Play-TrackInCurrentMode $trkObj
-            return
-        }
-        if ($script:AudioCtx.LastPollAt) { $script:AudioCtx.LastPollAt = [DateTime]::Now.AddSeconds(-2.0) }
+        $script:Cfg.AudioPlayMode = "LocalCache"; Save-Config; Update-AudioModeVisuals
     }
+    $localP = Get-LocalCachePathForRemote $trkObj.Path
+    if (Test-Path $localP -PathType Leaf) {
+        Start-LocalFilePlayback $localP $trkObj $seekMs
+        return
+    }
+    if ($script:LocalCacheJob) { Cancel-BgAdbCmd $script:LocalCacheJob; $script:LocalCacheJob = $null }
+    $script:LocalCacheTarget = @{ Track = $trkObj; LocalPath = $localP; OpenDacAfter = $false; ForcePicker = $false; SeekAfterMs = $seekMs; CacheOnly = $false }
+    Sync-AllAudioTitles $trkObj.Title $trkObj.Artist
+    (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "در حال بارگذاری فایل اصلی در موتور پخش PC..." } else { "Loading original track into PC Audio Engine..." }
+    $script:LocalCacheJob = Start-BgAdbCmd "-s $($script:Target) pull `"$($trkObj.Path)`" `"$localP`"" 90000
 }
 
-function script:Step-LocalPlaylistTrack([int]$dir) {
+function script:Step-LibraryTrack([int]$dir) {
     if ($null -eq $script:AudioCtx) { return }
-    $list = @($script:Cfg.SessionPlaylist)
-    if ($list.Count -eq 0 -and $script:AudioCtx.UpNext) { $list = @($script:AudioCtx.UpNext) }
+    $c = $script:AudioCtx
+    $list = New-Object System.Collections.ArrayList
+    if ($script:AudioActiveQueue -and $script:AudioActiveQueue.Count -gt 0) {
+        foreach ($x in $script:AudioActiveQueue) { [void]$list.Add($x) }
+    }
+    if ($list.Count -eq 0) {
+        $ap = Get-ActivePlaylistObj
+        if ($ap -and $ap.Tracks) { foreach ($x in $ap.Tracks) { [void]$list.Add($x) } }
+    }
+    if ($list.Count -eq 0) {
+        foreach ($x in (Get-LibraryTracks $script:Cfg.MusicRootDir "")) { [void]$list.Add($x) }
+    }
     if ($list.Count -eq 0) { return }
-    $curPath = if ($script:AudioCtx.ActiveTrack) { [string]$script:AudioCtx.ActiveTrack.Path } else { "" }
+
+    $curPath = if ($c.ActiveTrack) { [string]$c.ActiveTrack.Path } else { "" }
     $idx = -1
     for ($i = 0; $i -lt $list.Count; $i++) { if ($list[$i].Path -eq $curPath) { $idx = $i; break } }
+
+    if ($script:Cfg.AudioShuffle -and $list.Count -gt 1) {
+        $rnd = New-Object System.Random
+        $pick = $idx
+        for ($t = 0; $t -lt 6 -and $pick -eq $idx; $t++) { $pick = $rnd.Next(0, $list.Count) }
+        Play-LibraryTrack $list[$pick] 0L $false
+        return
+    }
     $nextIdx = if ($idx -lt 0) { 0 } else { ($idx + $dir + $list.Count) % $list.Count }
-    Play-TrackInCurrentMode $list[$nextIdx]
+    Play-LibraryTrack $list[$nextIdx] 0L $false
 }
 
-# تغییر یکپارچه بین ۳ حالت (Capsule / Cover / Pro) با حافظه موقعیت مستقل
-# تابع سراسری Seek (جایگزین Closure محلی — رفع کامل خطای '&' در Dispatcher برای هر دو حالت گوشی و کش PC)
-function script:Invoke-AudioSeek([long]$targetMs) {
+function script:Invoke-AudioSeek([long]$targetMs, [bool]$fromLyricClick = $false) {
     if ($null -eq $script:AudioCtx) { return }
     $c = $script:AudioCtx
     $oldMs = [long]$c.PosMs
     if ($c.DurationMs -gt 0) { $targetMs = [Math]::Max(0L, [Math]::Min($c.DurationMs, $targetMs)) }
     else { $targetMs = [Math]::Max(0L, $targetMs) }
-    $c.PosMs         = $targetMs
-    $c.LastSync      = [DateTime]::Now
-    $c.SeekLockUntil = [DateTime]::Now.AddSeconds($(if ($script:Cfg.AudioPlayMode -eq "LocalCache") { 3.2 } else { 1.1 }))
-    try { (AF "TxtTimeCur").Text = Format-TimeMs $targetMs } catch {}
-    try { $sk = AF "SldSeek"; if ($sk.Maximum -gt 0) { $sk.Value = [Math]::Min($sk.Maximum, $targetMs) } } catch {}
-    try { $ms = AF "MiniSeekBar"; if ($ms.Maximum -gt 0) { $ms.Value = [Math]::Min($ms.Maximum, $targetMs) } } catch {}
 
     if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and $script:LocalPlayer -and $script:LocalTrackPath) {
+        $c.PosMs = $targetMs; $c.LastSync = [DateTime]::Now; $c.SeekLockUntil = [DateTime]::Now.AddSeconds(2.5)
+        try { (AF "TxtTimeCur").Text = Format-TimeMs $targetMs } catch {}
+        try { (AF "SldSeek").Value = [Math]::Min((AF "SldSeek").Maximum, $targetMs) } catch {}
+        try { (AF "PrgPhoneSeek").Value = [Math]::Min((AF "PrgPhoneSeek").Maximum, $targetMs) } catch {}
+        try { (AF "MiniSeekBar").Value  = [Math]::Min((AF "MiniSeekBar").Maximum,  $targetMs) } catch {}
+        try { (AF "CapSeekBar").Value   = [Math]::Min((AF "CapSeekBar").Maximum,   $targetMs) } catch {}
         try { $script:LocalPlayer.Position = [TimeSpan]::FromMilliseconds($targetMs) } catch {}
-    } else {
-        Invoke-PhoneMediaSeek $targetMs $oldMs
+        return
     }
+
+    if ($c.ActiveTrack -and $c.ActiveTrack.Path) {
+        $rFa = if ($fromLyricClick) { "برای پرش دقیق به این جمله لایریکس، لازم است آهنگ روی موتور پخش PC (کش محلی) اجرا شود. مایلید به موتور PC برویم؟" } else { "اندروید اجازه جابه‌جایی دقیق سیک‌بار را از طریق ADB نمی‌دهد. برای Seek دقیق میلی‌ثانیه‌ای به موتور پخش PC برویم؟" }
+        $rEn = if ($fromLyricClick) { "Jumping to an exact lyric line requires playing this track on SyncFrame's PC Audio Engine. Switch to PC Engine?" } else { "Android restricts exact ADB seeking. Switch this track to SyncFrame's PC Audio Engine for exact millisecond seek?" }
+        if (Confirm-SwitchToPcEngine $rFa $rEn) {
+            Play-LibraryTrack $c.ActiveTrack $targetMs $false
+            return
+        }
+    }
+    $c.SeekLockUntil = [DateTime]::Now.AddSeconds(1.1)
+    Invoke-PhoneMediaSeek $targetMs $oldMs
+}
+
+function script:Refresh-AudioWindowRoundClip {
+    if ($null -eq $script:AudioCtx -or $null -eq $script:AudioCtx.Win) { return }
+    try {
+        $w = $script:AudioCtx.Win
+        $w.Uid = ""
+        if ($script:Cfg.Theme -eq "Glass" -and $w.IsLoaded) {
+            $w.Dispatcher.BeginInvoke([Action]{
+                try { if ($script:AudioCtx -and $script:AudioCtx.Win) { $script:AudioCtx.Win.Uid = ""; Update-GlassRoundedClip $script:AudioCtx.Win } } catch {}
+            }, [System.Windows.Threading.DispatcherPriority]::Loaded) | Out-Null
+        }
+    } catch {}
+}
+
+function script:Update-ProWindowWidth {
+    if ($null -eq $script:AudioCtx -or $script:AudioCtx.ViewMode -ne "Pro") { return }
+    $libOn = [bool]$script:Cfg.AudioLibOpen
+    $lrcOn = [bool]$script:Cfg.AudioLyricsOpen
+    (AF "LeftLibCol").Visibility     = if ($libOn) { "Visible" } else { "Collapsed" }
+    (AF "ColLeftDef").Width          = if ($libOn) { [System.Windows.GridLength]::new(266) } else { [System.Windows.GridLength]::new(0) }
+    (AF "ColLeftGap").Width          = if ($libOn) { [System.Windows.GridLength]::new(10)  } else { [System.Windows.GridLength]::new(0) }
+
+    (AF "RightLyricsCol").Visibility = if ($lrcOn) { "Visible" } else { "Collapsed" }
+    (AF "ColRightDef").Width         = if ($lrcOn) { [System.Windows.GridLength]::new(274) } else { [System.Windows.GridLength]::new(0) }
+    (AF "ColRightGap").Width         = if ($lrcOn) { [System.Windows.GridLength]::new(10)  } else { [System.Windows.GridLength]::new(0) }
+
+    $w = 382
+    if ($libOn) { $w += 276 }
+    if ($lrcOn) { $w += 284 }
+    $script:AudioCtx.Win.Width = $w
+    Update-AudioDockToggles
+    Refresh-AudioWindowRoundClip
 }
 
 function script:Set-AudioViewMode([string]$newMode, [bool]$saveOldPos = $true) {
@@ -4995,33 +5979,35 @@ function script:Set-AudioViewMode([string]$newMode, [bool]$saveOldPos = $true) {
     $c.ViewMode = $newMode
     if ($c.Standalone) { $script:Cfg.AudioViewMode = $newMode; Save-ConfigDebounced }
 
-    (AF "CapsuleView").Visibility = if ($newMode -eq "Capsule") { "Visible" } else { "Collapsed" }
-    (AF "CoverView").Visibility   = if ($newMode -eq "Cover")   { "Visible" } else { "Collapsed" }
-    (AF "ProView").Visibility     = if ($newMode -eq "Pro")     { "Visible" } else { "Collapsed" }
-    (AF "MiniSeekWrap").Visibility = if ($newMode -in @("Capsule","Cover")) { "Visible" } else { "Collapsed" }
+    (AF "CapsuleView").Visibility  = if ($newMode -eq "Capsule") { "Visible" } else { "Collapsed" }
+    (AF "CoverView").Visibility    = if ($newMode -eq "Cover")   { "Visible" } else { "Collapsed" }
+    (AF "ProView").Visibility      = if ($newMode -eq "Pro")     { "Visible" } else { "Collapsed" }
+    (AF "MiniSeekWrap").Visibility = if ($newMode -eq "Cover")   { "Visible" } else { "Collapsed" }
+    (AF "LyricsBox").Visibility    = if ($newMode -eq "Cover")   { "Visible" } else { "Collapsed" }
 
     $rootBd = AF "AudioRootBorder"
-    $rootBd.CornerRadius = if ($newMode -eq "Capsule") { 24 } else { $c.Tokens.CardRadius }
-
-    $bc = [Windows.Media.BrushConverter]::new(); $tk = $c.Tokens
-    foreach ($vp in @(@("BtnViewCap","Capsule"),@("BtnViewCov","Cover"),@("BtnViewPro","Pro"))) {
-        $vb = AF $vp[0]
-        if ($vb) {
-            if ($vp[1] -eq $newMode) { $vb.Background = $bc.ConvertFrom($tk.PrimaryCont); $vb.Foreground = $bc.ConvertFrom($tk.OnPrimaryCont) }
-            else                     { $vb.Background = [Windows.Media.Brushes]::Transparent; $vb.Foreground = $bc.ConvertFrom($tk.OnSurfaceVar) }
-        }
+    $mainSp = AF "AudioMainStack"
+    if ($newMode -eq "Capsule") {
+        $rootBd.CornerRadius = 22
+        $mainSp.Margin = [System.Windows.Thickness]::new(7, 4, 7, 4)
+    } else {
+        $rootBd.CornerRadius = $c.Tokens.CardRadius
+        $mainSp.Margin = [System.Windows.Thickness]::new(11, 10, 11, 10)
     }
 
-    $targetW = switch ($newMode) { "Capsule" { 456 } "Cover" { 248 } default { 650 } }
-    $estH    = switch ($newMode) { "Capsule" { 62  } "Cover" { 270 } default { 480 } }
+    if ($newMode -eq "Pro") { Update-ProWindowWidth }
+    $proW = 382 + $(if($script:Cfg.AudioLibOpen){276}else{0}) + $(if($script:Cfg.AudioLyricsOpen){284}else{0})
+    $targetW = switch ($newMode) { "Capsule" { 436 } "Cover" { 246 } default { $proW } }
+    $estH    = switch ($newMode) { "Capsule" { 48  } "Cover" { 270 } default { 564 } }
     $posK    = switch ($newMode) { "Capsule" { "AudioCapsule" } "Cover" { "AudioCover" } default { "AudioPro" } }
     $win.Width = $targetW
     $defX = $wa.Left + (($wa.Width - $targetW) / 2)
-    $defY = if ($newMode -eq "Capsule") { $wa.Bottom - 84 } elseif ($newMode -eq "Cover") { [Math]::Max($wa.Top + 16, $wa.Bottom - 295) } else { [Math]::Max($wa.Top + 16, ($wa.Height - $estH) / 2) }
+    $defY = if ($newMode -eq "Capsule") { $wa.Bottom - 64 } elseif ($newMode -eq "Cover") { [Math]::Max($wa.Top + 16, $wa.Bottom - 295) } else { [Math]::Max($wa.Top + 14, ($wa.Height - $estH) / 2) }
     $pos = Get-SavedWinPos $posK $targetW $estH $defX $defY
     $win.Left = $pos.X; $win.Top = $pos.Y
 
-    if ($newMode -eq "Pro") { Refresh-AudioQueueLists; Update-AudioCacheBadge }
+    Refresh-AudioWindowRoundClip
+    if ($newMode -eq "Pro" -and $win.IsLoaded) { Refresh-AudioLibraryUI }
 }
 
 function Init-AudioPanel([bool]$isStandalone) {
@@ -5031,26 +6017,29 @@ function Init-AudioPanel([bool]$isStandalone) {
     } else {
         "<Thumb Width=""6"" Height=""16"" Cursor=""Hand""><Thumb.Template><ControlTemplate TargetType=""Thumb""><Border CornerRadius=""3"" Background=""$($T.Primary)""/></ControlTemplate></Thumb.Template></Thumb>"
     }
-    $trackH  = if ($T.IsGlass) { 5 } else { 6 }
-    $playRad = if ($T.IsGlass) { 19 } else { 14 }
-    $icoAuLrc = Get-PhoneHubIconXaml "Lyrics"   13 $T.Lyric1Color 1.85
-    $icoAuPin = Get-PhoneHubIconXaml "Pin"      13 $T.PinActive 1.85
-    $icoAuMir = Get-PhoneHubIconXaml "Mirror"   13 $T.OnSurface 1.8
-    $icoAuSnc = Get-PhoneHubIconXaml "Sync"     13 $T.OnSurface 1.8
+    $trackH   = if ($T.IsGlass) { 5 } else { 6 }
+    $playRad  = if ($T.IsGlass) { 24 } else { 18 }
+    $icoAuLrc = Get-PhoneHubIconXaml "Lyrics"   14 $T.Lyric1Color 1.85
+    $icoAuMnu = Get-PhoneHubIconXaml "Menu"     12 $T.OnSurface 1.9
+    $icoAuBug = Get-PhoneHubIconXaml "Debug"    12 $T.Primary 1.85
     $icoAuCl  = Get-PhoneHubIconXaml "Close"    11 $T.OnErrCont 2.0
     $icoAuPro = Get-PhoneHubIconXaml "Queue"    12 "#FFFFFFFF" 1.9
     $icoAuCap = Get-PhoneHubIconXaml "Capsule"  12 "#FFFFFFFF" 1.9
-    $sbStyle  = Get-ModernScrollBarStyleXaml $T
-    $icoAuExt = Get-PhoneHubIconXaml "External" 12 $T.Primary 1.9
-    $icoAuTrs = Get-PhoneHubIconXaml "Trash"    12 $T.OnErrCont 1.85
-    $icoAuPls = Get-PhoneHubIconXaml "Plus"     11 $T.OnPrimary 2.0
+    $icoAuCapH = Get-PhoneHubIconXaml "Capsule" 12 $T.OnSurface 1.85
+    $icoAuCovH = Get-PhoneHubIconXaml "CoverArt" 12 $T.OnSurface 1.85
     $icoAuVol = Get-PhoneHubIconXaml "Volume"   13 $T.Primary 1.9
-    $icoAuBrd = Get-PhoneHubIconXaml "Audio"    14 $T.Primary 1.9
+    $icoAuFld = Get-PhoneHubIconXaml "Folder"   14 $T.Primary 1.9
+    $icoAuRef = Get-PhoneHubIconXaml "Refresh"  12 $T.OnSurfaceVar 1.85
+    $icoAuBck = Get-PhoneHubIconXaml "Back"     12 $T.OnSurface 1.9
+    $icoAuHrt = Get-PhoneHubIconXaml "Heart"    15 $T.OnSurfaceVar 1.85
+    $icoAuShf = Get-PhoneHubIconXaml "Shuffle"  15 $T.OnSurfaceVar 1.85
+    $icoAuPls = Get-PhoneHubIconXaml "Plus"     11 $T.OnPrimary 2.0
+    $sbStyle  = Get-ModernScrollBarStyleXaml $T
 
     [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SyncFrame Audio Hub" Width="650" SizeToContent="Height" WindowStyle="None"
+        Title="SyncFrame Audio Studio" Width="942" SizeToContent="Height" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" ShowInTaskbar="True" Topmost="True"
         FontFamily="Segoe UI, Tahoma">
     <Border x:Name="AudioRootBorder" CornerRadius="$($T.CardRadius)" BorderThickness="1.3">
@@ -5089,7 +6078,7 @@ function Init-AudioPanel([bool]$isStandalone) {
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
             <Style x:Key="ChipSm" TargetType="Button">
-                <Setter Property="Height" Value="25"/><Setter Property="Padding" Value="9,0"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="9.8"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Height" Value="25"/><Setter Property="Padding" Value="9,0"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="9.6"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
                     <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
                         <Grid><Border x:Name="hov" Background="#22FFFFFF" CornerRadius="10" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
@@ -5116,55 +6105,58 @@ function Init-AudioPanel([bool]$isStandalone) {
             </Style>
         </Border.Resources>
         <Grid>
-            <Border CornerRadius="24,24,42,42" Height="42" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="$($T.SheenVis)">
-                <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#38FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
+            <Border CornerRadius="24,24,42,42" Height="38" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="$($T.SheenVis)">
+                <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#36FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
             </Border>
 
-            <StackPanel Margin="12,10">
+            <StackPanel x:Name="AudioMainStack" Margin="11,10">
                 <!-- ========================================================= -->
-                <!-- نمای ۱: حالت کامپکت (کپسول هوشمند شبیه Dynamic Bar)      -->
+                <!-- نمای ۱: کپسول فوق‌باریک کامپکت (با خط Seek یکپارچه در لبه پایین!) -->
                 <!-- ========================================================= -->
-                <Grid x:Name="CapsuleView" Visibility="Collapsed" Height="40" Background="#01000000">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Width="36" Height="36" CornerRadius="12" ClipToBounds="True" Background="$($T.PrimaryCont)" VerticalAlignment="Center">
-                        <Grid>
-                            <TextBlock x:Name="TxtCapIcon" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnPrimaryCont)" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Image x:Name="ImgCapCover" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Grid x:Name="CapsuleView" Visibility="Collapsed" Height="38" Background="#01000000">
+                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="2.5"/></Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="30" Height="30" CornerRadius="15" ClipToBounds="True" Background="$($T.PrimaryCont)" VerticalAlignment="Center">
+                            <Grid>
+                                <TextBlock x:Name="TxtCapIcon" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnPrimaryCont)" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Image x:Name="ImgCapCover" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Grid>
+                        </Border>
+                        <Grid Grid.Column="1" Margin="8,0,6,0" VerticalAlignment="Center" Background="#01000000">
+                            <StackPanel x:Name="CapTrackInfo" Visibility="Visible">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right" Background="$($T.SurfaceHigh)" CornerRadius="6" Padding="5,0.5" Margin="5,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtCapSpec" Text="STREAM" Foreground="$($T.Primary)" FontSize="7.6" FontWeight="Bold"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtCapTitle" Text="SyncFrame" Foreground="$($T.OnSurface)" FontSize="10.8" FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock x:Name="TxtCapArtist" Text="..." Foreground="$($T.OnSurfaceVar)" FontSize="8.5" Opacity="0.82" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <Grid x:Name="CapVolHud" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center">$icoAuVol</Grid>
+                                <ProgressBar x:Name="PrgCapVol" Grid.Column="1" Minimum="0" Maximum="15" Value="10" Height="5" Background="$($T.SurfaceHigh)" Foreground="$($T.Primary)" BorderThickness="0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtCapVolPct" Grid.Column="2" Text="70%" Foreground="$($T.Primary)" FontSize="9.4" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
                         </Grid>
-                    </Border>
-
-                    <!-- مرکز کپسول: اطلاعات آهنگ یا HUD ولوم هوشمند هنگام اسکرول -->
-                    <Grid Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Background="#01000000">
-                        <StackPanel x:Name="CapTrackInfo" Visibility="Visible">
-                            <DockPanel>
-                                <Border DockPanel.Dock="Right" Background="$($T.SurfaceHigh)" CornerRadius="6" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TxtCapSpec" Text="STREAM" Foreground="$($T.Primary)" FontSize="8" FontWeight="Bold"/>
-                                </Border>
-                                <TextBlock x:Name="TxtCapTitle" Text="SyncFrame" Foreground="$($T.OnSurface)" FontSize="11.5" FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                            </DockPanel>
-                            <TextBlock x:Name="TxtCapArtist" Text="..." Foreground="$($T.OnSurfaceVar)" FontSize="9.2" Opacity="0.84" TextTrimming="CharacterEllipsis"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnCapPrev"   Content="&#xE892;" Style="{StaticResource IconBtn}" Width="24" Height="24" FontSize="10"/>
+                            <Button x:Name="BtnCapPlay"   Content="&#xE768;" Width="28" Height="28" Margin="2,0" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" FontSize="11.5" Style="{StaticResource PlayBtn}"/>
+                            <Button x:Name="BtnCapNext"   Content="&#xE893;" Style="{StaticResource IconBtn}" Width="24" Height="24" FontSize="10"/>
+                            <Button x:Name="BtnCapLyrics" Style="{StaticResource IconBtn}" Width="24" Height="24" Margin="2,0,0,0">$icoAuLrc</Button>
+                            <Button x:Name="BtnCapToCov"  Content="&#xEB9F;" Style="{StaticResource IconBtn}" Width="24" Height="24" FontSize="10.5"/>
+                            <Button x:Name="BtnCapToPro"  Content="&#xE740;" Style="{StaticResource IconBtn}" Width="24" Height="24" FontSize="10"/>
+                            <Button x:Name="BtnCapExit"   Style="{StaticResource IconBtn}" Width="24" Height="24" Background="$($T.ErrCont)">$icoAuCl</Button>
                         </StackPanel>
-                        <Grid x:Name="CapVolHud" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid Grid.Column="0" Margin="0,0,7,0" VerticalAlignment="Center">$icoAuVol</Grid>
-                            <ProgressBar x:Name="PrgCapVol" Grid.Column="1" Minimum="0" Maximum="15" Value="10" Height="6" Background="$($T.SurfaceHigh)" Foreground="$($T.Primary)" BorderThickness="0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TxtCapVolPct" Grid.Column="2" Text="70%" Foreground="$($T.Primary)" FontSize="10" FontWeight="Bold" Margin="7,0,0,0" VerticalAlignment="Center"/>
-                        </Grid>
                     </Grid>
-
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnCapPrev"   Content="&#xE892;" Style="{StaticResource IconBtn}" Width="26" Height="26" FontSize="11"/>
-                        <Button x:Name="BtnCapPlay"   Content="&#xE768;" Width="32" Height="32" Margin="2,0" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" FontSize="12.5" Style="{StaticResource PlayBtn}"/>
-                        <Button x:Name="BtnCapNext"   Content="&#xE893;" Style="{StaticResource IconBtn}" Width="26" Height="26" FontSize="11"/>
-                        <Button x:Name="BtnCapLyrics" Style="{StaticResource IconBtn}" Width="26" Height="26" Margin="3,0,0,0">$icoAuLrc</Button>
-                        <Button x:Name="BtnCapToCov"  Content="&#xEB9F;" Style="{StaticResource IconBtn}" Width="26" Height="26" FontSize="11.5"/>
-                        <Button x:Name="BtnCapToPro"  Content="&#xE740;" Style="{StaticResource IconBtn}" Width="26" Height="26" FontSize="11"/>
-                        <Button x:Name="BtnCapExit"   Style="{StaticResource IconBtn}" Width="26" Height="26" Background="$($T.ErrCont)">$icoAuCl</Button>
-                    </StackPanel>
+                    <Border Grid.Row="1" CornerRadius="1.5" ClipToBounds="True" Margin="14,0,14,0" IsHitTestVisible="False">
+                        <ProgressBar x:Name="CapSeekBar" Minimum="0" Maximum="180000" Value="0" Height="2.5" Background="#28FFFFFF" Foreground="$($T.Primary)" BorderThickness="0" IsHitTestVisible="False"/>
+                    </Border>
                 </Grid>
 
                 <!-- ========================================================= -->
-                <!-- نمای ۲: حالت کاور (کارت مربعی زیبا و مینیمال)             -->
+                <!-- نمای ۲: حالت کاور (کارت مربعی مینیمال + HUD ولوم شناور)   -->
                 <!-- ========================================================= -->
                 <Border x:Name="CoverView" Visibility="Collapsed" Width="224" Height="224" CornerRadius="20" ClipToBounds="True" Background="$($T.PrimaryCont)">
                     <Grid>
@@ -5195,7 +6187,6 @@ function Init-AudioPanel([bool]$isStandalone) {
                                 <Button x:Name="BtnNextBig" Content="&#xE893;" Style="{StaticResource IconBtn}" Width="32" Height="32" Background="#66000000" Foreground="White"/>
                             </StackPanel>
                         </StackPanel>
-                        <!-- نمایشگر شناور ولوم هنگام اسکرول موس روی کاور -->
                         <Border x:Name="CovVolHud" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#CC0C1018" BorderBrush="$($T.WinBorder2)" BorderThickness="0.9" CornerRadius="12" Padding="10,6" Width="154" IsHitTestVisible="False">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -5208,209 +6199,377 @@ function Init-AudioPanel([bool]$isStandalone) {
                 </Border>
 
                 <!-- ========================================================= -->
-                <!-- نمای ۳: حالت پلیر حرفه‌ای (هارمونیک، مدرن و کامل)          -->
+                <!-- نمای ۳: استودیوی ۳ ستونه (کتابخانه | پلیر گرد و منظم | لایریکس وسط‌چین) -->
                 <!-- ========================================================= -->
-                <StackPanel x:Name="ProView" Visibility="Visible">
-                    <!-- نوار هدر: برند + سوییچ ۳ حالته نما + ابزار پنجره -->
-                    <Grid Margin="0,0,0,10" Cursor="SizeAll">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="28" Height="28" CornerRadius="9" Background="$($T.SurfaceHigh)" Margin="0,0,7,0"><Grid HorizontalAlignment="Center" VerticalAlignment="Center">$icoAuBrd</Grid></Border>
-                            <TextBlock x:Name="LblProBrand" Text="Audio Hub" Foreground="$($T.OnSurface)" FontSize="13.2" FontWeight="Bold" VerticalAlignment="Center"/>
-                        </StackPanel>
+                <Grid x:Name="ProView" Visibility="Visible" Height="542">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="ColLeftDef"  Width="266"/>
+                        <ColumnDefinition x:Name="ColLeftGap"  Width="10"/>
+                        <ColumnDefinition Width="360"/>
+                        <ColumnDefinition x:Name="ColRightGap" Width="10"/>
+                        <ColumnDefinition x:Name="ColRightDef" Width="274"/>
+                    </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="1" HorizontalAlignment="Center" Background="$($T.SurfaceLow)" CornerRadius="11" Padding="2.5">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="BtnViewCap" Style="{StaticResource ChipSm}" Height="23" Padding="9,0" Margin="0,0,2,0"/>
-                                <Button x:Name="BtnViewCov" Style="{StaticResource ChipSm}" Height="23" Padding="9,0" Margin="0,0,2,0"/>
-                                <Button x:Name="BtnViewPro" Style="{StaticResource ChipSm}" Height="23" Padding="9,0"/>
-                            </StackPanel>
-                        </Border>
-
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="BtnPin"      Style="{StaticResource IconBtn}">$icoAuPin</Button>
-                            <Button x:Name="BtnToMirror" Style="{StaticResource IconBtn}">$icoAuMir</Button>
-                            <Button x:Name="BtnToSync"   Style="{StaticResource IconBtn}">$icoAuSnc</Button>
-                            <Button x:Name="BtnMin"      Content="&#xE921;" Style="{StaticResource IconBtn}" FontSize="10"/>
-                            <Button x:Name="BtnExit"     Style="{StaticResource IconBtn}" Background="$($T.ErrCont)">$icoAuCl</Button>
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- کارت مرکزی Hero: کاور بزرگ ۱۱۲×۱۱۲ + مشخصات کامل + بیت‌ریت دائمی + کنترل پخش و ولوم -->
-                    <Border Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.85" CornerRadius="18" Padding="13,12">
+                    <!-- ستون چپ (باز و بسته‌شونده): کتابخانه موزیک، پوشه‌ها و چند پلی‌لیست -->
+                    <Border x:Name="LeftLibCol" Grid.Column="0" Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.85" CornerRadius="18" Padding="10">
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
 
-                            <Border Grid.Column="0" Width="116" Height="116" CornerRadius="16" ClipToBounds="True" Background="$($T.PrimaryCont)" BorderBrush="$($T.WinBorder)" BorderThickness="1">
+                            <Grid Grid.Row="0" Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="5"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="BtnPickMusicDir" Grid.Column="0" Height="28" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}" HorizontalContentAlignment="Left">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Grid Margin="0,0,6,0" VerticalAlignment="Center">$icoAuFld</Grid>
+                                        <TextBlock x:Name="TxtMusicRootLbl" Text="All Storage" FontSize="10" FontWeight="SemiBold" MaxWidth="162" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="BtnRefreshLib" Grid.Column="2" Width="28" Height="28" Padding="0" Background="$($T.SurfaceHigh)" Style="{StaticResource ChipSm}">$icoAuRef</Button>
+                            </Grid>
+
+                            <Border Grid.Row="1" Background="$($T.SurfaceLow)" CornerRadius="10" Padding="2.5" Margin="0,0,0,7">
                                 <Grid>
-                                    <TextBlock x:Name="TxtIcon" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnPrimaryCont)" FontSize="42" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    <Image x:Name="ImgCover" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="2"/><ColumnDefinition Width="*"/><ColumnDefinition Width="2"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnLibAll"  Grid.Column="0" Height="23" Padding="4,0" FontSize="9.2" Style="{StaticResource ChipSm}"/>
+                                    <Button x:Name="BtnLibFold" Grid.Column="2" Height="23" Padding="4,0" FontSize="9.2" Style="{StaticResource ChipSm}"/>
+                                    <Button x:Name="BtnLibPl"   Grid.Column="4" Height="23" Padding="4,0" FontSize="9.2" Style="{StaticResource ChipSm}"/>
                                 </Grid>
                             </Border>
 
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                <TextBlock x:Name="TxtTitle"  Text="SyncFrame" Foreground="$($T.OnSurface)" FontSize="15.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="TxtArtist" Text="..." Foreground="$($T.OnSurfaceVar)" FontSize="11.2" Opacity="0.86" TextTrimming="CharacterEllipsis" Margin="0,1,0,6"/>
-
-                                <!-- نوار دائمی مشخصات صوتی و بیت‌ریت -->
-                                <Border Background="$($T.SurfaceLow)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.7" CornerRadius="9" Padding="8,4" Margin="0,0,0,8">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="TxtAudioSpecs" Grid.Column="0" Text="STREAM • Auto" Foreground="$($T.Primary)" FontSize="9.6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                        <Border Grid.Column="1" Background="$($T.SurfaceHigh)" CornerRadius="6" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="TxtModeBadge" Text="Phone Stream" Foreground="$($T.OnSurface)" FontSize="8.4" FontWeight="Bold"/>
-                                        </Border>
-                                    </Grid>
-                                </Border>
-
-                                <!-- ردیف کنترل‌های پخش + ±10s + لایریکس + DAC -->
-                                <Grid Margin="0,0,0,6">
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <Button x:Name="BtnPrev"   Content="&#xE892;" Style="{StaticResource IconBtn}"/>
-                                        <Button x:Name="BtnRew10"  Content="-10" FontFamily="Segoe UI" FontSize="9.5" FontWeight="Bold" Style="{StaticResource IconBtn}" Width="28"/>
-                                        <Button x:Name="BtnPlay"   Content="&#xE768;" Width="38" Height="38" Margin="4,0" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" FontSize="15" Style="{StaticResource PlayBtn}"/>
-                                        <Button x:Name="BtnFwd10"  Content="+10" FontFamily="Segoe UI" FontSize="9.5" FontWeight="Bold" Style="{StaticResource IconBtn}" Width="28"/>
-                                        <Button x:Name="BtnNext"   Content="&#xE893;" Style="{StaticResource IconBtn}"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button x:Name="BtnLyrics"   Style="{StaticResource IconBtn}">$icoAuLrc</Button>
-                                        <Button x:Name="BtnAudioOut" Content="&#xE7F6;" Style="{StaticResource IconBtn}"/>
-                                        <Button x:Name="BtnOpenDac"  Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}" Height="27" Margin="4,0,0,0"><StackPanel Orientation="Horizontal"><Grid Margin="0,0,5,0" VerticalAlignment="Center">$icoAuExt</Grid><TextBlock x:Name="TxtOpenDac" VerticalAlignment="Center"/></StackPanel></Button>
-                                    </StackPanel>
-                                </Grid>
-
-                                <!-- ردیف متناسب کنترل صدا -->
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,2,0,0">
-                                    <Button x:Name="BtnMute" Content="&#xE767;" Style="{StaticResource IconBtn}" Width="24" Height="22" FontSize="11.5"/>
-                                    <Slider x:Name="SldVol"  Width="136" Minimum="0" Maximum="15" IsSnapToTickEnabled="True" TickFrequency="1" IsMoveToPointEnabled="True" Style="{StaticResource SlimSlider}" Margin="5,0"/>
-                                    <TextBlock x:Name="TxtVolPct" Text="100%" Foreground="$($T.OnSurfaceVar)" FontSize="9.6" FontWeight="SemiBold" Width="32" TextAlignment="Right" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-
-                    <!-- نوار پیشرفت و Seek -->
-                    <Grid Margin="4,8,4,0">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="38"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="TxtTimeCur"   Grid.Column="0" Text="00:00" Foreground="$($T.OnSurfaceVar)" FontSize="9.6" VerticalAlignment="Center"/>
-                        <Slider    x:Name="SldSeek"      Grid.Column="1" Minimum="0" Maximum="180000" Value="0" IsMoveToPointEnabled="True" Style="{StaticResource SlimSlider}" Margin="8,0" Cursor="Hand"/>
-                        <TextBlock x:Name="TxtTimeTotal" Grid.Column="2" Text="00:00" Foreground="$($T.OnSurfaceVar)" FontSize="9.6" TextAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-
-                    <!-- بخش صف (Up Next تا ۱۰ آهنگ با کاور) + پلی‌لیست اتصال + موتور پخش -->
-                    <Border Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.8" CornerRadius="16" Padding="11,9" Margin="0,8,0,0">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,7">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button x:Name="BtnTabUpNext"   Style="{StaticResource ChipSm}" Margin="0,0,5,0"/>
-                                    <Button x:Name="BtnTabPlaylist" Style="{StaticResource ChipSm}"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border Background="$($T.SurfaceLow)" CornerRadius="10" Padding="2" Margin="0,0,6,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button x:Name="BtnModePhone" Style="{StaticResource ChipSm}" Height="22" Padding="8,0" FontSize="9.2" Margin="0,0,2,0"/>
-                                            <Button x:Name="BtnModeLocal" Style="{StaticResource ChipSm}" Height="22" Padding="8,0" FontSize="9.2"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <TextBlock x:Name="TxtCacheSize" Text="Cache: 0 MB" Foreground="$($T.OnSurfaceVar)" FontSize="9" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Button x:Name="BtnClearCache" Width="24" Height="24" Padding="0" Background="$($T.ErrCont)" Style="{StaticResource ChipSm}">$icoAuTrs</Button>
-                                </StackPanel>
+                            <Grid Grid.Row="2" Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtLibSearch" Grid.Column="0" Height="27" Background="$($T.SurfaceLow)" Foreground="$($T.OnSurface)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.8" Padding="8,4" FontSize="10.2" CaretBrush="$($T.Primary)" VerticalContentAlignment="Center">
+                                    <TextBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="9"/></Style></TextBox.Resources>
+                                </TextBox>
+                                <TextBlock x:Name="LblLibSearchPh" Grid.Column="0" Foreground="$($T.OnSurfaceVar)" Opacity="0.55" FontSize="9.5" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                <TextBlock x:Name="TxtLibCount" Grid.Column="1" Text="0" Foreground="$($T.Primary)" FontSize="9" FontWeight="Bold" Margin="7,0,2,0" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <!-- تب ۱: آهنگ‌های بعدی (حداکثر ۱۰ مورد با کاور واقعی) -->
-                            <StackPanel x:Name="TabUpNextPanel" Visibility="Visible">
-                                <Grid>
-                                    <ListBox x:Name="LstUpNext" MaxHeight="168" Background="$($T.SurfaceLow)" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <Grid Grid.Row="3">
+                                <Grid x:Name="LibTracksWrap" Visibility="Visible">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border x:Name="FolderCrumbBar" Grid.Row="0" Visibility="Collapsed" Background="$($T.SurfaceHigh)" CornerRadius="10" Padding="6,5" Margin="0,0,0,6">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,5">
+                                                <Button x:Name="BtnBackFolders" DockPanel.Dock="Left" Width="22" Height="22" Padding="0" Background="$($T.SurfaceLow)" Style="{StaticResource ChipSm}" Margin="0,0,6,0">$icoAuBck</Button>
+                                                <TextBlock x:Name="TxtFolderCrumb" Foreground="$($T.Primary)" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="5"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <Button x:Name="BtnPlayFolder"    Grid.Column="0" Height="24" Padding="6,0" FontSize="9" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource ChipSm}"/>
+                                                <Button x:Name="BtnAddFolderToPl" Grid.Column="2" Height="24" Padding="6,0" FontSize="9" Background="$($T.PrimaryCont)" Foreground="$($T.OnPrimaryCont)" Style="{StaticResource ChipSm}"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                    <ListBox x:Name="LstLibTracks" Grid.Row="1" Background="$($T.SurfaceLow)" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                         <ListBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="12"/></Style></ListBox.Resources>
                                         <ListBox.ItemContainerStyle>
                                             <Style TargetType="ListBoxItem">
-                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="7,5"/><Setter Property="Margin" Value="2,1.5"/><Setter Property="Background" Value="Transparent"/>
-                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="6,5"/><Setter Property="Margin" Value="2,1"/><Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
                                             </Style>
                                         </ListBox.ItemContainerStyle>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate>
                                                 <Grid>
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                    <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8" ClipToBounds="True" Background="$($T.PrimaryCont)" VerticalAlignment="Center">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7" ClipToBounds="True" Background="$($T.PrimaryCont)" VerticalAlignment="Center">
                                                         <Grid>
-                                                            <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnPrimaryCont)" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnPrimaryCont)" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                             <Image Source="{Binding Cover}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Grid>
                                                     </Border>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="9,0,6,0">
-                                                        <TextBlock Text="{Binding Title}" Foreground="$($T.OnSurface)" FontSize="11.2" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                        <TextBlock Text="{Binding Artist}" Foreground="$($T.OnSurfaceVar)" FontSize="9.2" Opacity="0.82" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,4,0">
+                                                        <TextBlock Text="{Binding Title}" Foreground="$($T.OnSurface)" FontSize="10.4" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Artist}" Foreground="$($T.OnSurfaceVar)" FontSize="8.6" Opacity="0.78" TextTrimming="CharacterEllipsis"/>
                                                     </StackPanel>
-                                                    <Border Grid.Column="2" Background="$($T.SurfaceHigh)" CornerRadius="6" Padding="6,1.5" Margin="4,0" VerticalAlignment="Center"><TextBlock Text="{Binding Tag}" Foreground="$($T.Primary)" FontSize="8.6" FontWeight="Bold"/></Border>
-                                                    <TextBlock Grid.Column="3" Text="{Binding DurStr}" Foreground="$($T.OnSurfaceVar)" FontSize="9.4" VerticalAlignment="Center" Margin="5,0,2,0"/>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding DurStr}" Foreground="$($T.OnSurfaceVar)" FontSize="8.6" HorizontalAlignment="Right"/>
+                                                        <TextBlock Text="{Binding Tag}" Foreground="$($T.Primary)" FontSize="7.8" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                                    </StackPanel>
                                                 </Grid>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
-                                    <TextBlock x:Name="TxtUpEmpty" Foreground="$($T.OnSurfaceVar)" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,16" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="TxtLibEmpty" Grid.Row="1" Foreground="$($T.OnSurfaceVar)" FontSize="9.8" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" Visibility="Collapsed"/>
                                 </Grid>
-                                <DockPanel Margin="2,6,2,0">
-                                    <Button x:Name="BtnAddCurToPl" DockPanel.Dock="Right" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource ChipSm}"><StackPanel Orientation="Horizontal"><Grid Margin="0,0,4,0" VerticalAlignment="Center">$icoAuPls</Grid><TextBlock x:Name="TxtAddCurToPl" VerticalAlignment="Center"/></StackPanel></Button>
-                                    <TextBlock x:Name="LblUpHint" Foreground="$($T.OnSurfaceVar)" FontSize="9" Opacity="0.72" VerticalAlignment="Center"/>
-                                </DockPanel>
-                            </StackPanel>
 
-                            <!-- تب ۲: پلی‌لیست اختصاصی اتصال -->
-                            <StackPanel x:Name="TabPlaylistPanel" Visibility="Collapsed">
-                                <Grid>
-                                    <ListBox x:Name="LstPlaylist" MaxHeight="145" Background="$($T.SurfaceLow)" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <Grid x:Name="LibFoldersWrap" Visibility="Collapsed">
+                                    <ListBox x:Name="LstLibFolders" Background="$($T.SurfaceLow)" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="12"/></Style></ListBox.Resources>
                                         <ListBox.ItemContainerStyle>
                                             <Style TargetType="ListBoxItem">
-                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="7,5"/><Setter Property="Margin" Value="2,1.5"/><Setter Property="Background" Value="Transparent"/>
-                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="8,6"/><Setter Property="Margin" Value="2,1"/><Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
+                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
                                             </Style>
                                         </ListBox.ItemContainerStyle>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate>
                                                 <Grid>
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="8" ClipToBounds="True" Background="$($T.SecCont)" VerticalAlignment="Center">
-                                                        <Grid>
-                                                            <TextBlock Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnSecCont)" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                            <Image Source="{Binding Cover}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                        </Grid>
-                                                    </Border>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="9,0,6,0">
-                                                        <TextBlock Text="{Binding Title}" Foreground="$($T.OnSurface)" FontSize="11.2" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                        <TextBlock Text="{Binding Artist}" Foreground="$($T.OnSurfaceVar)" FontSize="9.2" Opacity="0.82" TextTrimming="CharacterEllipsis"/>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.Primary)" FontSize="14" VerticalAlignment="Center"/>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0">
+                                                        <TextBlock Text="{Binding Name}" Foreground="$($T.OnSurface)" FontSize="10.6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding RelPath}" Foreground="$($T.OnSurfaceVar)" FontSize="8.2" Opacity="0.72" TextTrimming="CharacterEllipsis"/>
                                                     </StackPanel>
-                                                    <Border Grid.Column="2" Background="$($T.SurfaceHigh)" CornerRadius="6" Padding="6,1.5" Margin="4,0" VerticalAlignment="Center"><TextBlock Text="{Binding Format}" Foreground="$($T.Primary)" FontSize="8.6" FontWeight="Bold"/></Border>
-                                                    <TextBlock Grid.Column="3" Text="{Binding DurStr}" Foreground="$($T.OnSurfaceVar)" FontSize="9.4" VerticalAlignment="Center" Margin="5,0,2,0"/>
+                                                    <Border Grid.Column="2" Background="$($T.SurfaceHigh)" CornerRadius="7" Padding="6,1.5" VerticalAlignment="Center"><TextBlock Text="{Binding CountLabel}" Foreground="$($T.Primary)" FontSize="8.6" FontWeight="Bold"/></Border>
                                                 </Grid>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
-                                    <TextBlock x:Name="TxtPlEmpty" Foreground="$($T.OnSurfaceVar)" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,16" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="TxtFoldersEmpty" Foreground="$($T.OnSurfaceVar)" FontSize="9.8" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" Visibility="Collapsed"/>
                                 </Grid>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-                                    <Button x:Name="BtnPlPlay"  Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource ChipSm}" Margin="0,0,4,0"/>
-                                    <Button x:Name="BtnPlUp"    Content="▲" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}" Margin="0,0,4,0"/>
-                                    <Button x:Name="BtnPlDown"  Content="▼" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}" Margin="0,0,4,0"/>
-                                    <Button x:Name="BtnPlRem"   Background="$($T.ErrCont)" Foreground="$($T.OnErrCont)" Style="{StaticResource ChipSm}" Margin="0,0,4,0"/>
-                                    <Button x:Name="BtnPlClear" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurfaceVar)" Style="{StaticResource ChipSm}"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
 
-                <!-- خط باریک و غیرتعاملی پیشرفت آهنگ (فقط در نمای کامپکت و کاور — دقیقاً بین کاور و لایریکس) -->
+                                <Grid x:Name="LibPlaylistWrap" Visibility="Collapsed">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <DockPanel Grid.Row="0" Margin="0,0,0,5">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                            <Button x:Name="BtnNewPlaylist" Width="23" Height="22" Padding="0" Background="$($T.Primary)" Style="{StaticResource ChipSm}" Margin="3,0,0,0">$icoAuPls</Button>
+                                            <Button x:Name="BtnDelPlaylist" Width="23" Height="22" Padding="0" Background="$($T.ErrCont)" Foreground="$($T.OnErrCont)" Content="✕" FontSize="9" Style="{StaticResource ChipSm}" Margin="3,0,0,0"/>
+                                        </StackPanel>
+                                        <WrapPanel x:Name="PlSelectorWrap"/>
+                                    </DockPanel>
+                                    <Grid x:Name="NewPlBar" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="4"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="3"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtNewPlName" Grid.Column="0" Height="26" Background="$($T.SurfaceLow)" Foreground="$($T.OnSurface)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.9" Padding="7,3" FontSize="10" CaretBrush="$($T.Primary)" VerticalContentAlignment="Center"><TextBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="8"/></Style></TextBox.Resources></TextBox>
+                                        <Button x:Name="BtnNewPlOk" Grid.Column="2" Content="✓" Width="26" Height="26" Padding="0" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource ChipSm}"/>
+                                        <Button x:Name="BtnNewPlNo" Grid.Column="4" Content="✕" Width="24" Height="26" Padding="0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}"/>
+                                    </Grid>
+                                    <ListBox x:Name="LstPlaylist" Grid.Row="2" Background="$($T.SurfaceLow)" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="12"/></Style></ListBox.Resources>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="6,5"/><Setter Property="Margin" Value="2,1"/><Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7" ClipToBounds="True" Background="$($T.SecCont)" VerticalAlignment="Center">
+                                                        <Grid>
+                                                            <TextBlock Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnSecCont)" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            <Image Source="{Binding Cover}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Grid>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="7,0,4,0">
+                                                        <TextBlock Text="{Binding Title}" Foreground="$($T.OnSurface)" FontSize="10.4" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Artist}" Foreground="$($T.OnSurfaceVar)" FontSize="8.6" Opacity="0.78" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding DurStr}" Foreground="$($T.OnSurfaceVar)" FontSize="8.6" HorizontalAlignment="Right"/>
+                                                        <TextBlock Text="{Binding Tag}" Foreground="$($T.Primary)" FontSize="7.8" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock x:Name="TxtPlEmpty" Grid.Row="2" Foreground="$($T.OnSurfaceVar)" FontSize="9.8" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10" Visibility="Collapsed"/>
+                                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
+                                        <Button x:Name="BtnPlPlay"  Background="$($T.Primary)" Foreground="$($T.OnPrimary)" Style="{StaticResource ChipSm}" Height="23" Padding="8,0" Margin="0,0,3,0"/>
+                                        <Button x:Name="BtnPlUp"    Content="▲" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}" Height="23" Padding="7,0" Margin="0,0,3,0"/>
+                                        <Button x:Name="BtnPlDown"  Content="▼" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource ChipSm}" Height="23" Padding="7,0" Margin="0,0,3,0"/>
+                                        <Button x:Name="BtnPlRem"   Background="$($T.ErrCont)" Foreground="$($T.OnErrCont)" Style="{StaticResource ChipSm}" Height="23" Padding="8,0" Margin="0,0,3,0"/>
+                                        <Button x:Name="BtnPlClear" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurfaceVar)" Style="{StaticResource ChipSm}" Height="23" Padding="7,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- ستون وسط (ثابت): هدر تک‌ردیفه منظم بالای کاور + کاور بزرگ کاملاً گرد با فید + داک ۴دکمه‌ای + مشخصات موزیک در پایین‌ترین ردیف -->
+                    <Border Grid.Column="2" Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.95" CornerRadius="20" Padding="10,9,10,10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- ردیف ۰: هدر خلوت و تک‌ردیفه بالای کاور (کاور هرگز زیر ضربدر و مینیمایز نمی‌رود!) -->
+                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                                <Border HorizontalAlignment="Left" Background="$($T.SurfaceLow)" CornerRadius="10" Padding="2">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="BtnModePhone" Style="{StaticResource ChipSm}" Height="22" Padding="9,0" FontSize="9.2" Margin="0,0,2,0"/>
+                                        <Button x:Name="BtnModeLocal" Style="{StaticResource ChipSm}" Height="22" Padding="9,0" FontSize="9.2"/>
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button x:Name="BtnViewCap"   Style="{StaticResource IconBtn}" Width="25" Height="25" Background="$($T.SurfaceHigh)">$icoAuCapH</Button>
+                                    <Button x:Name="BtnViewCov"   Style="{StaticResource IconBtn}" Width="25" Height="25" Background="$($T.SurfaceHigh)">$icoAuCovH</Button>
+                                    <Button x:Name="BtnAudioMenu" Style="{StaticResource IconBtn}" Width="25" Height="25" Background="$($T.SurfaceHigh)">$icoAuMnu</Button>
+                                    <Button x:Name="BtnAudioBug"  Style="{StaticResource IconBtn}" Width="25" Height="25" Background="$($T.SurfaceHigh)">$icoAuBug</Button>
+                                    <Button x:Name="BtnMin"       Content="&#xE921;" Style="{StaticResource IconBtn}" Width="25" Height="25" FontSize="9" Background="$($T.SurfaceHigh)"/>
+                                    <Button x:Name="BtnExit"      Style="{StaticResource IconBtn}" Width="25" Height="25" Background="$($T.ErrCont)">$icoAuCl</Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- ردیف ۱: کاور بزرگ فیت لبه‌ها با گوشه‌های ۱۰۰٪ گرد (Rectangle + ImageBrush) + فید نرم + عنوان روی کاور + ولوم فقط با اسکرول روی کاور -->
+                            <Grid x:Name="ProCoverHero" Grid.Row="1" Margin="0,0,0,10">
+                                <Border CornerRadius="18" Background="$($T.PrimaryCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.8">
+                                    <TextBlock x:Name="TxtIcon" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="$($T.OnPrimaryCont)" FontSize="78" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.82"/>
+                                </Border>
+                                <Rectangle x:Name="RectCoverPro" RadiusX="18" RadiusY="18" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                <!-- فید نرم پایینی دقیقاً با همین RadiusX/Y=18 تا گوشه‌های پایینی کاور هم کاملاً گرد بمانند -->
+                                <Rectangle RadiusX="18" RadiusY="18" IsHitTestVisible="False">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#00090C14" Offset="0.46"/>
+                                            <GradientStop Color="#9E090C14" Offset="0.74"/>
+                                            <GradientStop Color="#EE090C14" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+
+                                <!-- نمایشگر شناور ولوم (فقط با اسکرول موس روی کاور) -->
+                                <Border x:Name="ProVolHud" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#D80B0E16" BorderBrush="$($T.WinBorder)" BorderThickness="1" CornerRadius="14" Padding="13,8" Width="188" IsHitTestVisible="False">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center">$icoAuVol</Grid>
+                                        <ProgressBar x:Name="PrgProVol" Grid.Column="1" Minimum="0" Maximum="15" Value="10" Height="6" Background="#40FFFFFF" Foreground="$($T.Primary)" BorderThickness="0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtProVolPct" Grid.Column="2" Text="70%" Foreground="White" FontSize="10.2" FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- عنوان آهنگ و خواننده روی بخش فید پایینی کاور -->
+                                <StackPanel VerticalAlignment="Bottom" Margin="14,0,14,13">
+                                    <TextBlock x:Name="TxtTitle"  Text="SyncFrame" Foreground="White" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.72" Color="Black"/></TextBlock.Effect>
+                                    </TextBlock>
+                                    <TextBlock x:Name="TxtArtist" Text="..." Foreground="#CBD5E1" FontSize="11.2" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- ردیف ۲: سیک‌بار (حالت گوشی: نمایشی غیرقابل جابه‌جایی | حالت PC: اسلایدر تعاملی دقیق) -->
+                            <Grid Grid.Row="2" Margin="4,0,4,8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TxtTimeCur" Grid.Column="0" Text="00:00" Foreground="$($T.OnSurfaceVar)" FontSize="9.4" VerticalAlignment="Center"/>
+                                <Grid Grid.Column="1" Margin="6,0" VerticalAlignment="Center">
+                                    <Border CornerRadius="3" ClipToBounds="True" Height="5" VerticalAlignment="Center" IsHitTestVisible="False">
+                                        <ProgressBar x:Name="PrgPhoneSeek" Minimum="0" Maximum="180000" Value="0" Height="5" Background="$($T.SliderTrack)" Foreground="$($T.Primary)" BorderThickness="0" IsHitTestVisible="False"/>
+                                    </Border>
+                                    <Slider x:Name="SldSeek" Visibility="Collapsed" Minimum="0" Maximum="180000" Value="0" IsMoveToPointEnabled="True" Style="{StaticResource SlimSlider}" Cursor="Hand"/>
+                                </Grid>
+                                <TextBlock x:Name="TxtTimeTotal" Grid.Column="2" Text="00:00" Foreground="$($T.OnSurfaceVar)" FontSize="9.4" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <!-- ردیف ۳: کنترل‌های پخش (دکمه‌های ±10 فقط در حالت موتور PC ظاهر می‌شوند) -->
+                            <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,10">
+                                <Button x:Name="BtnPrev"  Content="&#xE892;" Style="{StaticResource IconBtn}" Width="36" Height="36" FontSize="15.5"/>
+                                <Button x:Name="BtnRew10" Content="-10" Visibility="Collapsed" FontFamily="Segoe UI" FontSize="9.8" FontWeight="Bold" Style="{StaticResource IconBtn}" Width="32" Height="32" Margin="4,0"/>
+                                <Button x:Name="BtnPlay"  Content="&#xE768;" Width="50" Height="50" Margin="9,0" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" FontSize="19.5" Style="{StaticResource PlayBtn}"/>
+                                <Button x:Name="BtnFwd10" Content="+10" Visibility="Collapsed" FontFamily="Segoe UI" FontSize="9.8" FontWeight="Bold" Style="{StaticResource IconBtn}" Width="32" Height="32" Margin="4,0"/>
+                                <Button x:Name="BtnNext"  Content="&#xE893;" Style="{StaticResource IconBtn}" Width="36" Height="36" FontSize="15.5"/>
+                            </StackPanel>
+
+                            <!-- ردیف ۴: ۴ دکمه متعادل و تمیز پایین: پوشه | قلب | شافل | لایریکس -->
+                            <Grid Grid.Row="4" Margin="14,0,14,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnToggleLib" Grid.Column="0" Width="36" Height="34" HorizontalAlignment="Center" Background="$($T.PrimaryCont)" Style="{StaticResource IconBtn}">$icoAuFld</Button>
+                                <Button x:Name="BtnHeart"     Grid.Column="1" Width="36" Height="34" HorizontalAlignment="Center" Background="$($T.SurfaceHigh)" Style="{StaticResource IconBtn}">$icoAuHrt</Button>
+                                <Button x:Name="BtnShuffle"   Grid.Column="2" Width="36" Height="34" HorizontalAlignment="Center" Background="$($T.SurfaceHigh)" Style="{StaticResource IconBtn}">$icoAuShf</Button>
+                                <Button x:Name="BtnLyrics"    Grid.Column="3" Width="36" Height="34" HorizontalAlignment="Center" Background="$($T.PrimaryCont)" Style="{StaticResource IconBtn}">$icoAuLrc</Button>
+                            </Grid>
+
+                            <!-- ردیف ۵ (پایین‌ترین بخش): مشخصات فنی موزیک زیر شافل و دکمه‌های پایین -->
+                            <Border Grid.Row="5" Background="$($T.SurfaceLow)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.7" CornerRadius="10" Padding="10,4" HorizontalAlignment="Center" MaxWidth="334">
+                                <TextBlock x:Name="TxtAudioSpecs" Text="STREAM • Auto" Foreground="$($T.Primary)" FontSize="9.2" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- ستون راست (باز و بسته‌شونده): لایریکس کامل با وسط‌چینی خودکار و بازگشت بعد از اسکرول کاربر -->
+                    <Border x:Name="RightLyricsCol" Grid.Column="4" Visibility="Visible" Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.85" CornerRadius="18" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <DockPanel Grid.Row="0" Margin="3,0,3,8">
+                                <TextBlock x:Name="LblLyricsHint" DockPanel.Dock="Right" Foreground="$($T.Primary)" FontSize="8.4" Opacity="0.88" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="LblLyricsHdr"  Foreground="$($T.OnSurface)" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <ListBox x:Name="LstLyrics" Grid.Row="1" Background="$($T.SurfaceLow)" BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False">
+                                <ListBox.Template>
+                                    <ControlTemplate TargetType="ListBox">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="12" Padding="2">
+                                            <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+                                                <ItemsPresenter Margin="0,175,0,175"/>
+                                            </ScrollViewer>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ListBox.Template>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="9,7"/><Setter Property="Margin" Value="2,2"/><Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.SurfaceHigh)"/></Trigger>
+                                                <DataTrigger Binding="{Binding IsActive}" Value="True"><Setter TargetName="bd" Property="Background" Value="$($T.PrimaryCont)"/></DataTrigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate></Setter.Value></Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Line1}" FlowDirection="{Binding Dir1}" TextAlignment="Center" TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="$($T.OnSurfaceVar)"/>
+                                                        <Setter Property="FontSize" Value="11"/>
+                                                        <Setter Property="Opacity" Value="0.62"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Foreground" Value="$($T.OnPrimaryCont)"/>
+                                                                <Setter Property="FontSize" Value="13"/>
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                                <Setter Property="Opacity" Value="1"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Line2}" FlowDirection="{Binding Dir2}" Visibility="{Binding Vis2}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="$($T.Lyric2Color)"/>
+                                                        <Setter Property="FontSize" Value="9.8"/>
+                                                        <Setter Property="Opacity" Value="0.60"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                <Setter Property="Opacity" Value="0.96"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock x:Name="TxtLyricsEmpty" Grid.Row="1" Foreground="$($T.OnSurfaceVar)" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14" Visibility="Visible"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- خط باریک و غیرتعاملی پیشرفت آهنگ (برای حالت کاور بین کاور و لایریکس) -->
                 <Border x:Name="MiniSeekWrap" Visibility="Collapsed" CornerRadius="2" ClipToBounds="True" Margin="6,6,6,0" Height="3.5" IsHitTestVisible="False">
                     <ProgressBar x:Name="MiniSeekBar" Minimum="0" Maximum="180000" Value="0" Height="3.5" Background="$($T.SliderTrack)" Foreground="$($T.Primary)" BorderThickness="0" IsHitTestVisible="False"/>
                 </Border>
 
-                <!-- کادر مشترک لایریکس دوزبانه (فعال در هر ۳ حالت) -->
-                <Border x:Name="LyricsBox" Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder)" BorderThickness="0.8" CornerRadius="14" Padding="10,6" Margin="0,7,0,0" Visibility="Visible">
+                <!-- کادر کوچک لایریکس (برای حالت کاور و در صورت باز کردن لایریکس در کامپکت) -->
+                <Border x:Name="LyricsBox" Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder)" BorderThickness="0.8" CornerRadius="14" Padding="10,5" Margin="0,6,0,0" Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock x:Name="TxtLyric1" Text="♪ ..." Foreground="$($T.Lyric1Color)" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="TxtLyric2" Text="" Foreground="$($T.Lyric2Color)" FontSize="10.2" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed"/>
+                        <TextBlock x:Name="TxtLyric1" Text="♪ ..." Foreground="$($T.Lyric1Color)" FontSize="11.2" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="TxtLyric2" Text="" Foreground="$($T.Lyric2Color)" FontSize="9.8" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,1.5,0,0" Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -5420,218 +6579,285 @@ function Init-AudioPanel([bool]$isStandalone) {
 "@
     $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     Apply-WindowGlass $w
-    $volInit = Get-PhoneVolume
     $volDebounce = New-Object System.Windows.Threading.DispatcherTimer; $volDebounce.Interval = [TimeSpan]::FromMilliseconds(160)
     $lrcTimer    = New-Object System.Windows.Threading.DispatcherTimer; $lrcTimer.Interval    = [TimeSpan]::FromMilliseconds(170)
 
     $initMode = if ($isStandalone) { if ($script:Cfg.AudioViewMode -in @("Capsule","Cover","Pro")) { $script:Cfg.AudioViewMode } else { "Pro" } } else { "Capsule" }
+    Set-AudioActiveQueue $null
     $script:AudioCtx = @{
         Win = $w; Standalone = $isStandalone; ViewMode = $initMode; Tokens = $T
-        MaxVol = [Math]::Max(1, $volInit.Max); Updating = $true; Muted = $false; Seeking = $false
-        VolLockUntil = [DateTime]::MinValue; SeekLockUntil = [DateTime]::MinValue; CapVolHudUntil = [DateTime]::MinValue; CovVolHudUntil = [DateTime]::MinValue
-        LastSongKey = ""; Lyrics = @(); PosMs = 0L; DurationMs = 0L; IsPlaying = $false; LastSync = [DateTime]::Now
-        ActiveTrack = $null; UpNext = @(); VolTimer = $volDebounce; LrcTimer = $lrcTimer
-        BgJob = $null; LastPollAt = [DateTime]::MinValue
+        VolCur = 10; MaxVol = 15; Muted = $false; Seeking = $false
+        VolLockUntil = [DateTime]::MinValue; SeekLockUntil = [DateTime]::MinValue
+        ProVolHudUntil = [DateTime]::MinValue; CapVolHudUntil = [DateTime]::MinValue; CovVolHudUntil = [DateTime]::MinValue
+        LyricsUserScrollUntil = [DateTime]::MinValue; LyricsNeedsRecenter = $false
+        LastSongKey = ""; Lyrics = @(); LastLyricIdx = -1; PosMs = 0L; DurationMs = 0L; IsPlaying = $false; LastSync = [DateTime]::Now
+        ActiveTrack = $null; BrowseFolder = ""
+        VolTimer = $volDebounce; LrcTimer = $lrcTimer; BgJob = $null; LastPollAt = [DateTime]::MinValue
     }
 
     $w.Add_MouseLeftButtonDown({ Safe-DragWindow $script:AudioCtx.Win $_.OriginalSource })
 
     # برچسب‌های دوزبانه
-    (AF "BtnViewCap").Content    = if ($fa) { "کامپکت" } else { "Compact" }
-    (AF "BtnViewCov").Content    = if ($fa) { "کاور" } else { "Cover" }
-    (AF "BtnViewPro").Content    = if ($fa) { "حرفه‌ای" } else { "Pro" }
-    (AF "BtnModePhone").Content  = if ($fa) { "گوشی" } else { "Phone" }
-    (AF "BtnModeLocal").Content  = if ($fa) { "کش PC" } else { "PC Cache" }
-    (AF "TxtOpenDac").Text       = if ($fa) { "پلیر DAC" } else { "DAC Player" }
-    (AF "BtnTabUpNext").Content  = if ($fa) { "۱۰ آهنگ بعدی" } else { "Up Next (10)" }
-    (AF "BtnTabPlaylist").Content= if ($fa) { "پلی‌لیست اتصال" } else { "Session Playlist" }
-    (AF "TxtAddCurToPl").Text    = if ($fa) { "افزودن به پلی‌لیست" } else { "Add to Playlist" }
-    (AF "LblUpHint").Text        = if ($fa) { "دبل‌کلیک برای پخش • حداکثر ۱۰ ترک بعدی با کاور" } else { "Double-click to play • Up to 10 upcoming tracks with covers" }
-    (AF "TxtUpEmpty").Text       = if ($fa) { "آهنگی در پوشه فعلی پیدا نشد — یک ترک روی گوشی پخش کن." } else { "No upcoming tracks yet — play a song on your phone." }
-    (AF "TxtPlEmpty").Text       = if ($fa) { "پلی‌لیست اتصال خالی است — با دکمه + اضافه کن." } else { "Session playlist is empty — click + to add tracks." }
-    (AF "BtnPlPlay").Content     = if ($fa) { "پخش" } else { "Play" }
-    (AF "BtnPlRem").Content      = if ($fa) { "حذف" } else { "Remove" }
-    (AF "BtnPlClear").Content    = if ($fa) { "پاکسازی" } else { "Clear" }
+    (AF "BtnModePhone").Content     = if ($fa) { "گوشی" } else { "Phone" }
+    (AF "BtnModeLocal").Content     = if ($fa) { "موتور PC" } else { "PC Engine" }
+    (AF "BtnLibAll").Content        = if ($fa) { "همه موزیک‌ها" } else { "All Music" }
+    (AF "BtnLibFold").Content       = if ($fa) { "پوشه‌ها" } else { "Folders" }
+    (AF "BtnLibPl").Content         = if ($fa) { "پلی‌لیست‌ها" } else { "Playlists" }
+    (AF "BtnPlayFolder").Content    = if ($fa) { "▶ پخش پوشه" } else { "▶ Play Folder" }
+    (AF "BtnAddFolderToPl").Content = if ($fa) { "+♥ به پلی‌لیست" } else { "+♥ Add to Playlist" }
+    (AF "LblLibSearchPh").Text      = if ($fa) { "جستجو..." } else { "Search..." }
+    (AF "TxtLibEmpty").Text         = if ($fa) { "آهنگی در این مسیر پیدا نشد." } else { "No songs found in this folder." }
+    (AF "TxtFoldersEmpty").Text     = if ($fa) { "پوشه‌ای با فایل صوتی پیدا نشد." } else { "No folders with audio found." }
+    (AF "TxtPlEmpty").Text          = if ($fa) { "این پلی‌لیست خالی است — روی ♥ بزن یا یک پوشه اضافه کن." } else { "Playlist is empty — click ♥ or add a folder." }
+    (AF "BtnPlPlay").Content        = if ($fa) { "پخش" } else { "Play" }
+    (AF "BtnPlRem").Content         = if ($fa) { "حذف" } else { "Del" }
+    (AF "BtnPlClear").Content       = if ($fa) { "پاک" } else { "Clear" }
+    (AF "LblLyricsHdr").Text        = if ($fa) { "لایریکس همگام" } else { "Synced Lyrics" }
+    (AF "LblLyricsHint").Text       = if ($fa) { "کلیک = پرش  •  وسط‌چین خودکار" } else { "Click = seek  •  Auto-center" }
+    (AF "TxtLyricsEmpty").Text      = $script:L.NoLyrics
 
-    (AF "BtnOpenDac").ToolTip    = if ($fa) { "چپ‌کلیک: باز کردن در پلیر DAC  |  راست‌کلیک: انتخاب / تغییر پلیر" } else { "Left-click: Open in DAC Player  |  Right-click: Choose / Change Player" }
-    (AF "BtnClearCache").ToolTip = if ($fa) { "پاکسازی فایل‌ها و کاورهای کش صوتی" } else { "Clear cached audio files & thumbnails" }
-    (AF "BtnCapToCov").ToolTip   = if ($fa) { "نمای کاور (Cover)" } else { "Cover View" }
-    (AF "BtnCapToPro").ToolTip   = if ($fa) { "نمای پلیر حرفه‌ای (Pro)" } else { "Pro Player View" }
-    (AF "BtnCovToCap").ToolTip   = if ($fa) { "نمای کامپکت (کپسول)" } else { "Compact Capsule View" }
-    (AF "BtnCovToPro").ToolTip   = if ($fa) { "نمای پلیر حرفه‌ای (Pro)" } else { "Pro Player View" }
-    (AF "BtnLyrics").ToolTip     = $script:L.TipLyrics;   (AF "BtnCapLyrics").ToolTip = $script:L.TipLyrics
-    (AF "BtnAudioOut").ToolTip   = $script:L.TipAudioOut; (AF "BtnPin").ToolTip       = $script:L.TipPin
-    (AF "BtnToMirror").ToolTip   = $script:L.TipToMirror; (AF "BtnToSync").ToolTip    = $script:L.TipToSync
-    (AF "BtnMin").ToolTip        = $script:L.TipMin;
-    (AF "SldSeek").ToolTip       = if ($fa) { "جابه‌جایی دقیق در حالت «کش PC»؛ در حالت «استریم گوشی» با توجه به محدودیت اندروید از گام‌های جلو/عقب استفاده می‌شود" } else { "Exact seek in PC Cache mode; Phone Stream uses Android skip steps" }      (AF "BtnExit").ToolTip      = $script:L.TipExit
+    (AF "BtnViewCap").ToolTip      = if ($fa) { "نمای کپسول کامپکت" } else { "Compact Capsule View" }
+    (AF "BtnViewCov").ToolTip      = if ($fa) { "نمای کاور مربعی" } else { "Minimal Cover View" }
+    (AF "BtnAudioMenu").ToolTip    = if ($fa) { "منوی ابزارها (پلیر DAC، خروجی صدا، پاکسازی کش، تغییر حالت‌ها و سنجاق)" } else { "Menu (DAC Player, Audio Output, Clear Cache, Switch Modes & Pin)" }
+    (AF "BtnToggleLib").ToolTip    = if ($fa) { "باز و بسته کردن پنل کتابخانه فایل (سمت چپ)" } else { "Open / Close Left Music Library Panel" }
+    (AF "BtnPickMusicDir").ToolTip = if ($fa) { "انتخاب پوشه اصلی موزیک‌ها روی گوشی" } else { "Choose main music folder on phone" }
+    (AF "BtnRefreshLib").ToolTip   = if ($fa) { "اسکن مجدد موزیک‌های گوشی" } else { "Rescan phone music library" }
+    (AF "BtnNewPlaylist").ToolTip  = if ($fa) { "ساخت پلی‌لیست جدید" } else { "Create new playlist" }
+    (AF "BtnDelPlaylist").ToolTip  = if ($fa) { "حذف پلی‌لیست فعلی" } else { "Delete active playlist" }
+    (AF "BtnHeart").ToolTip        = if ($fa) { "افزودن به پلی‌لیست فعال + ذخیره در کش محلی PC" } else { "Add to Active Playlist + Save in PC Cache" }
+    (AF "BtnShuffle").ToolTip      = if ($fa) { "پخش تصادفی (Shuffle)" } else { "Toggle Shuffle Playback" }
+    (AF "BtnLyrics").ToolTip       = if ($fa) { "باز و بسته کردن پنل لایریکس (سمت راست)" } else { "Open / Close Right Synced Lyrics Panel" }
+    (AF "BtnAudioBug").ToolTip     = if ($fa) { "گزارش سریع مشکل + کپی خودکار لاگ‌های امن" } else { "Quick Bug Report + Copy Masked Logs" }
+    (AF "BtnCapToCov").ToolTip     = if ($fa) { "نمای کاور" } else { "Cover View" }
+    (AF "BtnCapToPro").ToolTip     = if ($fa) { "نمای پلیر حرفه‌ای" } else { "Pro Player View" }
+    (AF "BtnCovToCap").ToolTip     = if ($fa) { "نمای کامپکت" } else { "Compact View" }
+    (AF "BtnCovToPro").ToolTip     = if ($fa) { "نمای پلیر حرفه‌ای" } else { "Pro Player View" }
+    (AF "BtnCapLyrics").ToolTip    = $script:L.TipLyrics
+    (AF "BtnMin").ToolTip          = $script:L.TipMin;      (AF "BtnExit").ToolTip = $script:L.TipExit
+    (AF "ProCoverHero").ToolTip    = if ($fa) { "اسکرول موس روی کاور = تنظیم صدا" } else { "Scroll mouse wheel over cover to adjust volume" }
 
     Update-AudioModeVisuals
+    Update-AudioDockToggles
     Set-AudioViewMode $initMode $false
 
-    # دکمه‌های سوییچ ۳ حالته نما
-    (AF "BtnViewCap").Add_Click({  Set-AudioViewMode "Capsule" $true })
-    (AF "BtnViewCov").Add_Click({  Set-AudioViewMode "Cover"   $true })
-    (AF "BtnViewPro").Add_Click({  Set-AudioViewMode "Pro"     $true })
-    (AF "BtnCapToCov").Add_Click({ Set-AudioViewMode "Cover"   $true })
-    (AF "BtnCapToPro").Add_Click({ Set-AudioViewMode "Pro"     $true })
-    (AF "BtnCovToCap").Add_Click({ Set-AudioViewMode "Capsule" $true })
-    (AF "BtnCovToPro").Add_Click({ Set-AudioViewMode "Pro"     $true })
+    # سوییچ نماها + باز/بستن ستون چپ و راست
+    (AF "BtnViewCap").Add_Click({   Set-AudioViewMode "Capsule" $true })
+    (AF "BtnViewCov").Add_Click({   Set-AudioViewMode "Cover"   $true })
+    (AF "BtnCapToCov").Add_Click({  Set-AudioViewMode "Cover"   $true })
+    (AF "BtnCapToPro").Add_Click({  Set-AudioViewMode "Pro"     $true })
+    (AF "BtnCovToCap").Add_Click({  Set-AudioViewMode "Capsule" $true })
+    (AF "BtnCovToPro").Add_Click({  Set-AudioViewMode "Pro"     $true })
+    (AF "BtnAudioBug").Add_Click({  Show-QuickBugReporter "Audio" })
+    (AF "BtnToggleLib").Add_Click({ $script:Cfg.AudioLibOpen = -not $script:Cfg.AudioLibOpen; Save-Config; Update-ProWindowWidth; if ($script:Cfg.AudioLibOpen) { Refresh-AudioLibraryUI } })
+    (AF "BtnLyrics").Add_Click({    $script:Cfg.AudioLyricsOpen = -not $script:Cfg.AudioLyricsOpen; Save-Config; Update-ProWindowWidth })
+    (AF "BtnCapLyrics").Add_Click({ $lb = AF "LyricsBox"; $lb.Visibility = if ($lb.Visibility -eq "Visible") { "Collapsed" } else { "Visible" } })
 
-    # تب Up Next / Session Playlist
-    function script:Set-AudioProTab([string]$tab) {
-        $bc = [Windows.Media.BrushConverter]::new(); $tk = $script:AudioCtx.Tokens
-        $b1 = AF "BtnTabUpNext"; $b2 = AF "BtnTabPlaylist"
-        if ($tab -eq "Playlist") {
-            (AF "TabUpNextPanel").Visibility = "Collapsed"; (AF "TabPlaylistPanel").Visibility = "Visible"
-            $b1.Background = [Windows.Media.Brushes]::Transparent; $b1.Foreground = $bc.ConvertFrom($tk.OnSurfaceVar)
-            $b2.Background = $bc.ConvertFrom($tk.PrimaryCont); $b2.Foreground = $bc.ConvertFrom($tk.OnPrimaryCont)
-        } else {
-            (AF "TabPlaylistPanel").Visibility = "Collapsed"; (AF "TabUpNextPanel").Visibility = "Visible"
-            $b2.Background = [Windows.Media.Brushes]::Transparent; $b2.Foreground = $bc.ConvertFrom($tk.OnSurfaceVar)
-            $b1.Background = $bc.ConvertFrom($tk.PrimaryCont); $b1.Foreground = $bc.ConvertFrom($tk.OnPrimaryCont)
+    # ستون چپ: پوشه اصلی، تب‌ها، پوشه‌ها، پخش پوشه، افزودن پوشه به پلی‌لیست، و چند پلی‌لیست
+    (AF "BtnPickMusicDir").Add_Click({ if (Show-MusicFolderPicker) { $script:AudioCtx.BrowseFolder = ""; Refresh-AudioLibraryUI } })
+    (AF "BtnRefreshLib").Add_Click({   $script:AudioIndex = $null; if ($script:MetaCache) { $script:MetaCache.Clear() }; Ensure-AudioIndex $true | Out-Null; Refresh-AudioLibraryUI })
+    (AF "BtnLibAll").Add_Click({  $script:Cfg.AudioLibTab = "All";      $script:AudioCtx.BrowseFolder = ""; Save-ConfigDebounced; Refresh-AudioLibraryUI })
+    (AF "BtnLibFold").Add_Click({ $script:Cfg.AudioLibTab = "Folders";  $script:AudioCtx.BrowseFolder = ""; Save-ConfigDebounced; Refresh-AudioLibraryUI })
+    (AF "BtnLibPl").Add_Click({   $script:Cfg.AudioLibTab = "Playlist"; $script:AudioCtx.BrowseFolder = ""; Save-ConfigDebounced; Refresh-AudioLibraryUI })
+    (AF "BtnBackFolders").Add_Click({ $script:AudioCtx.BrowseFolder = ""; Refresh-AudioLibraryUI })
+    (AF "TxtLibSearch").Add_TextChanged({
+        (AF "LblLibSearchPh").Visibility = if ([string]::IsNullOrEmpty((AF "TxtLibSearch").Text)) { "Visible" } else { "Collapsed" }
+        Refresh-AudioLibraryUI
+    })
+
+    # انتخاب مطمئن پوشه -> باز شدن فوری آهنگ‌های آن پوشه و زیرپوشه‌هایش!
+    (AF "LstLibFolders").Add_SelectionChanged({
+        if ($script:LibRefreshing) { return }
+        $sel = (AF "LstLibFolders").SelectedItem
+        if ($sel -and $sel.Path) {
+            $script:AudioCtx.BrowseFolder = [string]$sel.Path
+            Refresh-AudioLibraryUI
         }
-    }
-    Set-AudioProTab "UpNext"
-    (AF "BtnTabUpNext").Add_Click({   Set-AudioProTab "UpNext" })
-    (AF "BtnTabPlaylist").Add_Click({ Set-AudioProTab "Playlist" })
+    })
+    (AF "BtnPlayFolder").Add_Click({
+        if ($script:AudioActiveQueue -and $script:AudioActiveQueue.Count -gt 0) {
+            if ($script:Cfg.AudioShuffle -and $script:AudioActiveQueue.Count -gt 1) {
+                $rnd = New-Object System.Random; Play-LibraryTrack $script:AudioActiveQueue[$rnd.Next(0, $script:AudioActiveQueue.Count)] 0L $true
+            } else { Play-LibraryTrack $script:AudioActiveQueue[0] 0L $true }
+        }
+    })
+    (AF "BtnAddFolderToPl").Add_Click({ Add-FolderTracksToActivePlaylist $script:AudioActiveQueue })
 
-    # تغییر حالت پخش + پلیر DAC (چپ‌کلیک: اجرا / انتخاب، راست‌کلیک: همیشه انتخاب پلیر)
+    (AF "LstLibTracks").Add_MouseDoubleClick({ $sel = (AF "LstLibTracks").SelectedItem; if ($sel) { Play-LibraryTrack $sel 0L $true } })
+    (AF "LstPlaylist").Add_MouseDoubleClick({  $sel = (AF "LstPlaylist").SelectedItem;  if ($sel) { Play-LibraryTrack $sel 0L $true } })
+
+    # مدیریت چند پلی‌لیست
+    (AF "BtnNewPlaylist").Add_Click({
+        (AF "NewPlBar").Visibility = "Visible"; (AF "TxtNewPlName").Text = ""; (AF "TxtNewPlName").Focus() | Out-Null
+    })
+    (AF "BtnNewPlNo").Add_Click({ (AF "NewPlBar").Visibility = "Collapsed" })
+    (AF "BtnNewPlOk").Add_Click({
+        $nm = (AF "TxtNewPlName").Text.Trim()
+        if (-not [string]::IsNullOrWhiteSpace($nm)) {
+            Ensure-AudioPlaylists
+            $exists = (@($script:Cfg.AudioPlaylists | Where-Object { $_.Name -ieq $nm })).Count -gt 0
+            if (-not $exists) {
+                $script:Cfg.AudioPlaylists = @($script:Cfg.AudioPlaylists) + ([PSCustomObject]@{ Name = $nm; Tracks = @() })
+            }
+            $script:Cfg.ActivePlaylistName = $nm
+            Save-Config
+        }
+        (AF "NewPlBar").Visibility = "Collapsed"
+        Refresh-AudioLibraryUI
+    })
+    (AF "BtnDelPlaylist").Add_Click({
+        Ensure-AudioPlaylists
+        if (@($script:Cfg.AudioPlaylists).Count -le 1) { return }
+        $act = [string]$script:Cfg.ActivePlaylistName
+        $script:Cfg.AudioPlaylists = @($script:Cfg.AudioPlaylists | Where-Object { $_.Name -ne $act })
+        $script:Cfg.ActivePlaylistName = $script:Cfg.AudioPlaylists[0].Name
+        Save-Config; Refresh-AudioLibraryUI
+    })
+    (AF "BtnPlPlay").Add_Click({
+        $sel = (AF "LstPlaylist").SelectedItem
+        if ($sel) { Play-LibraryTrack $sel 0L $true }
+        elseif ($script:AudioActiveQueue -and $script:AudioActiveQueue.Count -gt 0) { Play-LibraryTrack $script:AudioActiveQueue[0] 0L $true }
+    })
+    (AF "BtnPlRem").Add_Click({
+        $sel = (AF "LstPlaylist").SelectedItem; $ap = Get-ActivePlaylistObj
+        if ($sel -and $ap) { $ap.Tracks = @($ap.Tracks | Where-Object { $_.Path -ne $sel.Path }); Save-Config; Refresh-AudioLibraryUI }
+    })
+    (AF "BtnPlUp").Add_Click({
+        $lst = AF "LstPlaylist"; $i = $lst.SelectedIndex; $ap = Get-ActivePlaylistObj
+        if ($ap -and $i -gt 0) {
+            $arr = @($ap.Tracks); $tmp = $arr[$i - 1]; $arr[$i - 1] = $arr[$i]; $arr[$i] = $tmp
+            $ap.Tracks = $arr; Save-Config; Refresh-AudioLibraryUI; $lst.SelectedIndex = $i - 1
+        }
+    })
+    (AF "BtnPlDown").Add_Click({
+        $lst = AF "LstPlaylist"; $i = $lst.SelectedIndex; $ap = Get-ActivePlaylistObj
+        if ($ap -and $i -ge 0 -and $i -lt (@($ap.Tracks).Count - 1)) {
+            $arr = @($ap.Tracks); $tmp = $arr[$i + 1]; $arr[$i + 1] = $arr[$i]; $arr[$i] = $tmp
+            $ap.Tracks = $arr; Save-Config; Refresh-AudioLibraryUI; $lst.SelectedIndex = $i + 1
+        }
+    })
+    (AF "BtnPlClear").Add_Click({ $ap = Get-ActivePlaylistObj; if ($ap) { $ap.Tracks = @(); Save-Config; Refresh-AudioLibraryUI } })
+
+    # لایریکس: مکث ۴.۵ ثانیه‌ای هنگام اسکرول کاربر + کلیک روی هر جمله برای پرش
+    (AF "LstLyrics").Add_PreviewMouseWheel({
+        if ($script:AudioCtx) {
+            $script:AudioCtx.LyricsUserScrollUntil = [DateTime]::Now.AddSeconds(4.5)
+            $script:AudioCtx.LyricsNeedsRecenter   = $true
+        }
+    })
+    (AF "LstLyrics").Add_PreviewMouseLeftButtonDown({
+        param($s,$e)
+        $cur = $e.OriginalSource
+        while ($cur -ne $null) {
+            if ($cur -is [System.Windows.Controls.Primitives.ScrollBar] -or $cur -is [System.Windows.Controls.Primitives.Thumb]) {
+                if ($script:AudioCtx) {
+                    $script:AudioCtx.LyricsUserScrollUntil = [DateTime]::Now.AddSeconds(4.5)
+                    $script:AudioCtx.LyricsNeedsRecenter   = $true
+                }
+                return
+            }
+            $cur = if ($cur -is [System.Windows.Media.Visual]) { [System.Windows.Media.VisualTreeHelper]::GetParent($cur) } else { [System.Windows.LogicalTreeHelper]::GetParent($cur) }
+        }
+    })
+    (AF "LstLyrics").Add_PreviewMouseLeftButtonUp({
+        param($s,$e)
+        $cur = $e.OriginalSource
+        while ($cur -ne $null) {
+            if ($cur -is [System.Windows.Controls.Primitives.ScrollBar] -or $cur -is [System.Windows.Controls.Primitives.Thumb]) { return }
+            if ($cur -is [System.Windows.Controls.ListBoxItem]) {
+                $sel = $cur.Content
+                if ($sel -and $null -ne $sel.Ms) {
+                    $script:AudioCtx.LyricsUserScrollUntil = [DateTime]::MinValue
+                    $script:AudioCtx.LyricsNeedsRecenter   = $true
+                    Invoke-AudioSeek ([long]$sel.Ms) $true
+                }
+                return
+            }
+            $cur = if ($cur -is [System.Windows.Media.Visual]) { [System.Windows.Media.VisualTreeHelper]::GetParent($cur) } else { [System.Windows.LogicalTreeHelper]::GetParent($cur) }
+        }
+    })
+
+    (AF "BtnHeart").Add_Click({ Toggle-HeartCurrentTrack })
+    (AF "BtnShuffle").Add_Click({ $script:Cfg.AudioShuffle = -not $script:Cfg.AudioShuffle; Save-Config; Update-AudioDockToggles })
+
+    # سوییچ موتور پخش (گوشی / موتور PC)
     (AF "BtnModePhone").Add_Click({
         $script:Cfg.AudioPlayMode = "Phone"; Save-Config
         Stop-LocalAudioPlayback; Update-AudioModeVisuals
         if ($script:AudioCtx.Standalone -and ($null -eq $script:ScProc -or $script:ScProc.HasExited)) {
             $pArg = "--tcpip=$($script:Target) --no-video --no-window --audio-buffer=80"
             $fArg = "--tcpip=$($script:Target) --no-video --audio-buffer=80 --window-x=-32000 --window-y=-32000 --window-width=1 --window-height=1"
-            Start-ScrcpyTracked $pArg $fArg "Audio" 520 $true $true | Out-Null
+            Start-ScrcpyTracked $pArg $fArg "Audio" 420 $true $true | Out-Null
         }
     })
     (AF "BtnModeLocal").Add_Click({
         $script:Cfg.AudioPlayMode = "LocalCache"; Save-Config; Update-AudioModeVisuals
-        if ($script:AudioCtx.ActiveTrack -and $script:AudioCtx.ActiveTrack.Path) { Play-TrackInCurrentMode $script:AudioCtx.ActiveTrack }
+        try { if ($script:AudioCtx.ActiveTrack -and $script:AudioCtx.ActiveTrack.Path) { Play-LibraryTrack $script:AudioCtx.ActiveTrack $script:AudioCtx.PosMs $false } } catch { Write-PhoneHubException "BtnModeLocal" $_ $false }
     })
-    (AF "BtnOpenDac").Add_Click({ Open-TrackInDacPlayer $false })
-    (AF "BtnOpenDac").Add_MouseRightButtonUp({ param($s,$e) $e.Handled = $true; Open-TrackInDacPlayer $true })
-    (AF "BtnClearCache").Add_Click({ Clear-AudioCache; Update-AudioCacheBadge })
 
-    (AF "LstUpNext").Add_MouseDoubleClick({   $sel = (AF "LstUpNext").SelectedItem;   if ($sel) { Play-TrackInCurrentMode $sel } })
-    (AF "LstPlaylist").Add_MouseDoubleClick({ $sel = (AF "LstPlaylist").SelectedItem; if ($sel) { Play-TrackInCurrentMode $sel } })
-    (AF "BtnAddCurToPl").Add_Click({
-        $selUp = (AF "LstUpNext").SelectedItem
-        if ((AF "TabUpNextPanel").Visibility -eq "Visible" -and $selUp) { Add-TrackToSessionPlaylist $selUp }
-        elseif ($script:AudioCtx.ActiveTrack -and $script:AudioCtx.ActiveTrack.Path) { Add-TrackToSessionPlaylist $script:AudioCtx.ActiveTrack }
-        Set-AudioProTab "Playlist"
-    })
-    (AF "BtnPlPlay").Add_Click({ $sel = (AF "LstPlaylist").SelectedItem; if ($sel) { Play-TrackInCurrentMode $sel } })
-    (AF "BtnPlRem").Add_Click({
-        $sel = (AF "LstPlaylist").SelectedItem
-        if ($sel) { $script:Cfg.SessionPlaylist = @($script:Cfg.SessionPlaylist | Where-Object { $_.Path -ne $sel.Path }); Save-Config; Refresh-AudioQueueLists }
-    })
-    (AF "BtnPlUp").Add_Click({
-        $lst = AF "LstPlaylist"; $i = $lst.SelectedIndex
-        if ($i -gt 0) {
-            $arr = @($script:Cfg.SessionPlaylist); $tmp = $arr[$i - 1]; $arr[$i - 1] = $arr[$i]; $arr[$i] = $tmp
-            $script:Cfg.SessionPlaylist = $arr; Save-Config; Refresh-AudioQueueLists; $lst.SelectedIndex = $i - 1
-        }
-    })
-    (AF "BtnPlDown").Add_Click({
-        $lst = AF "LstPlaylist"; $i = $lst.SelectedIndex
-        $arr = @($script:Cfg.SessionPlaylist)
-        if ($i -ge 0 -and $i -lt ($arr.Count - 1)) {
-            $tmp = $arr[$i + 1]; $arr[$i + 1] = $arr[$i]; $arr[$i] = $tmp
-            $script:Cfg.SessionPlaylist = $arr; Save-Config; Refresh-AudioQueueLists; $lst.SelectedIndex = $i + 1
-        }
-    })
-    (AF "BtnPlClear").Add_Click({ $script:Cfg.SessionPlaylist = @(); Save-Config; Refresh-AudioQueueLists })
-
+    # منوی یکپارچه ☰ بالای پلیر: پلیر DAC + انتخاب پلیر DAC + خروجی صدا + پاکسازی کش (با حجم) + تغییر حالت‌ها + سنجاق!
     $closeAct = if (-not $isStandalone) { { $script:AudioCtx.Win.Hide() } }
                 else { { $script:NextAction = "Exit"; Stop-LocalAudioPlayback; Stop-ScrcpySafe; $script:AudioCtx.Win.Close() } }
     if (-not $isStandalone) {
         $w.ShowInTaskbar = $false
-        foreach ($bn in @("BtnToMirror","BtnToSync","BtnMin","BtnPin")) { (AF $bn).Visibility = "Collapsed" }
+        (AF "BtnMin").Visibility = "Collapsed"
     } else {
-        (AF "BtnToMirror").Add_Click({ $script:NextAction = "Mirror"; Stop-LocalAudioPlayback; Stop-ScrcpySafe; $script:AudioCtx.Win.Close() })
-        (AF "BtnToSync").Add_Click({   $script:NextAction = "Sync";   Stop-LocalAudioPlayback; Stop-ScrcpySafe; $script:AudioCtx.Win.Close() })
-        (AF "BtnMin").Add_Click({      $script:AudioCtx.Win.WindowState = "Minimized" })
-        (AF "BtnPin").Add_Click({
-            $script:AudioCtx.Win.Topmost = -not $script:AudioCtx.Win.Topmost
-            $tkP = $script:AudioCtx.Tokens; (AF "BtnPin").Content = New-PhoneHubIcon "Pin" 13 $(if($script:AudioCtx.Win.Topmost){$tkP.PinActive}else{$tkP.OnSurfaceVar}) 1.85
-        })
+        (AF "BtnMin").Add_Click({ $script:AudioCtx.Win.WindowState = "Minimized" })
     }
+    (AF "BtnAudioMenu").Add_Click({
+        $faM = ($script:Cfg.Lang -eq "FA"); $mbM = Get-AudioCacheSizeMB; $tkM = $script:AudioCtx.Tokens
+        $extras = @(
+            @{ Tag="DacOpen";    Icon="External"; Label=$(if($faM){"پخش در پلیر DAC"}else{"Open in DAC Player"});                 Color=$tkM.Primary }
+            @{ Tag="DacPick";    Icon="Settings"; Label=$(if($faM){"انتخاب پلیر DAC..."}else{"Choose DAC Player..."});             Color=$tkM.OnSurface }
+            @{ Tag="AudioOut";   Icon="Volume";   Label=$(if($faM){"خروجی صدای ویندوز (Win+Ctrl+V)"}else{"Windows Audio Output"});  Color=$tkM.Primary }
+            @{ Tag="ClearCache"; Icon="Trash";    Label=$(if($faM){"پاکسازی کش صوتی ($mbM MB)"}else{"Clear Audio Cache ($mbM MB)"}); Color=$tkM.OnErrCont }
+        )
+        Show-ModeMenuPopup $script:AudioCtx.Win "Audio" ([bool]$script:AudioCtx.Win.Topmost) {
+            param($act)
+            if     ($act -eq "DacOpen")    { Open-TrackInDacPlayer $false }
+            elseif ($act -eq "DacPick")    { Open-TrackInDacPlayer $true  }
+            elseif ($act -eq "AudioOut")   { [SyncFrameNative]::SendWinCtrlV() }
+            elseif ($act -eq "ClearCache") { Clear-AudioCache; Refresh-AudioLibraryUI }
+            elseif ($act -eq "Pin")        { $script:AudioCtx.Win.Topmost = -not $script:AudioCtx.Win.Topmost }
+            elseif ($script:AudioCtx.Standalone -and $act -in @("Mirror","Sync","Desktop","Reconnect")) {
+                $script:NextAction = $act; Stop-LocalAudioPlayback; Stop-ScrcpySafe; $script:AudioCtx.Win.Close()
+            }
+        } $extras
+    })
     (AF "BtnExit").Add_Click($closeAct); (AF "BtnCapExit").Add_Click($closeAct); (AF "BtnCovExit").Add_Click($closeAct)
 
-    $toggleLrc = { $lb = AF "LyricsBox"; $lb.Visibility = if ($lb.Visibility -eq "Visible") { "Collapsed" } else { "Visible" } }
-    (AF "BtnLyrics").Add_Click($toggleLrc); (AF "BtnCapLyrics").Add_Click($toggleLrc)
-
-    # نوار Seek تعاملی + دکمه‌های ±10s (کارکرد بدون خطا در هر دو حالت LocalCache و Phone Stream!)
+    # سیک‌بار و ±10 (فقط در حالت PC فعالند)
     $seekSld = AF "SldSeek"
     $seekSld.Add_PreviewMouseLeftButtonDown({ if ($script:AudioCtx) { $script:AudioCtx.Seeking = $true } })
     $seekSld.Add_PreviewMouseLeftButtonUp({
-        if ($script:AudioCtx) {
-            $script:AudioCtx.Seeking = $false
-            Invoke-AudioSeek ([long](AF "SldSeek").Value)
-        }
+        if ($script:AudioCtx) { $script:AudioCtx.Seeking = $false; Invoke-AudioSeek ([long](AF "SldSeek").Value) $false }
     })
-    (AF "BtnRew10").Add_Click({ if ($script:AudioCtx) { Invoke-AudioSeek ($script:AudioCtx.PosMs - 10000L) } })
-    (AF "BtnFwd10").Add_Click({ if ($script:AudioCtx) { Invoke-AudioSeek ($script:AudioCtx.PosMs + 10000L) } })
+    (AF "BtnRew10").Add_Click({ if ($script:AudioCtx) { Invoke-AudioSeek ($script:AudioCtx.PosMs - 10000L) $false } })
+    (AF "BtnFwd10").Add_Click({ if ($script:AudioCtx) { Invoke-AudioSeek ($script:AudioCtx.PosMs + 10000L) $false } })
 
-    # ولوم + اسکرول هوشمند روی کپسول و کاور
-    $sld = AF "SldVol"
-    $sld.Maximum = $script:AudioCtx.MaxVol; $sld.Value = [Math]::Min($volInit.Current, $script:AudioCtx.MaxVol)
-    (AF "TxtVolPct").Text = "$([Math]::Round(($sld.Value / $script:AudioCtx.MaxVol) * 100))%"
-    $script:AudioCtx.Updating = $false
-
+    # ولوم با اسکرول موس روی کاور Pro + کپسول + کاور
     $volDebounce.Add_Tick({
         try {
             $script:AudioCtx.VolTimer.Stop()
-            $targetVal = [int](AF "SldVol").Value
             $script:AudioCtx.VolLockUntil = [DateTime]::Now.AddSeconds(3.0)
-            if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and $script:LocalPlayer) {
-                $script:LocalPlayer.Volume = [Math]::Max(0.0, [Math]::Min(1.0, ($targetVal / [Math]::Max(1.0, $script:AudioCtx.MaxVol))))
-            } else { Set-PhoneVolume $targetVal }
+            Set-PhoneVolume ([int]$script:AudioCtx.VolCur)
         } catch {}
     })
-    $sld.Add_ValueChanged({
-        try {
-            $c = $script:AudioCtx; $v = (AF "SldVol").Value
-            $p = [Math]::Round(($v / [Math]::Max(1,$c.MaxVol)) * 100)
-            (AF "TxtVolPct").Text = "$p%"
-            (AF "PrgCapVol").Maximum = [Math]::Max(1, $c.MaxVol); (AF "PrgCapVol").Value = $v; (AF "TxtCapVolPct").Text = "$p%"
-            (AF "PrgCovVol").Maximum = [Math]::Max(1, $c.MaxVol); (AF "PrgCovVol").Value = $v; (AF "TxtCovVolPct").Text = "$p%"
-            (AF "BtnMute").Content = if ($v -eq 0) { [char]0xE74F } elseif ($p -lt 45) { [char]0xE993 } else { [char]0xE767 }
-            if (-not $c.Updating) {
-                if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and $script:LocalPlayer) {
-                    $script:LocalPlayer.Volume = [Math]::Max(0.0, [Math]::Min(1.0, ($v / [Math]::Max(1.0, $c.MaxVol))))
-                } else { $c.VolLockUntil = [DateTime]::Now.AddSeconds(3.0); $c.VolTimer.Stop(); $c.VolTimer.Start() }
-            }
-        } catch {}
+    (AF "ProCoverHero").Add_PreviewMouseWheel({
+        param($s,$e)
+        $e.Handled = $true
+        Step-AudioHubVolume $(if ($e.Delta -gt 0) { 1 } else { -1 }) $true
     })
-    $sld.Add_MouseWheel({ param($s,$e) $sl = AF "SldVol"; $sl.Value = [Math]::Max(0, [Math]::Min($sl.Maximum, $sl.Value + $(if ($e.Delta -gt 0) { 1 } else { -1 }))) })
-    # کنترل صدای یکپارچه با اسکرول موس در تمام سطح نمای کامپکت (کپسول) و نمای کاور
     $w.Add_PreviewMouseWheel({
         param($s,$e)
         if ($null -eq $script:AudioCtx) { return }
-        if ($script:AudioCtx.ViewMode -eq "Capsule") {
+        if ($script:AudioCtx.ViewMode -in @("Capsule","Cover")) {
             $e.Handled = $true
-            $sl = AF "SldVol"; $sl.Value = [Math]::Max(0, [Math]::Min($sl.Maximum, $sl.Value + $(if ($e.Delta -gt 0) { 1 } else { -1 })))
-            $script:AudioCtx.CapVolHudUntil = [DateTime]::Now.AddMilliseconds(1400)
-            (AF "CapTrackInfo").Visibility = "Collapsed"; (AF "CapVolHud").Visibility = "Visible"
-        } elseif ($script:AudioCtx.ViewMode -eq "Cover") {
-            $e.Handled = $true
-            $sl = AF "SldVol"; $sl.Value = [Math]::Max(0, [Math]::Min($sl.Maximum, $sl.Value + $(if ($e.Delta -gt 0) { 1 } else { -1 })))
-            $script:AudioCtx.CovVolHudUntil = [DateTime]::Now.AddMilliseconds(1400)
-            (AF "CovVolHud").Visibility = "Visible"
+            Step-AudioHubVolume $(if ($e.Delta -gt 0) { 1 } else { -1 }) $true
         }
     })
 
-    (AF "BtnMute").Add_Click({
-        $script:AudioCtx.Muted = -not $script:AudioCtx.Muted
-        if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and $script:LocalPlayer) { $script:LocalPlayer.IsMuted = $script:AudioCtx.Muted }
-        else { Invoke-AdbAsync "-s $($script:Target) shell input keyevent 164" }
-        (AF "BtnMute").Content = if ($script:AudioCtx.Muted) { [char]0xE74F } else { [char]0xE767 }
-    })
-
     $onPrev = {
-        if ($script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LocalPlaylistTrack -1 }
+        if ($script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LibraryTrack -1 }
         else { Invoke-AdbAsync "-s $($script:Target) shell input keyevent 88"; $script:AudioCtx.LastPollAt = [DateTime]::Now.AddSeconds(-2.0) }
     }
     $onPlay = {
@@ -5639,7 +6865,7 @@ function Init-AudioPanel([bool]$isStandalone) {
             if ($script:AudioCtx.IsPlaying) { $script:LocalPlayer.Pause(); $script:AudioCtx.IsPlaying = $false }
             else                            { $script:LocalPlayer.Play();  $script:AudioCtx.IsPlaying = $true  }
             $script:AudioCtx.LastSync = [DateTime]::Now
-        } elseif ($script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LocalPlaylistTrack 0; return }
+        } elseif ($script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LibraryTrack 0; return }
         else {
             $wasPlaying = [bool]$script:AudioCtx.IsPlaying
             Invoke-SmartMediaToggle $wasPlaying
@@ -5649,18 +6875,17 @@ function Init-AudioPanel([bool]$isStandalone) {
         Sync-AllAudioPlayIcons $script:AudioCtx.IsPlaying
     }
     $onNext = {
-        if ($script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LocalPlaylistTrack 1 }
+        if ($script:Cfg.AudioPlayMode -eq "LocalCache") { Step-LibraryTrack 1 }
         else { Invoke-AdbAsync "-s $($script:Target) shell input keyevent 87"; $script:AudioCtx.LastPollAt = [DateTime]::Now.AddSeconds(-2.0) }
     }
     foreach ($bp in @("BtnPrev","BtnPrevBig","BtnCapPrev")) { (AF $bp).Add_Click($onPrev) }
     foreach ($bl in @("BtnPlay","BtnPlayBig","BtnCapPlay")) { (AF $bl).Add_Click($onPlay) }
     foreach ($bn in @("BtnNext","BtnNextBig","BtnCapNext")) { (AF $bn).Add_Click($onNext) }
-    (AF "BtnAudioOut").Add_Click({ [SyncFrameNative]::SendWinCtrlV() })
 
-    # میانبرهای کیبورد
     $w.Add_PreviewKeyDown({
         param($s,$e)
         try {
+            if ($e.OriginalSource -is [System.Windows.Controls.TextBox]) { return }
             if ($e.Key -eq [System.Windows.Input.Key]::Space -or $e.Key -eq [System.Windows.Input.Key]::MediaPlayPause) {
                 $e.Handled = $true; (AF "BtnPlay").RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
             } elseif ($e.Key -eq [System.Windows.Input.Key]::MediaNextTrack) {
@@ -5668,15 +6893,15 @@ function Init-AudioPanel([bool]$isStandalone) {
             } elseif ($e.Key -eq [System.Windows.Input.Key]::MediaPreviousTrack) {
                 $e.Handled = $true; (AF "BtnPrev").RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
             } elseif ($e.Key -eq [System.Windows.Input.Key]::Up) {
-                $e.Handled = $true; $sl = AF "SldVol"; $sl.Value = [Math]::Min($sl.Maximum, $sl.Value + 1)
+                $e.Handled = $true; Step-AudioHubVolume 1 $true
             } elseif ($e.Key -eq [System.Windows.Input.Key]::Down) {
-                $e.Handled = $true; $sl = AF "SldVol"; $sl.Value = [Math]::Max(0, $sl.Value - 1)
+                $e.Handled = $true; Step-AudioHubVolume -1 $true
             } elseif ($e.Key -eq [System.Windows.Input.Key]::Right -or $e.Key -eq [System.Windows.Input.Key]::Left) {
                 if ([System.Windows.Input.Keyboard]::Modifiers -eq [System.Windows.Input.ModifierKeys]::Control) {
                     $e.Handled = $true
                     $btnK = if ($e.Key -eq [System.Windows.Input.Key]::Right) { AF "BtnNext" } else { AF "BtnPrev" }
                     $btnK.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
-                } else {
+                } elseif ($script:Cfg.AudioPlayMode -eq "LocalCache") {
                     $e.Handled = $true
                     $bSk = if ($e.Key -eq [System.Windows.Input.Key]::Right) { AF "BtnFwd10" } else { AF "BtnRew10" }
                     $bSk.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
@@ -5685,18 +6910,49 @@ function Init-AudioPanel([bool]$isStandalone) {
         } catch {}
     })
 
-    # تایمر زنده نوار پیشرفت + بازگشت خودکار HUD کپسول + لایریکس همگام (170ms)
+    # تایمر کش محلی
+    $auxTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $auxTimer.Interval = [TimeSpan]::FromMilliseconds(220)
+    $auxTimer.Add_Tick({
+        try {
+            if ($null -eq $script:AudioCtx -or -not $script:AudioCtx.Win.IsVisible) { return }
+            if ($null -ne $script:LocalCacheJob) {
+                $lc = Try-CollectBgAdbCmd $script:LocalCacheJob
+                if ($lc.Done) {
+                    $script:LocalCacheJob = $null
+                    $tgt = $script:LocalCacheTarget; $script:LocalCacheTarget = $null
+                    if ($lc.Result.Success -and $tgt -and (Test-Path $tgt.LocalPath)) {
+                        if ($tgt.CacheOnly) {
+                            if ($script:AudioCtx.ViewMode -eq "Pro") { Refresh-AudioLibraryUI }
+                        } elseif ($tgt.OpenDacAfter) {
+                            $savedP = [string]$script:Cfg.DacPlayerPath
+                            if (-not $tgt.ForcePicker -and (-not [string]::IsNullOrWhiteSpace($savedP)) -and ($savedP -eq "__DEFAULT__" -or (Test-Path $savedP -PathType Leaf))) {
+                                Launch-ExternalDacPlayer $tgt.LocalPath $savedP
+                            } else { Show-DacPlayerPicker $tgt.LocalPath }
+                        } else {
+                            $skMs = if ($tgt.SeekAfterMs -gt 0) { [long]$tgt.SeekAfterMs } else { 0L }
+                            Start-LocalFilePlayback $tgt.LocalPath $tgt.Track $skMs
+                        }
+                    } else {
+                        (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "⚠ خطا در کش فایل — اتصال گوشی را چک کن" } else { "⚠ File cache failed — check phone connection" }
+                    }
+                }
+            }
+        } catch {}
+    })
+    $script:AudioCtx.AuxTimer = $auxTimer
+    $auxTimer.Start()
+
+    # تایمر زنده نوار پیشرفت + HUD ولوم + لایریکس وسط‌چین با مکث ۴.۵ ثانیه‌ای اسکرول کاربر
     $lrcTimer.Add_Tick({
         try {
             $c = $script:AudioCtx
             if ($null -eq $c -or -not $c.Win.IsVisible) { return }
+            $now = [DateTime]::Now
 
-            if ((AF "CapVolHud").Visibility -eq "Visible" -and [DateTime]::Now -gt $c.CapVolHudUntil) {
-                (AF "CapVolHud").Visibility = "Collapsed"; (AF "CapTrackInfo").Visibility = "Visible"
-            }
-            if ((AF "CovVolHud").Visibility -eq "Visible" -and [DateTime]::Now -gt $c.CovVolHudUntil) {
-                (AF "CovVolHud").Visibility = "Collapsed"
-            }
+            if ((AF "ProVolHud").Visibility -eq "Visible" -and $now -gt $c.ProVolHudUntil) { (AF "ProVolHud").Visibility = "Collapsed" }
+            if ((AF "CapVolHud").Visibility -eq "Visible" -and $now -gt $c.CapVolHudUntil) { (AF "CapVolHud").Visibility = "Collapsed"; (AF "CapTrackInfo").Visibility = "Visible" }
+            if ((AF "CovVolHud").Visibility -eq "Visible" -and $now -gt $c.CovVolHudUntil) { (AF "CovVolHud").Visibility = "Collapsed" }
 
             $curMs = $c.PosMs
             if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and $script:LocalPlayer -and $script:LocalTrackPath) {
@@ -5705,103 +6961,68 @@ function Init-AudioPanel([bool]$isStandalone) {
                 if ($script:LocalPlayer.NaturalDuration.HasTimeSpan) {
                     $nd = [long]$script:LocalPlayer.NaturalDuration.TimeSpan.TotalMilliseconds
                     if ($nd -gt 0 -and $nd -ne $c.DurationMs) {
-                        $c.DurationMs = $nd; (AF "TxtTimeTotal").Text = Format-TimeMs $nd; (AF "SldSeek").Maximum = $nd; (AF "MiniSeekBar").Maximum = $nd
+                        $c.DurationMs = $nd; (AF "TxtTimeTotal").Text = Format-TimeMs $nd
+                        (AF "SldSeek").Maximum = $nd; (AF "PrgPhoneSeek").Maximum = $nd; (AF "MiniSeekBar").Maximum = $nd; (AF "CapSeekBar").Maximum = $nd
                     }
                 }
             } elseif ($c.IsPlaying) {
-                $curMs += [long]([DateTime]::Now - $c.LastSync).TotalMilliseconds
+                $curMs += [long]($now - $c.LastSync).TotalMilliseconds
             }
             if ($c.DurationMs -gt 0 -and $curMs -gt $c.DurationMs) { $curMs = $c.DurationMs }
 
             if (-not $c.Seeking) {
                 (AF "TxtTimeCur").Text = Format-TimeMs $curMs
-                $sk = AF "SldSeek"
-                if ($sk.Maximum -gt 0) { $sk.Value = [Math]::Min($sk.Maximum, [Math]::Max(0, $curMs)) }
-                $msB = AF "MiniSeekBar"; if ($msB.Maximum -gt 0) { $msB.Value = [Math]::Min($msB.Maximum, [Math]::Max(0, $curMs)) }
+                $sk  = AF "SldSeek";      if ($sk.Maximum  -gt 0) { $sk.Value  = [Math]::Min($sk.Maximum,  [Math]::Max(0, $curMs)) }
+                $psB = AF "PrgPhoneSeek"; if ($psB.Maximum -gt 0) { $psB.Value = [Math]::Min($psB.Maximum, [Math]::Max(0, $curMs)) }
+                $msB = AF "MiniSeekBar";  if ($msB.Maximum -gt 0) { $msB.Value = [Math]::Min($msB.Maximum, [Math]::Max(0, $curMs)) }
+                $csB = AF "CapSeekBar";   if ($csB.Maximum -gt 0) { $csB.Value = [Math]::Min($csB.Maximum, [Math]::Max(0, $curMs)) }
             }
 
             if ($c.Lyrics.Count -gt 0) {
-                $active = $null
-                foreach ($item in $c.Lyrics) { if ($item.Ms -le ($curMs + 150)) { $active = $item } else { break } }
-                $t1 = AF "TxtLyric1"; $t2 = AF "TxtLyric2"
-                if ($null -ne $active) {
-                    $t1.Text = $active.Line1; $t1.FlowDirection = if ($active.Line1 -match '[\u0600-\u06FF]') { "RightToLeft" } else { "LeftToRight" }
-                    if (-not [string]::IsNullOrWhiteSpace($active.Line2)) {
-                        $t2.Text = $active.Line2; $t2.FlowDirection = if ($active.Line2 -match '[\u0600-\u06FF]') { "RightToLeft" } else { "LeftToRight" }; $t2.Visibility = "Visible"
-                    } else { $t2.Visibility = "Collapsed" }
-                } else { $t1.Text = "♪ ..."; $t2.Visibility = "Collapsed" }
-            }
-        } catch {}
-    })
-    # تایمر مستقل کش محلی و استخراج کاورهای ۱۰ آهنگ بعدی (فعال در Audio مستقل + دراور Mirror/Desktop)
-    $auxTimer = New-Object System.Windows.Threading.DispatcherTimer
-    $auxTimer.Interval = [TimeSpan]::FromMilliseconds(240)
-    $auxTimer.Add_Tick({
-        try {
-            if ($null -eq $script:AudioCtx -or -not $script:AudioCtx.Win.IsVisible) { return }
-
-            if ($null -ne $script:LocalCacheJob) {
-                $lc = Try-CollectBgAdbCmd $script:LocalCacheJob
-                if ($lc.Done) {
-                    $script:LocalCacheJob = $null
-                    $tgt = $script:LocalCacheTarget; $script:LocalCacheTarget = $null
-                    if ($lc.Result.Success -and $tgt -and (Test-Path $tgt.LocalPath)) {
-                        Update-AudioCacheBadge
-                        if ($tgt.OpenDacAfter) {
-                            $savedP = [string]$script:Cfg.DacPlayerPath
-                            if (-not $tgt.ForcePicker -and (-not [string]::IsNullOrWhiteSpace($savedP)) -and ($savedP -eq "__DEFAULT__" -or (Test-Path $savedP -PathType Leaf))) {
-                                Launch-ExternalDacPlayer $tgt.LocalPath $savedP
-                            } else { Show-DacPlayerPicker $tgt.LocalPath }
-                        } else { Start-LocalFilePlayback $tgt.LocalPath $tgt.Track }
-                    } else {
-                        (AF "TxtAudioSpecs").Text = if ($script:Cfg.Lang -eq "FA") { "⚠ خطا در کش فایل — حالت استریم گوشی را امتحان کن" } else { "⚠ Cache failed — try Phone Stream" }
-                    }
+                $actIdx = -1
+                for ($i = 0; $i -lt $c.Lyrics.Count; $i++) {
+                    if ($c.Lyrics[$i].Ms -le ($curMs + 160)) { $actIdx = $i } else { break }
                 }
-            }
+                if ($actIdx -ne $c.LastLyricIdx) {
+                    $oldIdx = $c.LastLyricIdx
+                    $c.LastLyricIdx = $actIdx
 
-            if ($null -ne $script:ThumbBgJob) {
-                $tc = Try-CollectBgThumb $script:ThumbBgJob
-                if ($tc.Done) {
-                    $script:ThumbBgJob = $null
-                    if ($tc.Ok -and (Test-Path $tc.ThumbFile)) {
-                        $bmp = Load-CachedCoverImage $tc.ThumbFile 96
-                        if ($bmp) {
-                            $lstU = AF "LstUpNext"
-                            for ($i = 0; $i -lt $lstU.Items.Count; $i++) {
-                                $curU = $lstU.Items[$i]
-                                if ($curU -and $curU.Path -eq $tc.RemotePath) {
-                                    $rep = [PSCustomObject]@{ MediaId=$curU.MediaId; Path=$curU.Path; Title=$curU.Title; Artist=$curU.Artist; Album=$curU.Album; DurationMs=$curU.DurationMs; Size=$curU.Size; Format=$curU.Format; Tag=$curU.Tag; DurStr=$curU.DurStr; Cover=$bmp }
-                                    $lstU.Items[$i] = $rep
-                                    if ($i -lt $script:AudioCtx.UpNext.Count) { $script:AudioCtx.UpNext[$i] = $rep }
-                                }
-                            }
-                            $lstP = AF "LstPlaylist"
-                            for ($j = 0; $j -lt $lstP.Items.Count; $j++) {
-                                $curP = $lstP.Items[$j]
-                                if ($curP -and $curP.Path -eq $tc.RemotePath) {
-                                    $repP = [PSCustomObject]@{ MediaId=$curP.MediaId; Path=$curP.Path; Title=$curP.Title; Artist=$curP.Artist; Album=$curP.Album; DurationMs=$curP.DurationMs; Size=$curP.Size; Format=$curP.Format; DurStr=$curP.DurStr; Cover=$bmp }
-                                    $lstP.Items[$j] = $repP
-                                }
+                    $t1 = AF "TxtLyric1"; $t2 = AF "TxtLyric2"
+                    if ($actIdx -ge 0) {
+                        $active = $c.Lyrics[$actIdx]
+                        $t1.Text = $active.Line1; $t1.FlowDirection = if ($active.Line1 -match '[\u0600-\u06FF]') { "RightToLeft" } else { "LeftToRight" }
+                        if (-not [string]::IsNullOrWhiteSpace($active.Line2)) {
+                            $t2.Text = $active.Line2; $t2.FlowDirection = if ($active.Line2 -match '[\u0600-\u06FF]') { "RightToLeft" } else { "LeftToRight" }; $t2.Visibility = "Visible"
+                        } else { $t2.Visibility = "Collapsed" }
+                    } else { $t1.Text = "♪ ..."; $t2.Visibility = "Collapsed" }
+
+                    $lstL = AF "LstLyrics"
+                    if ($lstL -and $lstL.Items.Count -gt 0) {
+                        if ($oldIdx -ge 0 -and $oldIdx -lt $lstL.Items.Count) {
+                            $o = $lstL.Items[$oldIdx]
+                            $lstL.Items[$oldIdx] = [PSCustomObject]@{ Idx=$o.Idx; Ms=$o.Ms; TimeStr=$o.TimeStr; Line1=$o.Line1; Line2=$o.Line2; Dir1=$o.Dir1; Dir2=$o.Dir2; Vis2=$o.Vis2; IsActive=$false }
+                        }
+                        if ($actIdx -ge 0 -and $actIdx -lt $lstL.Items.Count) {
+                            $n = $lstL.Items[$actIdx]
+                            $lstL.Items[$actIdx] = [PSCustomObject]@{ Idx=$n.Idx; Ms=$n.Ms; TimeStr=$n.TimeStr; Line1=$n.Line1; Line2=$n.Line2; Dir1=$n.Dir1; Dir2=$n.Dir2; Vis2=$n.Vis2; IsActive=$true }
+                            if ($now -gt $c.LyricsUserScrollUntil) {
+                                Center-ActiveLyricLine $actIdx
+                                $c.LyricsNeedsRecenter = $false
                             }
                         }
                     }
-                }
-            } elseif ($script:ThumbBgQueue -and $script:ThumbBgQueue.Count -gt 0) {
-                $nxt = $script:ThumbBgQueue[0]
-                $script:ThumbBgQueue.RemoveAt(0)
-                if (-not (Test-Path $nxt.ThumbFile)) {
-                    $script:ThumbBgJob = Start-BgThumbExtract $nxt.RemotePath $nxt.ThumbFile
+                } elseif ($c.LyricsNeedsRecenter -and $c.LastLyricIdx -ge 0 -and $now -gt $c.LyricsUserScrollUntil) {
+                    $c.LyricsNeedsRecenter = $false
+                    Center-ActiveLyricLine $c.LastLyricIdx
                 }
             }
         } catch {}
     })
-    $script:AudioCtx.AuxTimer = $auxTimer
-    $auxTimer.Start()
     $lrcTimer.Start()
 }
 #--- [/SUB-05.1] ---
 
-#--- [SUB-05.2: ASYNC PRO AUDIO UPDATER, THUMBNAIL WORKER & ZERO-FREEZE SESSION] ---
+#--- [SUB-05.2: ASYNC PRO AUDIO UPDATER & ZERO-FREEZE SESSION] ---
 function Ensure-AudioDrawer {
     if ($null -eq $script:AudioCtx) {
         Init-AudioPanel $false
@@ -5810,7 +7031,7 @@ function Ensure-AudioDrawer {
             if ($script:AudioCtx) {
                 if ($script:AudioCtx.Win.IsVisible) { $script:AudioCtx.LrcTimer.Start(); if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Start() } }
                 else {
-                    $script:AudioCtx.LrcTimer.Stop(); if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }
+                    if ($script:AudioCtx.LrcTimer) { $script:AudioCtx.LrcTimer.Stop() }; if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; if ($script:AudioCtx.VolTimer) { $script:AudioCtx.VolTimer.Stop() }
                     if ($script:AudioCtx.Win.WindowState -eq "Normal") {
                         $k = switch ($script:AudioCtx.ViewMode) { "Capsule" { "AudioCapsule" } "Cover" { "AudioCover" } default { "AudioPro" } }
                         Save-WinPos $k $script:AudioCtx.Win.Left $script:AudioCtx.Win.Top
@@ -5838,14 +7059,13 @@ function Apply-AudioStateToUI($ms, $volObj = $null) {
         Sync-AllAudioTitles $t $a
         Sync-AllAudioPlayIcons $ms.IsPlaying
 
-        # احترام به SeekLockUntil تا اسلایدر Seek بعد از جابه‌جایی به عقب برنگردد!
         if ([DateTime]::Now -gt $c.SeekLockUntil) {
             $c.PosMs = $ms.PositionMs
             $c.LastSync = [DateTime]::Now
         }
         $c.IsPlaying = $ms.IsPlaying
         if ($ms.DurationMs -gt 0 -and $c.DurationMs -eq 0) {
-            $c.DurationMs = $ms.DurationMs; (AF "TxtTimeTotal").Text = Format-TimeMs $ms.DurationMs; (AF "SldSeek").Maximum = $ms.DurationMs; (AF "MiniSeekBar").Maximum = $ms.DurationMs
+            $c.DurationMs = $ms.DurationMs; (AF "TxtTimeTotal").Text = Format-TimeMs $ms.DurationMs; (AF "SldSeek").Maximum = $ms.DurationMs; (AF "PrgPhoneSeek").Maximum = $ms.DurationMs; (AF "MiniSeekBar").Maximum = $ms.DurationMs; (AF "CapSeekBar").Maximum = $ms.DurationMs
         }
 
         $songKey = "$($ms.Title)|$($ms.Artist)"
@@ -5856,18 +7076,15 @@ function Apply-AudioStateToUI($ms, $volObj = $null) {
             $meta = Get-OfflineCoverAndLyrics $ms.Title $ms.Artist
             if ($meta.Track) {
                 $c.ActiveTrack = [PSCustomObject]@{ MediaId=$meta.Track.MediaId; Path=$meta.Track.Path; Title=$meta.Track.TitleRaw; Artist=$meta.Track.ArtistRaw; Album=$meta.Track.AlbumRaw; DurationMs=$meta.DurationMs; Size=$meta.Track.Size; Format=$meta.Track.Format }
-                $c.UpNext = Get-UpNextTracks $meta.Track 10
-                Refresh-AudioQueueLists
             } else {
                 $c.ActiveTrack = $null
                 if ($ms.Album -and -not $meta.Album) { $meta.Album = $ms.Album }
             }
             Apply-MetaAssetsToAudioUI $meta $ms.DurationMs
         }
-        $sld = AF "SldVol"
-        if ($null -ne $volObj -and [DateTime]::Now -gt $c.VolLockUntil -and -not $sld.IsMouseCaptureWithin -and -not $c.VolTimer.IsEnabled) {
-            $c.Updating = $true; $c.MaxVol = [Math]::Max(1, $volObj.Max)
-            $sld.Maximum = $c.MaxVol; $sld.Value = [Math]::Min($volObj.Current, $c.MaxVol); $c.Updating = $false
+        if ($null -ne $volObj -and [DateTime]::Now -gt $c.VolLockUntil -and -not $c.VolTimer.IsEnabled) {
+            $c.MaxVol = [Math]::Max(1, [int]$volObj.Max)
+            $c.VolCur = [Math]::Min([int]$volObj.Current, $c.MaxVol)
         }
     } catch {}
 }
@@ -5878,8 +7095,7 @@ function Update-AudioPanelUI {
         if ($null -eq $c -or -not $c.Win.IsVisible) { return }
         if ($script:Cfg.AudioPlayMode -eq "LocalCache" -and -not [string]::IsNullOrWhiteSpace($script:LocalTrackPath)) { return }
         $ms = Get-MediaState
-        $sld = AF "SldVol"
-        $v = if ([DateTime]::Now -gt $c.VolLockUntil -and -not $sld.IsMouseCaptureWithin -and -not $c.VolTimer.IsEnabled) { Get-PhoneVolume } else { $null }
+        $v = if ([DateTime]::Now -gt $c.VolLockUntil -and -not $c.VolTimer.IsEnabled) { Get-PhoneVolume } else { $null }
         Apply-AudioStateToUI $ms $v
     } catch {}
 }
@@ -5905,9 +7121,9 @@ function Start-AudioSession {
     if ($script:Cfg.AudioPlayMode -ne "LocalCache") {
         $pArg = "--tcpip=$($script:Target) --no-video --no-window --audio-buffer=80"
         $fArg = "--tcpip=$($script:Target) --no-video --audio-buffer=80 --window-x=-32000 --window-y=-32000 --window-width=1 --window-height=1"
-        Start-ScrcpyTracked $pArg $fArg "Audio" 520 $true $true | Out-Null
+        Start-ScrcpyTracked $pArg $fArg "Audio" 260 $true $true | Out-Null
     } else {
-        Set-SessionState "Active" "PC Direct Cache Audio Hub" "Audio"
+        Set-SessionState "Active" "PC Engine Audio Studio" "Audio"
     }
 
     $script:NextAction = "Exit"
@@ -5916,22 +7132,17 @@ function Start-AudioSession {
 
     Update-TrayCallbacks { $script:AudioCtx.Win.Show(); $script:AudioCtx.Win.WindowState = "Normal"; $script:AudioCtx.Win.Activate() } { $script:NextAction = "Exit"; Stop-LocalAudioPlayback; Stop-ScrcpySafe; $script:AudioCtx.Win.Close() }
 
-    # Polling 100% پس‌زمینه + تکمیل خودکار کش محلی + استخراج پس‌زمینه کاورهای Up Next + Watchdog
     $script:PollTimer = New-Object System.Windows.Threading.DispatcherTimer
-    $script:PollTimer.Interval = [TimeSpan]::FromMilliseconds(260)
+    $script:PollTimer.Interval = [TimeSpan]::FromMilliseconds(320)
     $script:PollTimer.Add_Tick({
         try {
             if ($null -eq $script:AudioCtx) { return }
-
-            # Watchdog برای حالت Phone Stream
             if ($script:Cfg.AudioPlayMode -ne "LocalCache") {
                 $wd = Test-ScrcpyWatchdog
                 if ($wd -eq "Failed") {
                     Sync-AllAudioTitles (AF "TxtTitle").Text $(if($script:Cfg.Lang -eq "FA"){"⚠ ارتباط صدا قطع شد"}else{"⚠ Audio stream lost"})
                 }
             }
-
-            # ۴) Polling وضعیت مدیا، ولوم و اعلان‌ها در پس‌زمینه
             if ($null -ne $script:AudioCtx.BgJob) {
                 $col = Try-CollectBgAdb $script:AudioCtx.BgJob
                 if (-not $col.Done) { return }
@@ -5950,7 +7161,7 @@ function Start-AudioSession {
                     if ($script:Cfg.WinNotif -and -not [string]::IsNullOrWhiteSpace($nfRaw)) { Apply-DiffNotifRawResult $nfRaw }
                 }
             }
-            if ($null -eq $script:AudioCtx.BgJob -and ([DateTime]::Now - $script:AudioCtx.LastPollAt).TotalSeconds -ge 2.8) {
+            if ($null -eq $script:AudioCtx.BgJob -and ([DateTime]::Now - $script:AudioCtx.LastPollAt).TotalSeconds -ge 2.6) {
                 $script:AudioCtx.LastPollAt = [DateTime]::Now
                 $script:AudioCtx.BgJob = Start-BgAdbShell $script:Target (Build-AudioBgPollScript ([bool]$script:Cfg.WinNotif)) 3000
             }
@@ -5958,7 +7169,7 @@ function Start-AudioSession {
     })
 
     $w.Add_Loaded({
-        try { if ($script:AudioCtx.UpNext.Count -eq 0) { $script:AudioCtx.UpNext = Get-UpNextTracks $null 10; Refresh-AudioQueueLists } } catch {}
+        try { if ($script:AudioCtx -and $script:AudioCtx.ViewMode -eq "Pro") { $script:AudioCtx.Win.Dispatcher.BeginInvoke([Action]{ try { if ($script:AudioCtx -and $script:AudioCtx.ViewMode -eq "Pro") { Refresh-AudioLibraryUI } } catch {} }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null } } catch {}
         $script:PollTimer.Start()
     })
     $w.Add_Closing({
@@ -5972,7 +7183,7 @@ function Start-AudioSession {
         Stop-LocalAudioPlayback
         if ($script:AudioCtx) {
             if ($script:AudioCtx.BgJob) { Stop-BgAdbJob $script:AudioCtx.BgJob; $script:AudioCtx.BgJob = $null }
-            $script:AudioCtx.LrcTimer.Stop(); if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }
+            if ($script:AudioCtx.LrcTimer) { $script:AudioCtx.LrcTimer.Stop() }; if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; if ($script:AudioCtx.VolTimer) { $script:AudioCtx.VolTimer.Stop() }
         }
         $script:AudioCtx = $null; Stop-ScrcpySafe
     })
@@ -6004,11 +7215,9 @@ function script:Update-CallModeButtons {
 function Init-SyncPanel([bool]$isStandalone) {
     $T = Get-ThemeTokens; $isFa = ($script:Cfg.Lang -eq "FA")
     $icoSync   = Get-PhoneHubIconXaml "Sync"    15 $T.Primary 2.0
-    $icoPin    = Get-PhoneHubIconXaml "Pin"     13 $T.PinActive 1.8
-    $icoMirror = Get-PhoneHubIconXaml "Mirror"  13 $T.OnSurface 1.8
-    $icoAudio  = Get-PhoneHubIconXaml "Audio"   13 $T.OnSurface 1.8
-    $icoReconn = Get-PhoneHubIconXaml "Refresh" 13 $T.OnSurface 1.8
+    $icoMenu   = Get-PhoneHubIconXaml "Menu"    13 $T.OnSurface 1.9
     $icoClose  = Get-PhoneHubIconXaml "Close"   12 $T.OnErrCont 2.0
+    $icoBug    = Get-PhoneHubIconXaml "Debug"   13 $T.Primary 1.85
     $icoFolder = Get-PhoneHubIconXaml "Folder"  16 $T.OnPrimary 1.9
     $icoPhone  = Get-PhoneHubIconXaml "Phone"   13 $T.Primary 1.8
     $icoBell   = Get-PhoneHubIconXaml "Bell"    13 $T.Primary 1.8
@@ -6046,10 +7255,8 @@ $sbStyle
 <StackPanel VerticalAlignment="Center"><TextBlock x:Name="LblPanelTitle" Text="SyncFrame Sync" Foreground="$($T.OnSurface)" FontSize="14" FontWeight="Bold"/><TextBlock x:Name="TxtSyncSt" Text="..." Foreground="$($T.Primary)" FontSize="9.8" MaxWidth="155" TextTrimming="CharacterEllipsis"/></StackPanel>
 </StackPanel>
 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-<Button x:Name="BtnPin" Style="{StaticResource IB}">$icoPin</Button>
-<Button x:Name="BtnToMirror" Style="{StaticResource IB}">$icoMirror</Button>
-<Button x:Name="BtnToAudio" Style="{StaticResource IB}">$icoAudio</Button>
-<Button x:Name="BtnReconnect" Style="{StaticResource IB}">$icoReconn</Button>
+<Button x:Name="BtnSyncMenu" Style="{StaticResource IB}">$icoMenu</Button>
+<Button x:Name="BtnSyncBug" Style="{StaticResource IB}">$icoBug</Button>
 <Button x:Name="BtnMin" Content="&#xE921;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9.5" Style="{StaticResource IB}"/>
 <Button x:Name="BtnExit" Background="$($T.ErrCont)" Style="{StaticResource IB}">$icoClose</Button>
 </StackPanel>
@@ -6089,25 +7296,27 @@ $sbStyle
     Update-CallModeButtons
     (SF "BtnCallPhone").Add_Click({ $script:Cfg.CallMode = "Phone"; Update-CallModeButtons; Save-Config })
     (SF "BtnCallPC").Add_Click({    $script:Cfg.CallMode = "PC";    Update-CallModeButtons; Save-Config })
-    (SF "BtnPin").ToolTip = $script:L.TipPin; (SF "BtnToMirror").ToolTip = $script:L.TipToMirror; (SF "BtnToAudio").ToolTip = $script:L.TipToAudio
-    (SF "BtnReconnect").ToolTip = $script:L.TipReconnect; (SF "BtnMin").ToolTip = $script:L.TipMin; (SF "BtnExit").ToolTip = $script:L.TipExit
+    (SF "BtnSyncMenu").ToolTip = if ($isFa) { "تغییر حالت‌ها (Mirror / Audio / Desktop / لانچر) و سنجاق" } else { "Switch Modes (Mirror / Audio / Desktop / Launcher) & Pin" }
+    (SF "BtnSyncBug").ToolTip  = if ($isFa) { "گزارش سریع مشکل + کپی لاگ امن" } else { "Quick Bug Report + Copy Safe Logs" }
+    (SF "BtnSyncBug").Add_Click({ Show-QuickBugReporter "Sync" })
+    (SF "BtnMin").ToolTip = $script:L.TipMin; (SF "BtnExit").ToolTip = $script:L.TipExit
 
     if (-not $isStandalone) {
         $w.ShowInTaskbar = $false
-        foreach ($bn in @("BtnPin","BtnToMirror","BtnToAudio","BtnReconnect","BtnMin")) { (SF $bn).Visibility = "Collapsed" }
+        foreach ($bn in @("BtnSyncMenu","BtnMin")) { (SF $bn).Visibility = "Collapsed" }
         (SF "BtnExit").Add_Click({ $script:SyncCtx.Win.Hide() })
     } else {
-        (SF "BtnPin").Add_Click({
-            $script:SyncCtx.Win.Topmost = -not $script:SyncCtx.Win.Topmost
-            $bc = [Windows.Media.BrushConverter]::new(); $tk = $script:SyncCtx.Tokens; $bp = SF "BtnPin"
-            if ($script:SyncCtx.Win.Topmost) { $bp.Background = $bc.ConvertFrom($tk.PrimaryCont); $bp.Content = New-PhoneHubIcon "Pin" 13 $tk.OnPrimaryCont 1.9 }
-            else { $bp.Background = $bc.ConvertFrom($tk.SurfaceHigh); $bp.Content = New-PhoneHubIcon "Pin" 13 $tk.OnSurfaceVar 1.8 }
+        (SF "BtnSyncMenu").Add_Click({
+            Show-ModeMenuPopup $script:SyncCtx.Win "Sync" ([bool]$script:SyncCtx.Win.Topmost) {
+                param($act)
+                if ($act -eq "Pin") { $script:SyncCtx.Win.Topmost = -not $script:SyncCtx.Win.Topmost }
+                elseif ($act -in @("Mirror","Audio","Desktop","Reconnect")) {
+                    $script:NextAction = $act; Stop-ScrcpySafe; $script:SyncCtx.Win.Close()
+                }
+            }
         })
-        (SF "BtnToMirror").Add_Click({  $script:NextAction = "Mirror";    Stop-ScrcpySafe; $script:SyncCtx.Win.Close() })
-        (SF "BtnToAudio").Add_Click({   $script:NextAction = "Audio";     Stop-ScrcpySafe; $script:SyncCtx.Win.Close() })
-        (SF "BtnReconnect").Add_Click({ $script:NextAction = "Reconnect"; Stop-ScrcpySafe; $script:SyncCtx.Win.Close() })
-        (SF "BtnMin").Add_Click({       $script:SyncCtx.Win.WindowState = "Minimized" })
-        (SF "BtnExit").Add_Click({      $script:NextAction = "Exit";      Stop-ScrcpySafe; $script:SyncCtx.Win.Close() })
+        (SF "BtnMin").Add_Click({  $script:SyncCtx.Win.WindowState = "Minimized" })
+        (SF "BtnExit").Add_Click({ $script:NextAction = "Exit"; Stop-ScrcpySafe; $script:SyncCtx.Win.Close() })
     }
     (SF "BtnBrowse").Add_Click({   Show-PhoneFileBrowser })
     function script:Refresh-SyncClipHistory {
@@ -6370,9 +7579,16 @@ function Start-MirrorSession {
     $useUhid = ($script:DeviceCaps -and $script:DeviceCaps.HasUhid)
     $uhidArg = if ($useUhid) { " --keyboard=uhid" } else { "" }
 
-    $pArg = "--tcpip=$($script:Target) $($q.Args) $commonTail$uhidArg"
-    $fArg = "--tcpip=$($script:Target) $($q.FallbackArgs) $commonTail"
-    Start-ScrcpyTracked $pArg $fArg "Mirror" 520 $false $true | Out-Null
+    if ($script:DeviceCaps -and $script:DeviceCaps.IsHyperOS -and -not $script:DeviceCaps.AdbInputOk) {
+        $hMsg = if ($script:Cfg.Lang -eq "FA") { "رابط HyperOS/MIUI شناسایی شد: برای کارکرد لمس و کیبورد، در Developer Options گوشی گزینه «USB debugging (Security settings)» را روشن کنید." } else { "HyperOS/MIUI detected: Touch & keyboard control require enabling 'USB debugging (Security settings)' in Developer Options." }
+        Write-PhoneHubLog "WARN" "Mirror" "HyperOS AdbInput blocked (persist.security.adbinput != 1)"
+        try { $script:TrayIcon.ShowBalloonTip(6500, "SyncFrame — HyperOS Notice", $hMsg, [System.Windows.Forms.ToolTipIcon]::Warning) } catch {}
+    }
+
+    $pArg  = "--tcpip=$($script:Target) $($q.Args) $commonTail$uhidArg"
+    $fArg  = "--tcpip=$($script:Target) $($q.FallbackArgs) --video-codec=h264 $commonTail"
+    $fArg2 = "--tcpip=$($script:Target) --video-bit-rate=4M --max-fps=60 --video-codec=h264 $commonTail"
+    Start-ScrcpyTracked $pArg $fArg "Mirror" 420 $false $true $fArg2 | Out-Null
 
     $icoMAud = Get-PhoneHubIconXaml "Audio"    13.5 $T.OnPrimaryCont 1.9
     $icoMSnc = Get-PhoneHubIconXaml "Sync"     13.5 $T.OnSecCont 1.9
@@ -6382,6 +7598,7 @@ function Start-MirrorSession {
     $icoMFul = Get-PhoneHubIconXaml "Expand"   13 $T.OnSurface 1.85
     $icoMRef = Get-PhoneHubIconXaml "Refresh"  13 $T.OnSurface 1.85
     $icoMCl  = Get-PhoneHubIconXaml "Close"    11 $T.OnErrCont 2.0
+    $icoMBug = Get-PhoneHubIconXaml "Debug"    13 $T.Primary 1.85
     [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -6417,6 +7634,7 @@ function Start-MirrorSession {
             <Button x:Name="BtnAudioOut"    Content="&#xE7F6;"/>
             <Button x:Name="BtnPin">$icoMPin</Button>
             <Button x:Name="BtnFull">$icoMFul</Button>
+            <Button x:Name="BtnMirrorBug">$icoMBug</Button>
             <Separator Background="$($T.WinBorder)" Margin="5,4"/>
             <Button x:Name="BtnMin"         Content="&#xE921;" FontSize="10.5"/>
             <Button x:Name="BtnReconnect">$icoMRef</Button>
@@ -6466,6 +7684,8 @@ function Start-MirrorSession {
     })
     $bar.FindName("BtnAudioOut").Add_Click({  [SyncFrameNative]::SendWinCtrlV() })
     $bar.FindName("BtnFull").Add_Click({      if ($script:MirrorCtx.ScHwnd -ne [IntPtr]::Zero) { [SyncFrameNative]::SendAltKey($script:MirrorCtx.ScHwnd, 0x46, $false) } })
+    $bar.FindName("BtnMirrorBug").ToolTip = if ($script:Cfg.Lang -eq "FA") { "گزارش سریع مشکل + کپی لاگ امن" } else { "Quick Bug Report + Copy Safe Logs" }
+    $bar.FindName("BtnMirrorBug").Add_Click({ Show-QuickBugReporter "Mirror" })
 
     $bar.FindName("BtnPin").Add_Click({
         $script:MirrorCtx.Pinned = -not $script:MirrorCtx.Pinned
@@ -6632,7 +7852,7 @@ function Start-MirrorSession {
         if ($script:MirrorCtx.LastPosX -ge 0 -and $script:MirrorCtx.LastPosY -ge 0) {
             Save-WinPos "Mirror" $script:MirrorCtx.LastPosX $script:MirrorCtx.LastPosY
         }
-        if ($script:AudioCtx) { try { $script:AudioCtx.LrcTimer.Stop(); if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; $script:AudioCtx.Win.Close() } catch {} }
+        if ($script:AudioCtx) { try { if ($script:AudioCtx.LrcTimer) { $script:AudioCtx.LrcTimer.Stop() }; if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; if ($script:AudioCtx.VolTimer) { $script:AudioCtx.VolTimer.Stop() }; $script:AudioCtx.Win.Close() } catch {} }
         if ($script:SyncCtx)  { try { $script:SyncCtx.Win.Close() } catch {} }
         if ($script:FaWin)    { try { $script:FaWin.Close() } catch {} }
         $script:AudioCtx = $null; $script:SyncCtx = $null; $script:FaWin = $null; $script:MirrorCtx = $null
@@ -6736,11 +7956,6 @@ function Parse-DesktopStatusRaw([string]$raw) {
     if ($raw -match '(?m)^DND=(\d+)')      { $st.Dnd      = ([int]$Matches[1] -gt 0) }
     if ($raw -match 'isKeyguardShowing=true|showing=true') { $st.Locked = $true }
     return $st
-}
-
-function Get-DesktopStatusSnapshot {
-    $raw = Invoke-AdbSync "-s $($script:Target) shell `"dumpsys battery | grep -E 'level:|status:'; echo W=`$(settings get global wifi_on); echo B=`$(settings get global bluetooth_on); echo BR=`$(settings get system screen_brightness); echo DND=`$(settings get global zen_mode); dumpsys window policy | grep -iE 'isKeyguardShowing|showing=' | head -n 4`"" 2000
-    return (Parse-DesktopStatusRaw $raw)
 }
 
 # اسکریپت سبک و یکپارچه برای Polling پس‌زمینه Dynamic Bar (وضعیت گوشی + موزیک زنده + تماس/اعلان بدون dumpsys سنگین تسک‌ها)
@@ -6887,10 +8102,19 @@ function Start-DesktopScrcpy([string]$profile, [bool]$isResSwitch = $false) {
     if ($script:Cfg.Borderless) { $commonTail += " --window-borderless" }
     $uhidArg = if ($script:DeviceCaps -and $script:DeviceCaps.HasUhid) { " --keyboard=uhid" } else { "" }
 
-    $pArg = "--tcpip=$($script:Target) --new-display=$profile$extra51 $($q.Args) $commonTail$uhidArg"
-    $fArg = "--tcpip=$($script:Target) --new-display=$profile $($q.FallbackArgs) $commonTail"
-    Write-PhoneHubLog "INFO" "Desktop" "Launch scrcpy ($($sc.Version)): Profile=$profile | Win=$($wb.W)x$($wb.H) | PhysW=$physW | Flex=$($script:Cfg.DeskFlex) | KeepApps=$($script:Cfg.DeskKeepApps) | H265=$($script:Cfg.UseH265)"
-    Start-ScrcpyTracked $pArg $fArg "Desktop" 360 $false $true | Out-Null
+    $isHyper = ($script:DeviceCaps -and $script:DeviceCaps.IsHyperOS)
+    if ($isHyper -and -not $script:DeviceCaps.AdbInputOk) {
+        $hMsg = if ($script:Cfg.Lang -eq "FA") { "رابط HyperOS/MIUI: اگر صفحه دسکتاپ سیاه بود یا لمس کار نکرد، گزینه «USB debugging (Security settings)» را روشن کنید." } else { "HyperOS/MIUI detected: Enable 'USB debugging (Security settings)' in Developer Options for Virtual Display & input." }
+        try { $script:TrayIcon.ShowBalloonTip(6000, "SyncFrame Desktop", $hMsg, [System.Windows.Forms.ToolTipIcon]::Warning) } catch {}
+    }
+
+    # On HyperOS, default to H.264 on fallback and provide a universal 720p/160dpi MediaTek/HyperOS rescue stage!
+    $pArg  = "--tcpip=$($script:Target) --new-display=$profile$extra51 $($q.Args) $commonTail$uhidArg"
+    $fArg  = "--tcpip=$($script:Target) --new-display=$profile $($q.FallbackArgs) --video-codec=h264 $commonTail"
+    $fArg2 = "--tcpip=$($script:Target) --new-display=1280x720/160 --video-bit-rate=4M --max-fps=60 --video-codec=h264 $commonTail"
+    Write-PhoneHubLog "INFO" "Desktop" "Launch scrcpy ($($sc.Version)): Profile=$profile | Win=$($wb.W)x$($wb.H) | PhysW=$physW | HyperOS=$isHyper | H265=$($script:Cfg.UseH265)"
+    if ($script:DeskCtx) { $script:DeskCtx.DeskLaunchAt = [DateTime]::Now; $script:DeskCtx.NoWinEscalated = $false }
+    Start-ScrcpyTracked $pArg $fArg "Desktop" 380 $false $true $fArg2 | Out-Null
 
     $postT = New-Object System.Windows.Threading.DispatcherTimer
     $postT.Interval = [TimeSpan]::FromMilliseconds(950)
@@ -7550,11 +8774,8 @@ function Start-DesktopSession {
     $script:AudioCtx = $null; $script:SyncCtx = $null; $script:LastNotifSig = ""
     Ensure-AdbConnected $script:Target | Out-Null
 
-    $initSt = Get-DesktopStatusSnapshot
-    if ($initSt.Locked) {
-        Invoke-AdbAsync "-s $($script:Target) shell input keyevent 224"
-        try { $script:TrayIcon.ShowBalloonTip(4500, "SyncFrame Desktop", $script:L.DeskLockedMsg, [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
-    }
+    # شروع سریع بدون مسدود کردن UI: مقادیر اولیه فوری تنظیم و بلافاصله در BgPoll غیرهمگام به‌روز می‌شوند
+    $initSt = @{ Bat=100; Charging=$false; Wifi=$true; Bt=$false; Bright=128; Dnd=$false; Locked=$false }
 
     $icoExp   = Get-PhoneHubIconXaml "Folder"    14 $T.Primary 1.9
     $icoSync  = Get-PhoneHubIconXaml "Sync"      13.5 $T.OnSurface 1.85
@@ -7568,12 +8789,13 @@ function Start-DesktopSession {
     $icoPin   = Get-PhoneHubIconXaml "Pin"       13 $T.OnSurface 1.8
     $icoFull  = Get-PhoneHubIconXaml "Expand"    13 $T.OnSurface 1.85
     $icoClose = Get-PhoneHubIconXaml "Close"     11 $T.OnErrCont 2.0
+    $icoDBug  = Get-PhoneHubIconXaml "Debug"     13 $T.Primary 1.85
     $devTitle = if ($script:DeviceCaps -and $script:DeviceCaps.Detected) { $script:DeviceCaps.Model } else { "SyncFrame" }
     $dpiBadge = Get-DeskShortBadge $script:Cfg.DeskProfile
 
     [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SyncFrame Desktop" Width="590" Height="46" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" Topmost="True" FontFamily="Segoe UI, Tahoma">
+        Title="SyncFrame Desktop" Width="622" Height="46" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" Topmost="True" FontFamily="Segoe UI, Tahoma">
 <Border x:Name="TaskbarBorder" CornerRadius="22" BorderThickness="1.2" Padding="8,4" Background="$($T.WinBg)" BorderBrush="$($T.WinBorder)">
     <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.52" Color="Black"/></Border.Effect>
     <Border.Resources>
@@ -7666,6 +8888,7 @@ function Start-DesktopSession {
         <!-- راست: کنترل پنجره + نمایشگر وضعیت + بستن -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="BtnDeskShot"  Style="{StaticResource DockBtn}">$icoShot</Button>
+            <Button x:Name="BtnDeskBug"   Style="{StaticResource DockBtn}">$icoDBug</Button>
             <Button x:Name="BtnScrToggle" Content="&#xE708;" Style="{StaticResource DockBtn}"/>
             <Button x:Name="BtnPin"       Style="{StaticResource DockBtn}">$icoPin</Button>
             <Button x:Name="BtnFull"      Style="{StaticResource DockBtn}">$icoFull</Button>
@@ -7694,10 +8917,10 @@ function Start-DesktopSession {
     $volSendTimer = New-Object System.Windows.Threading.DispatcherTimer
     $volSendTimer.Interval = [TimeSpan]::FromMilliseconds(140)
     $volSendTimer.Add_Tick({ try { $script:DeskCtx.VolSendTimer.Stop(); Set-PhoneVolume ([int]$script:DeskCtx.VolCur) } catch {} })
-    $initVol = Get-PhoneVolume
+    $initVol = @{ Current = 10; Max = 15 }
 
     $script:DeskCtx = @{
-        Bar = $bar; Pinned = $false; Tokens = $T; LastFg = [IntPtr]::Zero; ScHwnd = [IntPtr]::Zero
+        Bar = $bar; Pinned = $false; Tokens = $T; LastFg = [IntPtr]::Zero; ScHwnd = [IntPtr]::Zero; DeskLaunchAt = [DateTime]::Now; NoWinEscalated = $false
         WasIconic = $false; WasLocked = $initSt.Locked; PhoneScrOff = $false
         VirtDispId = -1; Status = $initSt; QsWin = $null; ResWin = $null; WallWin = $null; AuraWin = $null
         AuraOuter = $null; AuraGlow = $null; LastAuraSig = ""
@@ -7735,6 +8958,7 @@ function Start-DesktopSession {
         BtnOpenAudioLive = $script:L.TipToggleAudio
         BtnDynLyrics     = if ($fa) { "نمایش / مخفی کردن متن همگام آهنگ روی Dynamic Bar" } else { "Toggle Live Synced Lyrics Pill" }
         BtnDeskShot      = $script:L.TipWinSnap
+        BtnDeskBug       = if ($fa) { "گزارش سریع مشکل + کپی لاگ امن" } else { "Quick Bug Report + Copy Safe Logs" }
         BtnScrToggle     = $script:L.TipScreenOff
         BtnPin           = $script:L.TipPin
         BtnFull          = $script:L.TipFull
@@ -7783,6 +9007,7 @@ function Start-DesktopSession {
     })
 
     $bar.FindName("BtnDeskShot").Add_Click({ Invoke-QuickPhoneScreenshot })
+    $bar.FindName("BtnDeskBug").Add_Click({ Show-QuickBugReporter "Desktop" })
     $bar.FindName("BtnScrToggle").Add_Click({ Toggle-MainDisplayPower })
     $bar.FindName("BtnScrToggle").Add_MouseRightButtonUp({ param($s,$e) $e.Handled = $true; Set-MainDisplayPower $true })
     $bar.FindName("BtnDynDpi").Add_Click({ Toggle-DeskResPicker })
@@ -7880,7 +9105,26 @@ function Start-DesktopSession {
                     $script:DeskCtx.BarJustRevealed = $true
                 }
             }
-            $h = $script:DeskCtx.ScHwnd; if ($h -eq [IntPtr]::Zero) { return }
+            $h = $script:DeskCtx.ScHwnd
+            if ($h -eq [IntPtr]::Zero) {
+                $elapsedNoWin = ([DateTime]::Now - $script:DeskCtx.DeskLaunchAt).TotalSeconds
+                if ($elapsedNoWin -ge 7.0 -and -not $script:DeskCtx.NoWinEscalated -and -not $script:DeskSwitching) {
+                    $script:DeskCtx.NoWinEscalated = $true
+                    $script:DeskCtx.DeskLaunchAt   = [DateTime]::Now
+                    Write-PhoneHubLog "WARN" "Desktop" "No scrcpy Desktop window appeared after 7s -> escalating to safe H.264 720p fallback"
+                    $mMsg = if ($script:Cfg.Lang -eq "FA") { "پنجره دسکتاپ ظاهر نشد — در حال تلاش خودکار با حالت سازگار (H.264 / 720p)..." } else { "Desktop window did not appear — auto-retrying in Safe H.264 720p mode..." }
+                    try { $script:TrayIcon.ShowBalloonTip(4000, "SyncFrame Desktop", $mMsg, [System.Windows.Forms.ToolTipIcon]::Warning) } catch {}
+                    $metaD = $script:ScLaunchMeta
+                    if ($metaD -and -not [string]::IsNullOrWhiteSpace($metaD.FallbackArgs2)) {
+                        Start-ScrcpyTracked $metaD.FallbackArgs2 "" "Desktop" 380 $false $false "" | Out-Null
+                    }
+                } elseif ($elapsedNoWin -ge 9.0 -and $script:DeskCtx.NoWinEscalated) {
+                    $script:DeskCtx.DeskLaunchAt = [DateTime]::Now.AddMinutes(30)
+                    $fMsg = if ($script:Cfg.Lang -eq "FA") { "رام این گوشی نمایشگر مجازی (DeX) را مسدود کرده است. برای گزارش مشکل از دیباگر «Save & Copy Safe Report» بگیرید یا از حالت Mirror استفاده کنید." } else { "This ROM blocked Virtual Display creation. Use Mirror mode, or export a Safe Report from Debugger to report an issue." }
+                    try { $script:TrayIcon.ShowBalloonTip(7000, "SyncFrame Desktop", $fMsg, [System.Windows.Forms.ToolTipIcon]::Error) } catch {}
+                }
+                return
+            }
 
             $lw = $script:DeskCtx.LyricsWin
             if ([SyncFrameNative]::IsIconic($h)) {
@@ -8050,7 +9294,7 @@ function Start-DesktopSession {
             if ($w) { try { $w.Close() } catch {} }
         }
         $script:DeskWallWinRef = $null; $script:DeskAuraWinRef = $null
-        if ($script:AudioCtx) { try { $script:AudioCtx.LrcTimer.Stop(); if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; $script:AudioCtx.Win.Close() } catch {} }
+        if ($script:AudioCtx) { try { if ($script:AudioCtx.LrcTimer) { $script:AudioCtx.LrcTimer.Stop() }; if ($script:AudioCtx.AuxTimer) { $script:AudioCtx.AuxTimer.Stop() }; if ($script:AudioCtx.VolTimer) { $script:AudioCtx.VolTimer.Stop() }; $script:AudioCtx.Win.Close() } catch {} }
         if ($script:SyncCtx)  { try { $script:SyncCtx.Win.Close() } catch {} }
         $script:AudioCtx = $null; $script:SyncCtx = $null; $script:LastNotifSig = ""; $script:FaWin = $null; $script:DeskCtx = $null
 
@@ -8442,7 +9686,7 @@ function Build-PhoneHubAiGuide([bool]$includeDiag = $false) {
     [void]$sb.AppendLine("- **Unified Native DLL:** SyncFrameCoreV1_1.dll containing SyncFrameNative (Win32, KnownFolders Downloads, hotkeys, HSL, cover art), SyncFrameGlass (DWM rounded BlurBehind), and SyncFrameFastDrag (60FPS Win32 MoveFast/PlaceBehindFast/ClampWindowToWorkArea), and SyncFrameVirtualDrag (IDataObjectAsyncCapability + MTA IStream + direct ADB TCP sync:RECV 8MB ring buffer).")
     [void]$sb.AppendLine("- **External Binaries:** adb.exe + scrcpy.exe (Detected scrcpy: '$($sc.Version)' | H265=$($sc.HasH265) | Flex=$($sc.HasFlexDisplay) | KeepActive=$($sc.HasKeepActive) | NoVdDestroy=$($sc.HasNoVdDestroy) | VdName=$($sc.HasVdName)).")
     [void]$sb.AppendLine("- **Silent Zero-CMD Launcher:** Launch via SyncFrame.vbs (WScript.Shell SW_HIDE) + DetachConsole() + New-HiddenPsi (no CMD window flash on startup, modes, or restart).")
-    [void]$sb.AppendLine("- **Persistent Files:** syncframe_config.json (ConfigVersion=9), syncframe_error.log, logs\syncframe_YYYYMMDD.jsonl (structured 7-day rotating JSONL), backups\, wallpapers\, dev\ (Split-Modules.ps1, Build.ps1, Run-PhoneHubTests.ps1).")
+    [void]$sb.AppendLine("- **Persistent Files:** syncframe_config.json (ConfigVersion=11), syncframe_error.log, logs\syncframe_YYYYMMDD.jsonl (structured 7-day rotating JSONL), backups\, wallpapers\, dev\ (Split-Modules.ps1, Build.ps1, Run-PhoneHubTests.ps1).")
     [void]$sb.AppendLine("- **4 Core Modes:** Mirror, Pro Audio Hub (Bitrate/Codec/SampleRate specs, Seek bar, Phone Stream vs PC Direct Cache, Up Next & Session Playlist, cover + bilingual LRC), Sync (modern dashboard + guarded two-way Drag&Drop File Explorer), Desktop (scrcpy 5.1, Dynamic Bar with live mini music player + floating bilingual synced lyrics pill, Windows-Harmony DPI 120/160/1440p/200 (Direct Selector), Windows-Only Backdrop & Ambient Aura Frame (Zero Phone Wallpaper Touch)).")
     [void]$sb.AppendLine("")
     [void]$sb.AppendLine("## 3. LIVE MODULE MAP (ID-BASED — NO DRIFTING LINE NUMBERS)")
@@ -8624,10 +9868,10 @@ function Test-PhoneHubPatchCandidate([string]$rawPatch) {
         foreach ($xm in $xMatches) {
             $xamlChecked++
             $xc = $xm.Groups[1].Value
-            $xc = $xc.Replace('$tilesXaml', '<Button/>').Replace('$cardsXaml', '<Button/>').Replace('$thumbXaml', '<Thumb/>')
+            $xc = $xc.Replace('$tilesXaml', '<Button/>').Replace('$cardsXaml', '<Button/>').Replace('$thumbXaml', '<Thumb/>').Replace('$sbStyle', '<Style TargetType="ScrollBar"/>')
             $xc = [regex]::Replace($xc, '\$ico[A-Za-z0-9]+', '<Path/>')
             $xc = [regex]::Replace($xc, '\$\([^)]+\)', '10')
-            $xc = [regex]::Replace($xc, '\$(?:palVis|setVis|playRad|trackH|devTitle|dpiBadge)\b', '10')
+            $xc = [regex]::Replace($xc, '\$(?:palVis|setVis|playRad|trackH|devTitle|dpiBadge|defPort)\b', '10')
             try {
                 $xd = New-Object System.Xml.XmlDocument
                 $xd.LoadXml($xc)
@@ -8854,22 +10098,192 @@ function Show-DebugPatcher([string]$curIp) {
 }
 #--- [/SUB-08.2] ---
 
-#--- [SUB-08.3: POLISHED LAUNCHER (TOGGLE SWITCHES, HORIZONTAL HARMONIC CARDS, ZERO CLIPPING) & MAIN] ---
-$script:LauncherKeepSettingsOpen = $false
+#--- [SUB-08.3: POLISHED LAUNCHER, DEDICATED SETTINGS WINDOW & MAIN LOOP] ---
 function script:LF([string]$n) { return $script:LaunchWin.FindName($n) }
+function script:SETF([string]$n) { return $script:SettingsWin.FindName($n) }
+
+# پنجره مستقل و وسط‌چین تنظیمات (جایگزین کشوی قبلی تا هرگز بخش پایینی زیر صفحه نرود!)
+function Show-SettingsWindow([string]$curIp) {
+    $themeChanged = $false
+    while ($true) {
+        $T = Get-ThemeTokens; $fa = ($script:Cfg.Lang -eq "FA")
+        $icoSet = Get-PhoneHubIconXaml "Settings" 15 $T.Primary 1.9
+        $icoCl  = Get-PhoneHubIconXaml "Close"    11 $T.OnErrCont 2.0
+        $sbStyle = Get-ModernScrollBarStyleXaml $T
+
+        [xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SyncFrame Settings" Width="444" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
+        AllowsTransparency="True" Background="Transparent" Topmost="True" ShowInTaskbar="False" FontFamily="Segoe UI, Tahoma">
+<Border CornerRadius="$($T.CardRadius)" BorderThickness="1.3" Padding="18,16">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBg)" Offset="0"/><GradientStop Color="$($T.WinBg2)" Offset="1"/></LinearGradientBrush></Border.Background>
+    <Border.BorderBrush><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBorder)" Offset="0"/><GradientStop Color="$($T.WinBorder2)" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+    <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="7" Opacity="0.58" Color="Black"/></Border.Effect>
+    <Border.Resources>
+        $sbStyle
+        <Style x:Key="PillBtn" TargetType="Button"><Setter Property="BorderThickness" Value="0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="13" Padding="{TemplateBinding Padding}"><Grid><Border x:Name="hov" Background="#24FFFFFF" CornerRadius="13" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+        <Style x:Key="SegBtn" TargetType="Button"><Setter Property="Height" Value="30"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="6,0"><Grid><Border x:Name="hov" Background="#1CFFFFFF" CornerRadius="10" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+        <Style x:Key="SwatchBtn" TargetType="Button"><Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/><Setter Property="Margin" Value="0,0,7,0"/><Setter Property="BorderBrush" Value="#CCFFFFFF"/><Setter Property="BorderThickness" Value="1.3"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderThickness" Value="2.4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+        <Style x:Key="SwitchOpt" TargetType="CheckBox"><Setter Property="Foreground" Value="$($T.OnSurface)"/><Setter Property="FontSize" Value="11"/><Setter Property="Margin" Value="0,3.5"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Border x:Name="rowBd" Background="Transparent" CornerRadius="10" Padding="7,5"><DockPanel LastChildFill="True"><Border x:Name="trk" DockPanel.Dock="Right" Width="36" Height="19" CornerRadius="9.5" Background="$($T.SurfaceHigh)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.8" VerticalAlignment="Center" Margin="10,0,0,0"><Ellipse x:Name="knb" Width="13" Height="13" Fill="$($T.OnSurfaceVar)" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2.5,0"/></Border><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/></DockPanel></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="#16FFFFFF"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="trk" Property="Background" Value="$($T.Primary)"/><Setter TargetName="trk" Property="BorderBrush" Value="$($T.Primary)"/><Setter TargetName="knb" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="knb" Property="Fill" Value="$($T.OnPrimary)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    </Border.Resources>
+    <StackPanel x:Name="SetRoot">
+        <!-- هدر پنجره تنظیمات -->
+        <Grid Margin="0,0,0,12" Cursor="SizeAll">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="30" Height="30" CornerRadius="10" Background="$($T.SurfaceHigh)" Margin="0,0,8,0"><Grid HorizontalAlignment="Center" VerticalAlignment="Center">$icoSet</Grid></Border>
+                <TextBlock x:Name="LblSetWinTitle" Foreground="$($T.OnSurface)" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+            </StackPanel>
+            <Button x:Name="BtnSetClose" HorizontalAlignment="Right" Width="28" Height="28" Background="$($T.ErrCont)" Style="{StaticResource PillBtn}">$icoCl</Button>
+        </Grid>
+
+        <!-- بخش ۱: پوسته ظاهری و هارمونی رنگ -->
+        <Border Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.85" CornerRadius="16" Padding="12,10" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock x:Name="LblSkin" Foreground="$($T.OnSurfaceVar)" FontSize="10" FontWeight="SemiBold" Margin="2,0,2,5"/>
+                <Border Background="$($T.SurfaceLow)" CornerRadius="12" Padding="3" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Button x:Name="BtnSkinGlass" Grid.Column="0" FontSize="10.8" FontWeight="SemiBold" Style="{StaticResource SegBtn}"/>
+                        <Button x:Name="BtnSkinM3"    Grid.Column="2" FontSize="10.8" FontWeight="SemiBold" Style="{StaticResource SegBtn}"/>
+                    </Grid>
+                </Border>
+                <TextBlock x:Name="LblPalette" Foreground="$($T.OnSurfaceVar)" FontSize="10" FontWeight="SemiBold" Margin="2,0,2,6"/>
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="BtnWinPal"   Height="26" Padding="10,0" Margin="0,0,5,0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" FontSize="9.8" FontWeight="SemiBold" Style="{StaticResource PillBtn}"/>
+                        <Button x:Name="BtnPhonePal" Height="26" Padding="10,0" Background="$($T.PrimaryCont)" Foreground="$($T.OnPrimaryCont)" FontSize="9.8" FontWeight="SemiBold" Style="{StaticResource PillBtn}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="PalPurple" Background="#FF7C4DFF" Style="{StaticResource SwatchBtn}"/>
+                        <Button x:Name="PalBlue"   Background="#FF2979FF" Style="{StaticResource SwatchBtn}"/>
+                        <Button x:Name="PalGreen"  Background="#FF00C853" Style="{StaticResource SwatchBtn}"/>
+                        <Button x:Name="PalRose"   Background="#FFFF4081" Style="{StaticResource SwatchBtn}"/>
+                        <Button x:Name="PalAmber"  Background="#FFFFAB00" Style="{StaticResource SwatchBtn}"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- بخش ۲: کلیدهای تنظیمات (قابل اسکرول برای مانیتورهای کوچک) -->
+        <Border Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.85" CornerRadius="16" Padding="10,8" Margin="0,0,0,12">
+            <ScrollViewer MaxHeight="290" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="OptPanel">
+                    <CheckBox x:Name="ChkSyncCoverColor" Style="{StaticResource SwitchOpt}" Foreground="$($T.Primary)" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="ChkUseH265"        Style="{StaticResource SwitchOpt}" Foreground="$($T.Primary)" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="ChkScreenOff"      Style="{StaticResource SwitchOpt}"/>
+                    <CheckBox x:Name="ChkBorderless"     Style="{StaticResource SwitchOpt}"/>
+                    <CheckBox x:Name="ChkWinNotif"       Style="{StaticResource SwitchOpt}"/>
+                    <CheckBox x:Name="ChkPhoneNotif"     Style="{StaticResource SwitchOpt}"/>
+                    <CheckBox x:Name="ChkKillAdb"        Style="{StaticResource SwitchOpt}"/>
+                    <CheckBox x:Name="ChkQuietLog"       Style="{StaticResource SwitchOpt}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <TextBlock x:Name="TxtSetMsg" Foreground="$($T.Primary)" FontSize="9.8" HorizontalAlignment="Center" Margin="0,0,0,6" TextWrapping="Wrap"/>
+        <Button x:Name="BtnSetSave" Height="36" Background="$($T.Primary)" Foreground="$($T.OnPrimary)" FontSize="11.2" FontWeight="Bold" Style="{StaticResource PillBtn}"/>
+    </StackPanel>
+</Border></Window>
+"@
+        $sw = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+        Apply-WindowGlass $sw
+        $script:SettingsWin = $sw
+        $script:SetReload   = $false
+        $sw.Add_MouseLeftButtonDown({ Safe-DragWindow $script:SettingsWin $_.OriginalSource })
+
+        (SETF "SetRoot").FlowDirection   = $script:L.Dir
+        (SETF "LblSetWinTitle").Text     = if ($fa) { "تنظیمات SyncFrame" } else { "SyncFrame Settings" }
+        (SETF "LblSkin").Text            = $script:L.SkinLabel
+        (SETF "BtnSkinGlass").Content    = $script:L.SkinGlass
+        (SETF "BtnSkinM3").Content       = $script:L.SkinM3
+        (SETF "LblPalette").Text         = if ($fa) { "هارمونی رنگ (برای گلس و متریال):" } else { "Color Harmony (Glass & Material):" }
+        (SETF "BtnWinPal").Content       = if ($fa) { "رنگ ویندوز" } else { "Windows" }
+        (SETF "BtnPhonePal").Content     = if ($fa) { "رنگ گوشی" } else { "Phone" }
+        (SETF "BtnSetSave").Content      = if ($fa) { "✓  ذخیره و بستن" } else { "✓  Save & Close" }
+
+        (SETF "ChkSyncCoverColor").Content = if ($fa) { "هماهنگی پویا رنگ اسکین با رنگ کاور موزیک" } else { "Sync UI theme color dynamically with Album Cover" }
+        (SETF "ChkUseH265").Content        = if ($fa) { "کدک H.265 با شتاب‌دهنده گرافیکی (GPU)" } else { "H.265 Hardware Codec (GPU)" }
+        (SETF "ChkScreenOff").Content      = $script:L.ScreenOff
+        (SETF "ChkBorderless").Content     = $script:L.Borderless
+        (SETF "ChkWinNotif").Content       = $script:L.WinNotif
+        (SETF "ChkPhoneNotif").Content     = $script:L.PhoneNotifOpt
+        (SETF "ChkKillAdb").Content        = $script:L.KillAdbOpt
+        (SETF "ChkQuietLog").Content       = if ($fa) { "لاگ کم‌صدا (مخفی‌سازی هشدارهای گذرای شبکه)" } else { "Quiet Log Mode (suppress transient ADB warnings)" }
+
+        (SETF "ChkSyncCoverColor").IsChecked = $script:Cfg.SyncCoverColor
+        (SETF "ChkUseH265").IsChecked        = $script:Cfg.UseH265
+        (SETF "ChkScreenOff").IsChecked      = $script:Cfg.ScreenOff
+        (SETF "ChkBorderless").IsChecked     = $script:Cfg.Borderless
+        (SETF "ChkWinNotif").IsChecked       = $script:Cfg.WinNotif
+        (SETF "ChkPhoneNotif").IsChecked     = $script:Cfg.PhoneNotif
+        (SETF "ChkKillAdb").IsChecked        = $script:Cfg.KillAdbOnExit
+        (SETF "ChkQuietLog").IsChecked       = $script:Cfg.QuietLog
+
+        $bc = [Windows.Media.BrushConverter]::new(); $bGlass = SETF "BtnSkinGlass"; $bM3 = SETF "BtnSkinM3"
+        if ($script:Cfg.Theme -eq "Glass") {
+            $bGlass.Background = $bc.ConvertFrom($T.PrimaryCont); $bGlass.Foreground = $bc.ConvertFrom($T.OnPrimaryCont)
+            $bM3.Background = [Windows.Media.Brushes]::Transparent; $bM3.Foreground = $bc.ConvertFrom($T.OnSurfaceVar)
+        } else {
+            $bGlass.Background = [Windows.Media.Brushes]::Transparent; $bGlass.Foreground = $bc.ConvertFrom($T.OnSurfaceVar)
+            $bM3.Background = $bc.ConvertFrom($T.Primary); $bM3.Foreground = $bc.ConvertFrom($T.OnPrimary)
+        }
+
+        function script:Save-SettingsFields {
+            $script:Cfg.SyncCoverColor = [bool](SETF "ChkSyncCoverColor").IsChecked
+            $script:Cfg.UseH265        = [bool](SETF "ChkUseH265").IsChecked
+            $script:Cfg.ScreenOff      = [bool](SETF "ChkScreenOff").IsChecked
+            $script:Cfg.Borderless     = [bool](SETF "ChkBorderless").IsChecked
+            $script:Cfg.WinNotif       = [bool](SETF "ChkWinNotif").IsChecked
+            $script:Cfg.PhoneNotif     = [bool](SETF "ChkPhoneNotif").IsChecked
+            $script:Cfg.KillAdbOnExit  = [bool](SETF "ChkKillAdb").IsChecked
+            $script:Cfg.QuietLog       = [bool](SETF "ChkQuietLog").IsChecked
+            Save-Config
+        }
+        function script:Apply-SettingsThemeSeed([string]$hex) {
+            Save-SettingsFields
+            $script:Cfg.SeedHex = $hex; Save-Config
+            $script:SetReload = $true
+            $script:SettingsWin.Close()
+        }
+
+        $bGlass.Add_Click({ if ($script:Cfg.Theme -ne "Glass")    { Save-SettingsFields; $script:Cfg.Theme = "Glass";    Save-Config; $script:SetReload = $true; $script:SettingsWin.Close() } })
+        $bM3.Add_Click({    if ($script:Cfg.Theme -ne "Material") { Save-SettingsFields; $script:Cfg.Theme = "Material"; Save-Config; $script:SetReload = $true; $script:SettingsWin.Close() } })
+        (SETF "PalPurple").Add_Click({ Apply-SettingsThemeSeed "#6750A4" })
+        (SETF "PalBlue").Add_Click({   Apply-SettingsThemeSeed "#2979FF" })
+        (SETF "PalGreen").Add_Click({  Apply-SettingsThemeSeed "#00A859" })
+        (SETF "PalRose").Add_Click({   Apply-SettingsThemeSeed "#E91E63" })
+        (SETF "PalAmber").Add_Click({  Apply-SettingsThemeSeed "#F59E0B" })
+        (SETF "BtnWinPal").Add_Click({
+            $wh = Get-WindowsAccentHex
+            if ($wh) { Apply-SettingsThemeSeed $wh }
+            else { (SETF "TxtSetMsg").Text = if ($script:Cfg.Lang -eq "FA") { "رنگ تم ویندوز خوانده نشد." } else { "Could not read Windows accent color." } }
+        })
+        (SETF "BtnPhonePal").Add_Click({
+            try {
+                $hex = Get-PhoneMonetSeed $curIp
+                if ($hex) { Apply-SettingsThemeSeed $hex }
+                else { (SETF "TxtSetMsg").Text = if ($script:Cfg.Lang -eq "FA") { "پالت سفارشی روی گوشی پیدا نشد؛ یکی از رنگ‌های آماده را انتخاب کن." } else { "No custom Monet palette found on phone; pick a preset." } }
+            } catch { Write-PhoneHubException "BtnPhonePal" $_ $false }
+        })
+        (SETF "BtnSetSave").Add_Click({  Save-SettingsFields; $script:SettingsWin.Close() })
+        (SETF "BtnSetClose").Add_Click({ Save-SettingsFields; $script:SettingsWin.Close() })
+
+        $sw.ShowDialog() | Out-Null
+        $script:SettingsWin = $null
+        if ($script:SetReload) { $themeChanged = $true }
+        else { return $themeChanged }
+    }
+}
 
 function Show-Launcher {
     while ($true) {
         $T = Get-ThemeTokens
-        $setVis = if ($script:LauncherKeepSettingsOpen) { "Visible" } else { "Collapsed" }
-        $script:LauncherKeepSettingsOpen = $false
-
         $icoBrand = Get-PhoneHubIconXaml "SyncFrame" 18 $T.OnPrimary 1.8
-        $icoSet   = Get-PhoneHubIconXaml "Settings" 13 $T.OnSurface 1.8
-        $icoWiz   = Get-PhoneHubIconXaml "Wizard"   13 $T.OnPrimaryCont 1.8
-        $icoDbg   = Get-PhoneHubIconXaml "Debug"    13 $T.Primary 1.8
-        $icoClose = Get-PhoneHubIconXaml "Close"    12 $T.OnErrCont 2.0
-        $icoScan  = Get-PhoneHubIconXaml "Scan"     15 $T.Primary 1.9
+        $icoSet   = Get-PhoneHubIconXaml "Settings"  13 $T.OnSurface 1.8
+        $icoWiz   = Get-PhoneHubIconXaml "Wizard"    13 $T.OnPrimaryCont 1.8
+        $icoDbg   = Get-PhoneHubIconXaml "Debug"     13 $T.Primary 1.8
+        $icoClose = Get-PhoneHubIconXaml "Close"     12 $T.OnErrCont 2.0
+        $icoScan  = Get-PhoneHubIconXaml "Scan"      15 $T.Primary 1.9
 
         function _MCard([string]$btnN, [string]$tN, [string]$sN, [string]$icoN, [string]$bg, [string]$fg, [string]$brd, [int]$r, [int]$c, [string]$bdg = "") {
             $ic = Get-PhoneHubIconXaml $icoN 16 $fg 1.85
@@ -8884,7 +10298,7 @@ function Show-Launcher {
 
         [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SyncFrame" Width="454" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
+        Title="SyncFrame" Width="468" SizeToContent="Height" WindowStartupLocation="CenterScreen" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" Topmost="True" FontFamily="Segoe UI, Tahoma">
 <Border CornerRadius="$($T.CardRadius)" BorderThickness="1.2">
 <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="$($T.WinBg)" Offset="0"/><GradientStop Color="$($T.WinBg2)" Offset="1"/></LinearGradientBrush></Border.Background>
@@ -8894,24 +10308,22 @@ function Show-Launcher {
 <Style x:Key="PillBtn" TargetType="Button"><Setter Property="BorderThickness" Value="0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}"><Grid><Border x:Name="hov" Background="#24FFFFFF" CornerRadius="14" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="hov" Property="Opacity" Value="0.6"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key="SegBtn" TargetType="Button"><Setter Property="Height" Value="29"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="6,0"><Grid><Border x:Name="hov" Background="#1CFFFFFF" CornerRadius="10" Opacity="0"/><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style x:Key="ModeCardBtn" TargetType="Button"><Setter Property="MinHeight" Value="64"/><Setter Property="Background" Value="$($T.SurfaceCont)"/><Setter Property="BorderBrush" Value="$($T.WinBorder2)"/><Setter Property="BorderThickness" Value="0.9"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="cardBd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="16" Padding="11,10"><Grid><Border x:Name="hov" Background="#1CFFFFFF" CornerRadius="15" Margin="-11,-10" Opacity="0"/><ContentPresenter VerticalAlignment="Center"/></Grid></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hov" Property="Opacity" Value="1"/><Setter TargetName="cardBd" Property="BorderBrush" Value="$($T.WinBorder)"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="hov" Property="Opacity" Value="0.5"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key="SwatchBtn" TargetType="Button"><Setter Property="Width" Value="22"/><Setter Property="Height" Value="22"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="BorderBrush" Value="#CCFFFFFF"/><Setter Property="BorderThickness" Value="1.2"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderThickness" Value="2.2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-<Style x:Key="SwitchOpt" TargetType="CheckBox"><Setter Property="Foreground" Value="$($T.OnSurface)"/><Setter Property="FontSize" Value="10.8"/><Setter Property="Margin" Value="0,3"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Border x:Name="rowBd" Background="Transparent" CornerRadius="10" Padding="6,4"><DockPanel LastChildFill="True"><Border x:Name="trk" DockPanel.Dock="Right" Width="34" Height="18" CornerRadius="9" Background="$($T.SurfaceHigh)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.8" VerticalAlignment="Center" Margin="10,0,0,0"><Ellipse x:Name="knb" Width="12" Height="12" Fill="$($T.OnSurfaceVar)" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2.5,0"/></Border><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Left"/></DockPanel></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowBd" Property="Background" Value="#14FFFFFF"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="trk" Property="Background" Value="$($T.Primary)"/><Setter TargetName="trk" Property="BorderBrush" Value="$($T.Primary)"/><Setter TargetName="knb" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="knb" Property="Fill" Value="$($T.OnPrimary)"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 </Border.Resources>
 <Grid>
 <Border CornerRadius="25,25,48,48" Height="64" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="$($T.SheenVis)"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#3EFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-<StackPanel Margin="20,18,20,14">
+<StackPanel Margin="20,18,20,15">
 <Grid Margin="0,0,0,14" Cursor="SizeAll">
 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
 <Border Width="34" Height="34" CornerRadius="10" Background="Transparent" ClipToBounds="True" Margin="0,0,9,0"><Grid><Border x:Name="BrandVecFallback" CornerRadius="10" Background="$($T.Primary)"><Grid HorizontalAlignment="Center" VerticalAlignment="Center">$icoBrand</Grid></Border><Image x:Name="ImgBrandLogo" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed"/></Grid></Border>
-<TextBlock Text="SyncFrame" Foreground="$($T.OnSurface)" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
-<Border Background="$($T.SurfaceHigh)" CornerRadius="9" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center"><TextBlock Text="$($script:AppVersion)" Foreground="$($T.Primary)" FontSize="9.5" FontWeight="Bold"/></Border>
+<TextBlock Text="SyncFrame" Foreground="$($T.OnSurface)" FontSize="17.5" FontWeight="Bold" VerticalAlignment="Center"/>
+<Border Background="$($T.SurfaceHigh)" CornerRadius="9" Padding="6,2" Margin="7,0,0,0" VerticalAlignment="Center"><TextBlock Text="$($script:AppVersion)" Foreground="$($T.Primary)" FontSize="9.2" FontWeight="Bold"/></Border>
 </StackPanel>
 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-<Button x:Name="BtnSettings" Width="30" Height="30" Margin="0,0,5,0" Background="$($T.SurfaceHigh)" Style="{StaticResource PillBtn}">$icoSet</Button>
-<Button x:Name="BtnHelp" Width="30" Height="30" Margin="0,0,5,0" Background="$($T.PrimaryCont)" Style="{StaticResource PillBtn}">$icoWiz</Button>
-<Button x:Name="BtnDebug" Width="30" Height="30" Margin="0,0,5,0" Background="$($T.SurfaceHigh)" Style="{StaticResource PillBtn}">$icoDbg</Button>
-<Button x:Name="BtnLang" Content="EN" Width="34" Height="30" Margin="0,0,5,0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" FontSize="10.5" FontWeight="Bold" Style="{StaticResource PillBtn}"/>
-<Button x:Name="BtnClose" Width="30" Height="30" Background="$($T.ErrCont)" Style="{StaticResource PillBtn}">$icoClose</Button>
+<Button x:Name="BtnSettings" Height="30" Padding="9,0" Margin="0,0,5,0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" Style="{StaticResource PillBtn}"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Grid Margin="0,0,5,0" VerticalAlignment="Center">$icoSet</Grid><TextBlock x:Name="TxtBtnSettings" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel></Button>
+<Button x:Name="BtnHelp"  Width="28" Height="28" Margin="0,0,4,0" Background="$($T.PrimaryCont)" Style="{StaticResource PillBtn}">$icoWiz</Button>
+<Button x:Name="BtnDebug" Width="28" Height="28" Margin="0,0,4,0" Background="$($T.SurfaceHigh)" Style="{StaticResource PillBtn}">$icoDbg</Button>
+<Button x:Name="BtnLang"  Content="EN" Width="32" Height="28" Margin="0,0,4,0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" FontSize="10" FontWeight="Bold" Style="{StaticResource PillBtn}"/>
+<Button x:Name="BtnClose" Width="28" Height="28" Background="$($T.ErrCont)" Style="{StaticResource PillBtn}">$icoClose</Button>
 </StackPanel>
 </Grid>
 <TextBlock x:Name="LblIp" Foreground="$($T.OnSurfaceVar)" FontSize="10.5" FontWeight="SemiBold" Margin="2,0,2,5"/>
@@ -8929,26 +10341,6 @@ function Show-Launcher {
 <Button x:Name="BtnQHigh" Grid.Column="6" FontSize="10.2" FontWeight="SemiBold" Style="{StaticResource SegBtn}"/>
 </Grid></Border>
 </StackPanel>
-<Border x:Name="SettingsDrawer" Visibility="$setVis" Background="$($T.SurfaceCont)" BorderBrush="$($T.WinBorder2)" BorderThickness="0.9" CornerRadius="18" Padding="12,10" Margin="0,0,0,13">
-<StackPanel>
-<TextBlock x:Name="LblSkin" Foreground="$($T.OnSurfaceVar)" FontSize="10" FontWeight="SemiBold" Margin="2,0,2,5"/>
-<Border Background="$($T.SurfaceLow)" CornerRadius="12" Padding="3" Margin="0,0,0,9"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Button x:Name="BtnSkinGlass" Grid.Column="0" FontSize="10.8" FontWeight="SemiBold" Style="{StaticResource SegBtn}"/><Button x:Name="BtnSkinM3" Grid.Column="2" FontSize="10.8" FontWeight="SemiBold" Style="{StaticResource SegBtn}"/></Grid></Border>
-<TextBlock x:Name="LblPalette" Foreground="$($T.OnSurfaceVar)" FontSize="10" FontWeight="SemiBold" Margin="2,0,2,6"/>
-<DockPanel Margin="0,0,0,9">
-<StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center"><Button x:Name="BtnWinPal" Height="25" Padding="9,0" Margin="0,0,5,0" Background="$($T.SurfaceHigh)" Foreground="$($T.OnSurface)" FontSize="9.8" FontWeight="SemiBold" Style="{StaticResource PillBtn}"/><Button x:Name="BtnPhonePal" Height="25" Padding="9,0" Background="$($T.PrimaryCont)" Foreground="$($T.OnPrimaryCont)" FontSize="9.8" FontWeight="SemiBold" Style="{StaticResource PillBtn}"/></StackPanel>
-<StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="PalPurple" Background="#FF7C4DFF" Style="{StaticResource SwatchBtn}"/><Button x:Name="PalBlue" Background="#FF2979FF" Style="{StaticResource SwatchBtn}"/><Button x:Name="PalGreen" Background="#FF00C853" Style="{StaticResource SwatchBtn}"/><Button x:Name="PalRose" Background="#FFFF4081" Style="{StaticResource SwatchBtn}"/><Button x:Name="PalAmber" Background="#FFFFAB00" Style="{StaticResource SwatchBtn}"/></StackPanel>
-</DockPanel>
-<Border Height="1" Background="$($T.WinBorder2)" Opacity="0.35" Margin="0,0,0,7"/>
-<StackPanel x:Name="OptPanel">
-<CheckBox x:Name="ChkUseH265" Style="{StaticResource SwitchOpt}" Foreground="$($T.Primary)" FontWeight="SemiBold"/>
-<CheckBox x:Name="ChkScreenOff" Style="{StaticResource SwitchOpt}"/>
-<CheckBox x:Name="ChkBorderless" Style="{StaticResource SwitchOpt}"/>
-<CheckBox x:Name="ChkWinNotif" Style="{StaticResource SwitchOpt}"/>
-<CheckBox x:Name="ChkPhoneNotif" Style="{StaticResource SwitchOpt}"/>
-<CheckBox x:Name="ChkKillAdb" Style="{StaticResource SwitchOpt}"/><CheckBox x:Name="ChkQuietLog" Style="{StaticResource SwitchOpt}"/>
-</StackPanel>
-</StackPanel>
-</Border>
 <Grid x:Name="ModeGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="9"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="9"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>$cardsXaml</Grid>
 <TextBlock x:Name="TxtStatus" Text="" Foreground="$($T.Primary)" FontSize="10.8" Margin="0,7,0,0" HorizontalAlignment="Center" TextWrapping="Wrap"/>
 </StackPanel>
@@ -8971,22 +10363,7 @@ function Show-Launcher {
         $script:LaunchWin.Add_MouseLeftButtonDown({ Safe-DragWindow $script:LaunchWin $_.OriginalSource })
 
         function script:Set-LaunchStatus([string]$msg) { (LF "TxtStatus").Text = $msg }
-
         (LF "TxtIp").Text = if ($script:Cfg.History.Count -gt 0) { $script:Cfg.History[0] } else { "" }
-        (LF "ChkUseH265").IsChecked = $script:Cfg.UseH265; (LF "ChkScreenOff").IsChecked = $script:Cfg.ScreenOff
-        (LF "ChkBorderless").IsChecked = $script:Cfg.Borderless; (LF "ChkWinNotif").IsChecked = $script:Cfg.WinNotif
-        (LF "ChkPhoneNotif").IsChecked = $script:Cfg.PhoneNotif; (LF "ChkKillAdb").IsChecked = $script:Cfg.KillAdbOnExit; (LF "ChkQuietLog").IsChecked = $script:Cfg.QuietLog
-
-        $bc = [Windows.Media.BrushConverter]::new(); $bGlass = LF "BtnSkinGlass"; $bM3 = LF "BtnSkinM3"
-        if ($script:Cfg.Theme -eq "Glass") { $bGlass.Background = $bc.ConvertFrom($T.PrimaryCont); $bGlass.Foreground = $bc.ConvertFrom($T.OnPrimaryCont); $bM3.Background = [Windows.Media.Brushes]::Transparent; $bM3.Foreground = $bc.ConvertFrom($T.OnSurfaceVar) }
-        else { $bGlass.Background = [Windows.Media.Brushes]::Transparent; $bGlass.Foreground = $bc.ConvertFrom($T.OnSurfaceVar); $bM3.Background = $bc.ConvertFrom($T.Primary); $bM3.Foreground = $bc.ConvertFrom($T.OnPrimary) }
-
-        function script:Update-SettingsBtnStyle {
-            $sd = LF "SettingsDrawer"; $bs = LF "BtnSettings"; $bcS = [Windows.Media.BrushConverter]::new(); $tkS = Get-ThemeTokens
-            if ($sd.Visibility -eq "Visible") { $bs.Background = $bcS.ConvertFrom($tkS.Primary); $bs.Content = New-PhoneHubIcon "Settings" 13 $tkS.OnPrimary 1.9 }
-            else { $bs.Background = $bcS.ConvertFrom($tkS.SurfaceHigh); $bs.Content = New-PhoneHubIcon "Settings" 13 $tkS.OnSurface 1.8 }
-        }
-        Update-SettingsBtnStyle
 
         function script:Update-LaunchQualUI {
             $bcQ = [Windows.Media.BrushConverter]::new(); $tkQ = Get-ThemeTokens
@@ -8999,20 +10376,14 @@ function Show-Launcher {
 
         function script:Apply-LaunchLang {
             $script:L = $script:Strings[$script:Cfg.Lang]; $fa = ($script:Cfg.Lang -eq "FA")
-            (LF "BtnSettings").ToolTip = if ($fa) { "تنظیمات، پوسته و پالت رنگ" } else { "Settings, Theme & Color Harmony" }
+            (LF "TxtBtnSettings").Text = if ($fa) { "تنظیمات" } else { "Settings" }
+            (LF "BtnSettings").ToolTip = if ($fa) { "پنجره تنظیمات، پوسته، پالت رنگ و گزینه‌ها" } else { "Open Settings Window (Theme, Palette & Options)" }
             (LF "BtnHelp").ToolTip = $script:L.TipHelp; (LF "BtnScan").ToolTip = $script:L.TipScan; (LF "BtnDebug").ToolTip = $script:L.TipDebug
             (LF "BtnLang").Content = if ($fa) { "EN" } else { "فا" }
-            foreach ($dn in @("SettingsDrawer","QualBox","OptPanel","LblIp","TxtStatus","ModeGrid")) { (LF $dn).FlowDirection = $script:L.Dir }
-            (LF "LblSkin").Text = $script:L.SkinLabel; (LF "BtnSkinGlass").Content = $script:L.SkinGlass; (LF "BtnSkinM3").Content = $script:L.SkinM3
-            (LF "LblPalette").Text = if ($fa) { "هارمونی رنگ (برای گلس و متریال):" } else { "Color Harmony (Glass & Material):" }
-            (LF "BtnPhonePal").Content = if ($fa) { "رنگ گوشی" } else { "Phone" }; (LF "BtnWinPal").Content = if ($fa) { "رنگ ویندوز" } else { "Windows" }
+            foreach ($dn in @("QualBox","LblIp","TxtStatus","ModeGrid")) { (LF $dn).FlowDirection = $script:L.Dir }
             (LF "LblIp").Text = $script:L.IpLabel; (LF "LblQual").Text = $script:L.QualLabel
             (LF "BtnQAuto").Content = $script:L.QualAuto; (LF "BtnQLow").Content = $script:L.QualLow; (LF "BtnQBal").Content = $script:L.QualBal; (LF "BtnQHigh").Content = $script:L.QualHigh
             Update-LaunchQualUI
-            (LF "ChkUseH265").Content = if ($fa) { "کدک H.265 با شتاب‌دهنده گرافیکی (GPU)" } else { "H.265 Hardware Codec (GPU)" }
-            (LF "ChkScreenOff").Content = $script:L.ScreenOff; (LF "ChkBorderless").Content = $script:L.Borderless; (LF "ChkWinNotif").Content = $script:L.WinNotif
-            (LF "ChkPhoneNotif").Content = $script:L.PhoneNotifOpt; (LF "ChkKillAdb").Content = $script:L.KillAdbOpt
-            (LF "ChkQuietLog").Content = if ($script:Cfg.Lang -eq "FA") { "لاگ کم‌صدا (مخفی‌سازی هشدارهای گذرای شبکه)" } else { "Quiet Log Mode (suppress transient ADB warnings)" }
             (LF "TxtModeMirror").Text = $script:L.ModeMirror; (LF "TxtModeMirrorSub").Text = $script:L.ModeMirrorSub
             (LF "TxtModeAudio").Text  = $script:L.ModeAudio;  (LF "TxtModeAudioSub").Text  = $script:L.ModeAudioSub
             (LF "TxtModeSync").Text   = $script:L.ModeSync;   (LF "TxtModeSyncSub").Text   = $script:L.ModeSyncSub
@@ -9021,19 +10392,10 @@ function Show-Launcher {
         Apply-LaunchLang
 
         (LF "BtnSettings").Add_Click({
-            $sd = LF "SettingsDrawer"
-            if ($sd.Visibility -eq "Visible") { $sd.Visibility = "Collapsed" }
-            else {
-                $sd.Visibility = "Visible"
-                try {
-                    $tr = New-Object System.Windows.Media.TranslateTransform(0, -8); $sd.RenderTransform = $tr
-                    $dur = New-Object System.Windows.Duration([TimeSpan]::FromMilliseconds(180))
-                    $aOp = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, 1.0, $dur); $aOp.EasingFunction = $script:EaseOutCubic
-                    $aTy = New-Object System.Windows.Media.Animation.DoubleAnimation(-8.0, 0.0, $dur); $aTy.EasingFunction = $script:EaseOutCubic
-                    $sd.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $aOp); $tr.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $aTy)
-                } catch {}
-            }
-            Update-SettingsBtnStyle
+            try {
+                $changedTheme = Show-SettingsWindow ((LF "TxtIp").Text.Trim())
+                if ($changedTheme) { $script:LaunchRes.Reload = $true; $script:LaunchWin.Close() }
+            } catch { Write-PhoneHubException "BtnSettings" $_ $true }
         })
         (LF "BtnQAuto").Add_Click({ $script:Cfg.Quality = "Auto"; Save-Config; Update-LaunchQualUI })
         (LF "BtnQLow").Add_Click({  $script:Cfg.Quality = "Low";  Save-Config; Update-LaunchQualUI })
@@ -9048,25 +10410,15 @@ function Show-Launcher {
                 $devs = Find-LanDevices
                 if ($devs -and $devs.Count -gt 0) {
                     $f = $devs[0]
-                    if ($f.Source -eq "USB") { Invoke-AdbSync "-s $($f.Serial) tcpip 5555" 2000 | Out-Null; Start-Sleep -Milliseconds 500; Invoke-AdbSync "connect $($f.Addr):5555" 2000 | Out-Null }
+                    if ($f.Source -eq "USB") { Invoke-AdbSync "-s $($f.Serial) tcpip 5555" 2000 | Out-Null; Start-Sleep -Milliseconds 500; Invoke-AdbSync "connect $($f.Addr):5555" 2500 | Out-Null }
                     (LF "TxtIp").Text = $f.Addr; Set-LaunchStatus "$($script:L.ScanFound) $($f.Display)"
                 } else { Set-LaunchStatus $script:L.ScanNone }
             } catch { Write-PhoneHubException "BtnScan" $_ $true }
         })
         (LF "BtnDebug").Add_Click({ try { Show-DebugPatcher ((LF "TxtIp").Text.Trim()) } catch { Write-PhoneHubException "BtnDebug" $_ $true } })
         (LF "BtnLang").Add_Click({ $script:Cfg.Lang = if ($script:Cfg.Lang -eq "FA") { "EN" } else { "FA" }; Save-Config; Apply-LaunchLang })
-        $bGlass.Add_Click({ if ($script:Cfg.Theme -ne "Glass")    { $script:Cfg.Theme = "Glass";    Save-Config; $script:LauncherKeepSettingsOpen = $true; $script:LaunchRes.Reload = $true; $script:LaunchWin.Close() } })
-        $bM3.Add_Click({    if ($script:Cfg.Theme -ne "Material") { $script:Cfg.Theme = "Material"; Save-Config; $script:LauncherKeepSettingsOpen = $true; $script:LaunchRes.Reload = $true; $script:LaunchWin.Close() } })
 
-        function script:Set-ThemeSeed([string]$hex) { $script:Cfg.SeedHex = $hex; Save-Config; $script:LauncherKeepSettingsOpen = $true; $script:LaunchRes.Reload = $true; $script:LaunchWin.Close() }
-        (LF "PalPurple").Add_Click({ Set-ThemeSeed "#6750A4" }); (LF "PalBlue").Add_Click({ Set-ThemeSeed "#2979FF" })
-        (LF "PalGreen").Add_Click({  Set-ThemeSeed "#00A859" }); (LF "PalRose").Add_Click({ Set-ThemeSeed "#E91E63" }); (LF "PalAmber").Add_Click({ Set-ThemeSeed "#F59E0B" })
-        (LF "BtnWinPal").Add_Click({ $wh = Get-WindowsAccentHex; if ($wh) { Set-ThemeSeed $wh } else { Set-LaunchStatus $(if ($script:Cfg.Lang -eq "FA") { "رنگ تم ویندوز خوانده نشد." } else { "Could not read Windows accent color." }) } })
-        (LF "BtnPhonePal").Add_Click({
-            try { $hex = Get-PhoneMonetSeed ((LF "TxtIp").Text.Trim()); if ($hex) { Set-ThemeSeed $hex } else { Set-LaunchStatus $(if ($script:Cfg.Lang -eq "FA") { "پالت سفارشی روی گوشی پیدا نشد؛ یکی از رنگ‌های آماده را انتخاب کن." } else { "No custom Monet palette found on phone; pick a preset." }) } }
-            catch { Write-PhoneHubException "BtnPhonePal" $_ $true }
-        })
-
+        $bc = [Windows.Media.BrushConverter]::new()
         $pillStyle = $script:LaunchWin.Content.Resources["PillBtn"]; $hp = LF "HistoryPanel"
         if ($script:Cfg.History.Count -eq 0) { $hp.Visibility = "Collapsed" }
         else {
@@ -9080,7 +10432,6 @@ function Show-Launcher {
                     (LF "TxtIp").Text = $a
                     if (Apply-DeviceProfile $a) {
                         Update-LaunchQualUI
-                        (LF "ChkScreenOff").IsChecked = $script:Cfg.ScreenOff
                         Set-LaunchStatus $(if($script:Cfg.Lang -eq "FA"){"✓ پروفایل اختصاصی $(Get-DeviceChipLabel $a) بارگذاری شد"}else{"✓ Loaded profile for $(Get-DeviceChipLabel $a)"})
                     }
                 })
@@ -9093,9 +10444,6 @@ function Show-Launcher {
                 $ip = (LF "TxtIp").Text.Trim()
                 if ($ip -notmatch '^\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?$') { Set-LaunchStatus $script:L.BadIp; return }
                 $script:Cfg.History = @($ip) + ($script:Cfg.History | Where-Object { $_ -ne $ip }) | Select-Object -First 3
-                $script:Cfg.UseH265 = [bool](LF "ChkUseH265").IsChecked; $script:Cfg.ScreenOff = [bool](LF "ChkScreenOff").IsChecked
-                $script:Cfg.Borderless = [bool](LF "ChkBorderless").IsChecked; $script:Cfg.WinNotif = [bool](LF "ChkWinNotif").IsChecked
-                $script:Cfg.PhoneNotif = [bool](LF "ChkPhoneNotif").IsChecked; $script:Cfg.KillAdbOnExit = [bool](LF "ChkKillAdb").IsChecked; $script:Cfg.QuietLog = [bool](LF "ChkQuietLog").IsChecked
                 Set-LaunchStatus $(if($script:Cfg.Lang -eq "FA"){"در حال اتصال و سنجش شبکه..."}else{"Connecting & probing LAN..."}); [System.Windows.Forms.Application]::DoEvents()
                 Save-Config; Write-PhoneHubLog "INFO" "Launcher" "Starting mode: $mode | Quality=$($script:Cfg.Quality) | H265=$($script:Cfg.UseH265)"
                 $script:LaunchRes.Mode = $mode; $script:LaunchRes.IP = $ip; $script:LaunchWin.Close()
@@ -9142,7 +10490,7 @@ finally {
     Set-SessionState "Cleanup" "Final shutdown"
     Invoke-ZeroFootprintPhoneCleanup $true
     Write-PhoneHubLog "INFO" "Shutdown" "SyncFrame closed cleanly (zero-footprint)"
-    try { if ($script:CallWin) { $script:CallWin.Close() } } catch {}
+    foreach ($auxW in @($script:CallWin,$script:ModeMenuWin,$script:SettingsWin,$script:BugWin,$script:ConfirmWin,$script:DacWin,$script:MusicFolderWin)) { try { if ($auxW) { $auxW.Close() } } catch {} }
     try { $script:TrayIcon.Visible = $false; $script:TrayIcon.Dispose() } catch {}
 }
 #--- [/SUB-08.3] ---

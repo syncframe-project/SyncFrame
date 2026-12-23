@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.1.0";
+        public const string AppVersion = "v0.1.1";
 
         [STAThread]
         public static void Main()
@@ -140,21 +140,33 @@ namespace SyncFrame.UI
                         {
                         if (mode == "Desktop")
                         {
-                            ScrcpyLaunchPlan plan = sc.BuildDesktopPlan(target, cfg, activeDev, scCaps, false);
-                            if (!sc.Launch(plan, true))
-                            {
-                                statusHint = fsm.LastError;
-                                mode = "Launcher";
-                                continue;
-                            }
-                            // DesktopDynamicBar safely defers ScreenOff until Virtual Display is interactive!
                             SyncFrame.Services.WindowsNotificationBridge.ResetSession();
-                            DesktopDynamicBar dynBar = new DesktopDynamicBar(AppVersion, appDir, cfgPath, cfg, target, activeDev, scCaps, fsm, adb, power, sc);
-                            ShowModalSafe(dynBar);
-                            sc.TeardownVirtualDisplay(target);
-                            power.RestoreSilentlyOnExit(target, activeDev);
-                            power.RepairPhoneDisplayLayout(target);
-                            mode = dynBar.NextAction;
+                            if (cfg.DeskModeStyle == "Workspace")
+                            {
+                                fsm.Transition(SessionState.Active, "DeX Desktop Workspace active", "Desktop", DisconnectReason.None);
+                                DexWorkspaceWindow dexWin = new DexWorkspaceWindow(AppVersion, appDir, cfgPath, cfg, target, activeDev, scCaps, fsm, adb, power, sc);
+                                ShowModalSafe(dexWin);
+                                sc.Stop(true);
+                                power.RestoreSilentlyOnExit(target, activeDev);
+                                mode = dexWin.NextAction;
+                            }
+                            else
+                            {
+                                ScrcpyLaunchPlan plan = sc.BuildDesktopPlan(target, cfg, activeDev, scCaps, false);
+                                if (!sc.Launch(plan, true))
+                                {
+                                    statusHint = fsm.LastError;
+                                    mode = "Launcher";
+                                    continue;
+                                }
+                                // DesktopDynamicBar safely defers ScreenOff until Virtual Display is interactive!
+                                DesktopDynamicBar dynBar = new DesktopDynamicBar(AppVersion, appDir, cfgPath, cfg, target, activeDev, scCaps, fsm, adb, power, sc);
+                                ShowModalSafe(dynBar);
+                                sc.TeardownVirtualDisplay(target);
+                                power.RestoreSilentlyOnExit(target, activeDev);
+                                power.RepairPhoneDisplayLayout(target);
+                                mode = dynBar.NextAction;
+                            }
                         }
                         else if (mode == "Mirror")
                         {

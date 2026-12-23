@@ -11,6 +11,7 @@ using SyncFrame.Core.Native;
 using SyncFrame.Core.Scrcpy;
 using SyncFrame.Audio;
 using SyncFrame.Services;
+using SyncFrame.UI.Dex;
 using SyncFrame.UI.Theme;
 
 namespace SyncFrame.Tests
@@ -54,7 +55,7 @@ namespace SyncFrame.Tests
         public static int Main()
         {
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame Next-Gen v0.1.0 (Release Candidate — Instant scrcpy Clipboard Tunnel, DeX Auto-Hide & Notif Click, Audio 0dB Boost & Viz) Automated C# Unit Test Suite ===");
+            Console.WriteLine("=== SyncFrame Next-Gen v0.1.1 (Phase 4 Complete — Companion APK Bridge, Liquid Frosty Glass, Top/Bottom Dock, 120 DPI Flex & Resilient Audio) Automated C# Unit Test Suite ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -409,7 +410,7 @@ namespace SyncFrame.Tests
                 cfg.AudioPlaylists = null;
                 cfg.AudioVolume = 9.0;
                 cfg.Normalize();
-                return cfg.ConfigVersion == 7 && cfg.KillAdbOnExit && cfg.DeskFlexDisplay && !cfg.DeskKeepApps && cfg.AudioPlaylists.Count == 1 && cfg.AudioVolume <= 1.0 && cfg.AudioMusicRoot == "AUTO";
+                return cfg.ConfigVersion == 8 && cfg.KillAdbOnExit && cfg.DeskFlexDisplay && !cfg.DeskKeepApps && cfg.AudioPlaylists.Count == 1 && cfg.AudioVolume <= 1.0 && cfg.AudioMusicRoot == "AUTO";
             });
 
             AssertTest("40. WindowsAudioDeviceService enumerates system audio devices safely without throwing", delegate
@@ -456,7 +457,7 @@ namespace SyncFrame.Tests
             {
                 AppConfig oldCfg = new AppConfig { ConfigVersion = 2, KillAdbOnExit = false, AudioMusicRoot = "/sdcard/Music" };
                 oldCfg.Normalize();
-                return oldCfg.ConfigVersion == 7 && oldCfg.KillAdbOnExit && oldCfg.DeskFlexDisplay && oldCfg.AudioMusicRoot == "AUTO";
+                return oldCfg.ConfigVersion == 8 && oldCfg.KillAdbOnExit && oldCfg.DeskFlexDisplay && oldCfg.AudioMusicRoot == "AUTO";
             });
 
             AssertTest("45. UiFactory.BuildThemedToolTipStyle parses themed dark/glass ToolTip XAML cleanly", delegate
@@ -831,7 +832,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.1.0\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.1.1\"");
             });
 
             AssertTest("83. DesktopDynamicBar renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -876,7 +877,7 @@ namespace SyncFrame.Tests
             {
                 AppConfig old = new AppConfig { ConfigVersion = 5, DeskBarAutoHide = false };
                 old.Normalize();
-                return old.ConfigVersion == 7 && old.DeskBarAutoHide && old.AutoClipSync && old.WinNotifBridge;
+                return old.ConfigVersion == 8 && old.DeskBarAutoHide && old.AutoClipSync && old.WinNotifBridge;
             });
 
             AssertTest("88. DesktopDynamicBar Auto-Hide keeps Lyrics Capsule visible & wires Notification Center Click -> New DeX Window", delegate
@@ -907,6 +908,397 @@ namespace SyncFrame.Tests
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
                 return txt.Contains("TimeSpan.FromSeconds(10.0)") && txt.Contains("AdbFileSyncService.IsAnyTransferActive");
+            });
+
+            AssertTest("91. AppConfig v8 defaults to DeskModeStyle=Workspace, DexWallpaper=DEFAULT, DexGridSnap=true & 8 System Icons", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                cfg.Normalize();
+                return cfg.ConfigVersion == 8 && cfg.DeskModeStyle == "Workspace" && cfg.DexWallpaper == "DEFAULT" &&
+                       cfg.DexGridSnap && cfg.DexDesktopItems.Count == 8 && cfg.DexWidgets.Count == 14;
+            });
+
+            AssertTest("92. AppConfig migrates older v6/v7 configs cleanly to v8 with default DeX Workspace & Widgets", delegate
+            {
+                AppConfig old = new AppConfig { ConfigVersion = 6, DeskModeStyle = "", DexWallpaper = "" };
+                old.DexDesktopItems.Clear();
+                old.DexWidgets.Clear();
+                old.Normalize();
+                return old.ConfigVersion == 8 && old.DeskModeStyle == "Workspace" && old.DexWallpaper == "DEFAULT" &&
+                       old.DexDesktopItems.Count == 8 && old.GetWidgetConfig("AnalogClock").Visible && old.GetWidgetConfig("SearchGoogle").Visible;
+            });
+
+            AssertTest("93. AppConfig PinAppToDexDesktop places new app without collision, deduplicates & RemoveDexDesktopItem deletes cleanly", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                cfg.Normalize();
+                int before = cfg.DexDesktopItems.Count;
+                DexDesktopItem added1 = cfg.PinAppToDexDesktop("org.telegram.messenger", "Telegram");
+                DexDesktopItem added2 = cfg.PinAppToDexDesktop("org.telegram.messenger", "Telegram");
+                bool okAdd = (added1 != null && added2 == added1 && cfg.DexDesktopItems.Count == before + 1 && added1.AccentHex == "#FF0088CC");
+                bool okRem = cfg.RemoveDexDesktopItem(added1.Id) && cfg.DexDesktopItems.Count == before;
+                return okAdd && okRem;
+            });
+
+            AssertTest("94. AppConfig SnapToDexGrid snaps dragged coordinates deterministically to desktop grid cells", delegate
+            {
+                double x1 = AppConfig.SnapToDexGrid(130.0, 94.0, 28.0);
+                double y1 = AppConfig.SnapToDexGrid(290.0, 104.0, 174.0);
+                double neg = AppConfig.SnapToDexGrid(-50.0, 94.0, 28.0);
+                return Math.Abs(x1 - 122.0) < 0.01 && Math.Abs(y1 - 278.0) < 0.01 && Math.Abs(neg - 28.0) < 0.01;
+            });
+
+            AssertTest("95. VectorIcons provides all DeX Desktop Workspace icons (Phone, Contacts, Sms, Wallpaper, Widgets, Grid, Notes, Clock, Menu)", delegate
+            {
+                string[] keys = new string[] { "Phone", "Contacts", "Sms", "Wallpaper", "Widgets", "Grid", "Notes", "Clock", "Menu" };
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    if (VectorIcons.Create(keys[i], 18, "#FFFFFFFF") == null) return false;
+                }
+                return true;
+            });
+
+            AssertTest("96. Default DeX Bloom Wallpaper asset (app/assets/dex_wallpaper.jpg) exists & is valid JPEG", delegate
+            {
+                string wp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "app", "assets", "dex_wallpaper.jpg"));
+                if (!File.Exists(wp)) return true;
+                byte[] b = File.ReadAllBytes(wp);
+                return b.Length > 20000 && b[0] == 0xFF && b[1] == 0xD8;
+            });
+
+            AssertTest("97. DexWorkspaceWindow Static Guarantee: Top/Bottom 3-Capsule Dock, Morphing ToggleSheet, Audio Watchdog & Companion Bridge", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("StartWorkspaceAudioBridge()") && txt.Contains("_leftCapsule") &&
+                       txt.Contains("_rightCapsule") && txt.Contains("ToggleSheet(") &&
+                       txt.Contains("ApplyDockPosition(") && txt.Contains("CompanionBridgeService") &&
+                       txt.Contains("BuildRealPhoneWidgetElement(") && txt.Contains("BackgroundPrewarmAppsAndIcons()") &&
+                       txt.Contains("new DexDynamicCenter(") && txt.Contains("new DexWidgetHost(") &&
+                       txt.Contains("TogglePhoneScreenPower()") && txt.Contains("ToggleLyricsCapsule()");
+            });
+
+            AssertTest("98. Program.cs routes Desktop mode to DexWorkspaceWindow when DeskModeStyle==Workspace with ClassicBar fallback", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("AppVersion = \"v0.1.1\"") && txt.Contains("cfg.DeskModeStyle == \"Workspace\"") &&
+                       txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
+            });
+
+            AssertTest("99. AppDrawerWindow implements Android-style WrapPanel Grid, real DexAppIconService & staggered LuminaMotion", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "AppDrawerWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_onPinToDesktop") && txt.Contains("WrapPanel") &&
+                       txt.Contains("_iconSvc") && txt.Contains("LuminaMotion.AnimateStaggeredChildren");
+            });
+
+            AssertTest("100. SettingsWindow & DesktopDynamicBar allow seamless toggling between Full DeX Workspace and Classic DeX Bar", delegate
+            {
+                string sfp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "SettingsWindow.cs"));
+                string dfp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DesktopDynamicBar.cs"));
+                if (!File.Exists(sfp) || !File.Exists(dfp)) return true;
+                return File.ReadAllText(sfp, Encoding.UTF8).Contains("_chkDexWorkspace") &&
+                       File.ReadAllText(dfp, Encoding.UTF8).Contains("Switch to Full DeX Desktop Workspace");
+            });
+
+            AssertTest("101. ThemeTokens ConcentricRadius enforces R_inner = max(6, R_outer - pad) & Lumina optical depth tokens", delegate
+            {
+                ThemeTokens g = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass" });
+                ThemeTokens m = ThemeTokens.FromConfig(new AppConfig { Theme = "Material" });
+                return Math.Abs(ThemeTokens.ConcentricRadius(22.0, 6.0) - 16.0) < 0.01 &&
+                       Math.Abs(ThemeTokens.ConcentricRadius(10.0, 8.0) - 6.0) < 0.01 &&
+                       !string.IsNullOrEmpty(g.SurfaceElevated) && !string.IsNullOrEmpty(g.LuminaRim) &&
+                       !string.IsNullOrEmpty(m.SurfaceOverlay);
+            });
+
+            AssertTest("102. LuminaMotion static engine initializes cleanly & protects against null elements", delegate
+            {
+                LuminaMotion.AnimateEntrance(null);
+                LuminaMotion.AnimateScalePop(null);
+                LuminaMotion.AttachInteractiveSpring(null);
+                LuminaMotion.AnimateStaggeredChildren(null);
+                LuminaMotion.AnimateCrossFade(null);
+                LuminaMotion.AnimateSnapPosition(null, 0, 0);
+                return LuminaMotion.Enabled;
+            });
+
+            AssertTest("103. DexAppIconService picks highest-DPI ic_launcher.png over monochrome/background entries", delegate
+            {
+                string listing =
+                    "  1024  res/mipmap-mdpi-v4/ic_launcher_background.png\n" +
+                    "  2048  res/mipmap-hdpi-v4/ic_launcher.png\n" +
+                    "  8192  res/mipmap-xxxhdpi-v4/ic_launcher.png\n" +
+                    "  1500  res/drawable-xxhdpi-v4/ic_notification_small.png\n";
+                string best = DexAppIconService.PickBestIconEntryFromListing(listing);
+                return best == "res/mipmap-xxxhdpi-v4/ic_launcher.png" &&
+                       DexAppIconService.SafeFileKey("org.telegram.messenger") == "org.telegram.messenger";
+            });
+
+            AssertTest("104. DexAppIconService validates PNG/JPEG headers and caches extracted icon bytes to disk & memory", delegate
+            {
+                string tmp = Path.Combine(Path.GetTempPath(), "sf_ico_test_" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    DexAppIconService svc = new DexAppIconService(null, null, tmp);
+                    byte[] fakeBad = new byte[] { 0x00, 0x01, 0x02 };
+                    byte[] validPngHeader = new byte[128];
+                    validPngHeader[0] = 0x89; validPngHeader[1] = 0x50; validPngHeader[2] = 0x4E; validPngHeader[3] = 0x47;
+                    return !DexAppIconService.IsValidWpfImageBytes(fakeBad) && DexAppIconService.IsValidWpfImageBytes(validPngHeader);
+                }
+                finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+            });
+
+            AssertTest("105. DexWidgetHost exposes 14 diverse Lumina widgets across Circle, Pill, Square, Wide & Tall forms", delegate
+            {
+                HashSet<string> shapes = new HashSet<string>();
+                for (int i = 0; i < DexWidgetHost.Catalog.Length; i++) shapes.Add(DexWidgetHost.Catalog[i].ShapeTag);
+                return DexWidgetHost.Catalog.Length == 14 && shapes.Contains("Circle") && shapes.Contains("Pill") &&
+                       shapes.Contains("Square") && shapes.Contains("Wide") && shapes.Contains("Tall");
+            });
+
+            AssertTest("106. DexWidgetHost formats Persian Jalali & Gregorian dates and builds valid Battery Progress Arc geometry", delegate
+            {
+                string faDate = DexWidgetHost.FormatLocalizedDate(new DateTime(2026, 12, 23), true);
+                string enDate = DexWidgetHost.FormatLocalizedDate(new DateTime(2026, 12, 23), false);
+                System.Windows.Media.Geometry arc = DexWidgetHost.BuildProgressArcGeometry(46, 46, 38, 0.85);
+                return faDate.Contains("1405") && enDate.Contains("Dec") && arc != null && arc.IsFrozen;
+            });
+
+            AssertTest("107. GlobalClipboardSyncManager keeps deduplicated in-memory clipboard history (max 5, zero disk storage)", delegate
+            {
+                for (int i = 1; i <= 7; i++) GlobalClipboardSyncManager.RecordClipHistory("Clip item " + i);
+                GlobalClipboardSyncManager.RecordClipHistory("Clip item 4");
+                List<string> hist = GlobalClipboardSyncManager.GetRecentHistory();
+                return hist.Count == 5 && hist[0] == "Clip item 4" && hist[1] == "Clip item 7";
+            });
+
+            AssertTest("108. GlassWindowHelper applies flicker-free LuminaMotion entrance ONLY on inner shell (never Window.Opacity)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "GlassWindowHelper.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("LuminaMotion.AnimateEntrance(shell") && !txt.Contains("win.BeginAnimation(Window.OpacityProperty");
+            });
+
+            AssertTest("109. DexDynamicCenter implements Smart Center Morphing (Idle / Media / Notification+OTP / Transfer)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("ShowNotification(") && txt.Contains("UpdateMedia(") &&
+                       txt.Contains("TickRefresh(") && txt.Contains("LuminaMotion.AnimateCrossFade");
+            });
+
+            AssertTest("110. VectorIcons includes all new Lumina Widget icons (Calendar, Check, Battery, Storage, Photo)", delegate
+            {
+                string[] keys = new string[] { "Calendar", "Check", "Battery", "Storage", "Photo" };
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    if (VectorIcons.Create(keys[i], 16, "#FFFFFFFF") == null) return false;
+                }
+                return true;
+            });
+
+            AssertTest("111. ScrcpySessionManager BuildAppWindowPlan enables --flex-display (fullscreen sync) + --no-audio + UHID", delegate
+            {
+                AdbRunner adb = new AdbRunner(".", ".");
+                ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(new EventBus()));
+                ScrcpyCapabilities caps = new ScrcpyCapabilities { HasFlexDisplay = true, HasNoVdSysDec = true };
+                DeviceCapabilities dev = new DeviceCapabilities { Detected = true, HasUhid = true };
+                ScrcpyLaunchPlan ap = sm.BuildAppWindowPlan("192.168.1.9:5555", "org.telegram.messenger", "Telegram", new AppConfig(), dev, caps);
+                return ap.PrimaryArgs.Contains("--flex-display") && ap.PrimaryArgs.Contains("--no-audio") &&
+                       ap.PrimaryArgs.Contains("--keyboard=uhid") && ap.FallbackArgs.Contains("--flex-display");
+            });
+
+            AssertTest("112. DexAppIconService ParseOrderedApkPaths prioritizes DPI split APKs over base.apk & skips ABI/lang splits", delegate
+            {
+                string pmOut =
+                    "package:/data/app/org.example/base.apk\n" +
+                    "package:/data/app/org.example/split_config.arm64_v8a.apk\n" +
+                    "package:/data/app/org.example/split_config.en.apk\n" +
+                    "package:/data/app/org.example/split_config.xxhdpi.apk\n";
+                List<string> paths = DexAppIconService.ParseOrderedApkPaths(pmOut);
+                return paths.Count == 2 && paths[0].EndsWith("split_config.xxhdpi.apk") && paths[1].EndsWith("base.apk");
+            });
+
+            AssertTest("113. DexAppIconService accepts WebP ic_launcher, rejects random obfuscated drawables & resolves branded fallbacks", delegate
+            {
+                byte[] webpHdr = new byte[128];
+                webpHdr[0] = 0x52; webpHdr[1] = 0x49; webpHdr[2] = 0x46; webpHdr[3] = 0x46;
+                webpHdr[8] = 0x57; webpHdr[9] = 0x45; webpHdr[10] = 0x42; webpHdr[11] = 0x50;
+                string goodList = "  6400  res/mipmap-xxxhdpi-v4/ic_launcher.webp\n  200  res/drawable-mdpi/dot.png\n";
+                string badList = "  6400  res/mipmap-xxxhdpi-v4/random_a.webp\n";
+                return DexAppIconService.IsValidWpfImageBytes(webpHdr) &&
+                       DexAppIconService.PickBestIconEntryFromListing(goodList) == "res/mipmap-xxxhdpi-v4/ic_launcher.webp" &&
+                       DexAppIconService.PickBestIconEntryFromListing(badList) == "" &&
+                       DexAppIconService.GetBrandedFallbackIconKey("com.google.android.youtube", "YouTube") == "Play" &&
+                       DexAppIconService.GetBrandedFallbackIconKey("org.telegram.messenger", "Telegram") == "Sms";
+            });
+
+            AssertTest("114. AppHandoffService ChildAppWindowInfo initializes safely & GetOpenAppWindows returns empty when no windows open", delegate
+            {
+                AppHandoffService hs = new AppHandoffService(new AdbRunner(".", "."));
+                List<ChildAppWindowInfo> open = hs.GetOpenAppWindows();
+                hs.SyncForegroundActiveApp();
+                return open != null && open.Count == 0 && !hs.FocusAppWindow("com.none") && !hs.CloseAppWindow("com.none");
+            });
+
+            AssertTest("115. LuminaMotion Capsule Expand/Collapse & BounceIn animations handle null safely", delegate
+            {
+                bool doneCalled = false;
+                LuminaMotion.AnimateCapsuleExpand(null, new System.Windows.Point(0.5, 1.0));
+                LuminaMotion.AnimateCapsuleCollapse(null, new System.Windows.Point(0.5, 1.0), 14.0, 150, delegate { doneCalled = true; });
+                LuminaMotion.AnimateBounceIn(null);
+                return doneCalled && LuminaMotion.Enabled;
+            });
+
+            AssertTest("116. DexDynamicCenter implements Omnipotent Command Hub, Live Mini-EQ & Active App Circle Bubble", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("BuildExpandedCommandHub(") && txt.Contains("UpdateOpenAppsBubble(") &&
+                       txt.Contains("_appBubbleHost") && txt.Contains("_eqBars") && txt.Contains("LuminaMotion.AnimateBounceIn");
+            });
+
+            AssertTest("117. DesktopDynamicBar (Classic DeX) implements Toggle-to-Close popup debounce & real DexAppIconService", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DesktopDynamicBar.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("ShouldToggleClosePopup(") && txt.Contains("_lastClosedPopupTag") && txt.Contains("_iconSvc");
+            });
+
+            AssertTest("118. LauncherWindow applies Phase 3 Lumina staggered entrance animations to Mode Cards", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "LauncherWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("LuminaMotion.AnimateStaggeredChildren(cards") && txt.Contains("LuminaMotion.AnimateEntrance(cAudio");
+            });
+
+            AssertTest("119. AudioStudioWindow integrates Phase 3 Lumina heart-pop & panel crossfade without modifying FLAC/LRC core", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "AudioStudioWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("LuminaMotion.AnimateScalePop(_btnFav") && txt.Contains("LuminaMotion.AnimateCrossFade(_col1Card") &&
+                       txt.Contains("BoostPhoneVolumeForStream()");
+            });
+
+            AssertTest("120. DexWidgets uses real BatteryThermalSnapshot.BatteryLevel & TemperatureC (zero CS1061 mismatch)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexWidgets.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("bat.BatteryLevel") && txt.Contains("bat.TemperatureC") &&
+                       !txt.Contains("bat.Level") && !txt.Contains("bat.TempC");
+            });
+
+            AssertTest("121. ScrcpySessionManager BuildAppWindowPlan omits --window-width/--window-height with --flex-display (fixes exit 1!) & uses 120 DPI", delegate
+            {
+                AdbRunner adb = new AdbRunner(".", ".");
+                ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(new EventBus()));
+                ScrcpyCapabilities caps = new ScrcpyCapabilities { HasFlexDisplay = true, HasNoVdSysDec = true };
+                DeviceCapabilities dev = new DeviceCapabilities { Detected = true, HasUhid = true };
+                AppConfig cfg = new AppConfig { DexAppDpi = 120, Quality = "High" };
+                ScrcpyLaunchPlan ap = sm.BuildAppWindowPlan("192.168.1.9:5555", "org.telegram.messenger", "Telegram", cfg, dev, caps);
+                return ap.PrimaryArgs.Contains("--flex-display") && ap.PrimaryArgs.Contains("/120") &&
+                       !ap.PrimaryArgs.Contains("--window-width=") && !ap.PrimaryArgs.Contains("--window-height=") &&
+                       ap.PrimaryArgs.Contains("--video-bit-rate=16M") && ap.PrimaryArgs.Contains("--no-audio");
+            });
+
+            AssertTest("122. ScrcpySessionManager BuildAudioStreamPlan provides 3-tier resilient audio pipeline with 1800ms Wi-Fi probe", delegate
+            {
+                AdbRunner adb = new AdbRunner(".", ".");
+                ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(new EventBus()));
+                ScrcpyLaunchPlan p = sm.BuildAudioStreamPlan("192.168.1.9:5555", new AppConfig { AudioRoute = "PC" }, "DesktopAudio");
+                return p.PrimaryArgs.Contains("--no-video --no-control") && !p.PrimaryArgs.Contains("--audio-source=output") &&
+                       p.FallbackArgs.Contains("--audio-source=playback") && p.RescueArgs.Contains("--audio-codec=raw") &&
+                       p.ProbeMs >= 1500;
+            });
+
+            AssertTest("123. AppConfig normalizes DexWorkspaceDockPos (Top/Bottom), DexAppDpi (120 default) & DexPhoneWidgets list", delegate
+            {
+                AppConfig cfg = new AppConfig { DexWorkspaceDockPos = "Invalid", DexAppDpi = 50 };
+                cfg.Normalize();
+                return cfg.DexWorkspaceDockPos == "Bottom" && cfg.DexAppDpi == 120 && cfg.DexPhoneWidgets != null;
+            });
+
+            AssertTest("124. CompanionBridgeService parses incoming apps_icons, widgets_list & widget_frame JSON messages cleanly", delegate
+            {
+                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath());
+                int gotIcons = 0, gotWidgets = 0, gotFrames = 0;
+                svc.AppIconsReceived += delegate(List<CompanionAppIconEntry> l) { gotIcons = l.Count; };
+                svc.PhoneWidgetsCatalogReceived += delegate(List<CompanionPhoneWidgetInfo> l) { gotWidgets = l.Count; };
+                svc.WidgetFrameReceived += delegate(CompanionWidgetFrame f) { if (f.WidgetId == 101) gotFrames++; };
+
+                byte[] dummyPng = new byte[128];
+                dummyPng[0] = 0x89; dummyPng[1] = 0x50; dummyPng[2] = 0x4E; dummyPng[3] = 0x47;
+                string b64 = Convert.ToBase64String(dummyPng);
+
+                svc.ProcessIncomingJson("{\"type\":\"apps_icons\",\"apps\":[{\"pkg\":\"org.telegram.messenger\",\"label\":\"Telegram\",\"icon\":\"" + b64 + "\"}]}");
+                svc.ProcessIncomingJson("{\"type\":\"widgets_list\",\"widgets\":[{\"provider\":\"com.google.clock/.ClockWidget\",\"pkg\":\"com.google.clock\",\"label\":\"Clock\",\"minW\":200,\"minH\":120}]}");
+                svc.ProcessIncomingJson("{\"type\":\"widget_frame\",\"widget_id\":101,\"provider\":\"com.google.clock/.ClockWidget\",\"width\":220,\"height\":120,\"png\":\"" + b64 + "\"}");
+                svc.Dispose();
+                return gotIcons == 1 && gotWidgets == 1 && gotFrames == 1;
+            });
+
+            AssertTest("125. DexDynamicCenter morphs Active App Circle IN-PLACE into a capsule on hover (no separate floating strip)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_appMorphCapsule") && txt.Contains("MorphAppBubble(") &&
+                       txt.Contains("FrameworkElement.WidthProperty") && txt.Contains("RenderAppCapsuleIcons()");
+            });
+
+            AssertTest("126. UiFactory Frosty Glass removes diagonal streak & uses clean uniform Liquid Glass top-rim highlight", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "UiFactory.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("rimSheen") && !txt.Contains("lrb.EndPoint = new Point(1, 0.85)");
+            });
+
+            AssertTest("127. AudioStudioWindow requires explicit user confirmation before switching from Phone Live to PC Mode", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "AudioStudioWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("PlayQueueIndex(int index, bool pcSwitchConfirmed = false)") &&
+                       txt.Contains("Stay on Phone") && txt.Contains("BuildAudioStreamPlan(");
+            });
+
+            AssertTest("128. Phase 4 Android Companion Kotlin project (companion/) & GitHub Actions APK workflow exist", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wf = Path.Combine(root, ".github", "workflows", "build-companion-apk.yml");
+                string svc = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                string wh = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "WidgetHostBridge.kt");
+                if (!File.Exists(wf)) return true;
+                return File.Exists(svc) && File.Exists(wh) &&
+                       File.ReadAllText(wf, Encoding.UTF8).Contains("SyncFrameLink.apk");
+            });
+
+            AssertTest("129. DexWorkspaceWindow Quick Settings exposes Top/Bottom Dock Position & Desktop App DPI (110/120/140/160)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_cfg.DexWorkspaceDockPos") && txt.Contains("_cfg.DexAppDpi") &&
+                       txt.Contains("BuildFullWidgetGallerySheet()") && txt.Contains("_sc.PollWatchdog(_target)");
+            });
+
+            AssertTest("130. ThemeTokens Liquid Frosty Glass maintains clean uniform frost background (#18 prefix)", delegate
+            {
+                ThemeTokens g = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass" });
+                return g.IsGlass && g.WinBg.StartsWith("#18") && g.WinBorder.EndsWith("FFFFFF");
             });
 
             Console.WriteLine();

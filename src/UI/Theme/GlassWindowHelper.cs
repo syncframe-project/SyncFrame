@@ -34,6 +34,11 @@ namespace SyncFrame.UI.Theme
             win.Loaded += delegate(object s, RoutedEventArgs e)
             {
                 if (isGlass) RefreshClip(win, cornerRadius);
+                if (!string.Equals(win.Tag as string, "NoEntranceAnim", StringComparison.Ordinal))
+                {
+                    FrameworkElement shell = win.Content as FrameworkElement;
+                    if (shell != null) LuminaMotion.AnimateEntrance(shell, 12.0, 0.965, 220);
+                }
             };
 
             win.SizeChanged += delegate(object s, SizeChangedEventArgs e)

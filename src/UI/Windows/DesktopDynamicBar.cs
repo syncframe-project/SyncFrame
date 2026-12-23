@@ -44,6 +44,7 @@ namespace SyncFrame.UI.Windows
         private readonly PhoneQuickControlService _qsSvc;
         private readonly AdbFileSyncService _fileSvc;
         private readonly SyncFrame.Audio.AudioLibraryService _audSvc;
+        private readonly SyncFrame.UI.Dex.DexAppIconService _iconSvc;
         private readonly ThemeTokens _t;
         private readonly Border _mediaCovBox;
         private readonly StackPanel _mediaMiniPanel;
@@ -90,6 +91,9 @@ namespace SyncFrame.UI.Windows
         private QuickControlState _lastQs = new QuickControlState();
 
         private Window _activePopup;
+        private string _activePopupTag = "";
+        private string _lastClosedPopupTag = "";
+        private DateTime _lastClosedPopupAt = DateTime.MinValue;
 
         public string NextAction { get; private set; }
 
@@ -124,6 +128,7 @@ namespace SyncFrame.UI.Windows
             _qsSvc = new PhoneQuickControlService(adb);
             _fileSvc = new AdbFileSyncService(adb);
             _audSvc = new SyncFrame.Audio.AudioLibraryService(adb, _fileSvc, baseDir);
+            _iconSvc = new SyncFrame.UI.Dex.DexAppIconService(adb, _fileSvc, baseDir);
             _t = ThemeTokens.FromConfig(cfg);
             NextAction = "Exit";
 
@@ -818,9 +823,27 @@ namespace SyncFrame.UI.Windows
             });
         }
 
+        private bool ShouldToggleClosePopup(string tag)
+        {
+            if (_activePopup != null && string.Equals(_activePopupTag, tag, StringComparison.Ordinal))
+            {
+                CloseActivePopup();
+                return true;
+            }
+            if (string.Equals(_lastClosedPopupTag, tag, StringComparison.Ordinal) &&
+                (DateTime.UtcNow - _lastClosedPopupAt).TotalMilliseconds < 380.0)
+            {
+                _lastClosedPopupTag = "";
+                return true;
+            }
+            return false;
+        }
+
         private void OpenNotificationPopup(FrameworkElement anchor)
         {
+            if (ShouldToggleClosePopup("Notif")) return;
             CloseActivePopup();
+            _activePopupTag = "Notif";
             bool fa = (_cfg.Lang == "FA");
             Window pop = CreatePopupShell(360, 400);
             StackPanel root = new StackPanel { FlowDirection = AppStrings.Dir(_cfg.Lang) };
@@ -890,7 +913,9 @@ namespace SyncFrame.UI.Windows
 
         private void OpenQuickSettingsPopup(FrameworkElement anchor)
         {
+            if (ShouldToggleClosePopup("QS")) return;
             CloseActivePopup();
+            _activePopupTag = "QS";
             bool fa = (_cfg.Lang == "FA");
             double maxPopH = Math.Max(460, Math.Min(680, SystemParameters.WorkArea.Height - 52));
             Window pop = CreatePopupShell(362, maxPopH);
@@ -1073,6 +1098,18 @@ namespace SyncFrame.UI.Windows
             };
             root.Children.Add(bAutoHide);
 
+            Button bFullDesk = UiFactory.CreatePillButton(fa ? "🖼 ورود به میزکار کامل DeX (والپیپر و ویجت)" : "🖼 Switch to Full DeX Desktop Workspace", _t.Primary, _t.OnPrimary, 28, 9, 9.0);
+            bFullDesk.Margin = new Thickness(0, 6, 0, 0);
+            bFullDesk.Click += delegate
+            {
+                _cfg.DeskModeStyle = "Workspace";
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                pop.Close();
+                NextAction = "Desktop";
+                Close();
+            };
+            root.Children.Add(bFullDesk);
+
             Button bRotDex = UiFactory.CreatePillButton(fa ? "↻ چرخش DeX" : "↻ Rotate DeX", _t.SurfaceHigh, _t.Primary, 27, 9, 8.8);
             bRotDex.Margin = new Thickness(0, 6, 0, 0);
             bRotDex.ToolTip = fa ? "تغییر افقی/عمودی رزولوشن دسکتاپ" : "Swap DeX Landscape / Portrait aspect ratio";
@@ -1145,8 +1182,17 @@ namespace SyncFrame.UI.Windows
             pop.Topmost = true;
             pop.ShowInTaskbar = false;
             pop.FontFamily = new FontFamily("Segoe UI, Tahoma");
-            pop.Deactivated += delegate { try { pop.Close(); } catch { } };
-            pop.Closed += delegate { if (_activePopup == pop) _activePopup = null; };
+            string capTag = _activePopupTag;
+            pop.Deactivated += delegate
+            {
+                _lastClosedPopupTag = capTag;
+                _lastClosedPopupAt = DateTime.UtcNow;
+                try { pop.Close(); } catch { }
+            };
+            pop.Closed += delegate
+            {
+                if (_activePopup == pop) { _activePopup = null; _activePopupTag = ""; }
+            };
             return pop;
         }
 
@@ -1169,11 +1215,14 @@ namespace SyncFrame.UI.Windows
         private void CloseActivePopup()
         {
             if (_activePopup != null) { try { _activePopup.Close(); } catch { } _activePopup = null; }
+            _activePopupTag = "";
         }
 
         private void OpenRecentAppsPopup(FrameworkElement anchor)
         {
+            if (ShouldToggleClosePopup("Recents")) return;
             CloseActivePopup();
+            _activePopupTag = "Recents";
             bool fa = (_cfg.Lang == "FA");
             Window pop = CreatePopupShell(365, 420);
             StackPanel root = new StackPanel { FlowDirection = AppStrings.Dir(_cfg.Lang) };

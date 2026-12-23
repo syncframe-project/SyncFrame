@@ -1,0 +1,16 @@
+# Runtime & user personal files
+app/syncframe_config.json
+app/syncframe_error.log
+app/logs/
+app/audio_cache/
+app/backups/
+SyncFrame_BugReport_*.md
+SHA256SUMS.txt
+dev/SyncFrame.Tests.exe
+
+# Third-party binaries (not tracked in Git source)
+app/bin/*.exe
+app/bin/*.dll
+app/bin/scrcpy-server
+*.exe
+!SyncFrame.exe

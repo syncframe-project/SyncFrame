@@ -42,11 +42,11 @@ namespace SyncFrame.Core.Scrcpy
             }
             else if (picked == "High")
             {
-                bitrateFps = mode == "Desktop" ? "--video-bit-rate=10M --max-fps=60" : "--video-bit-rate=12M --max-fps=60";
+                bitrateFps = mode == "Desktop" ? "--video-bit-rate=16M --max-fps=60" : "--video-bit-rate=14M --max-fps=60";
             }
             else
             {
-                bitrateFps = "--video-bit-rate=6M --max-fps=60";
+                bitrateFps = mode == "Desktop" ? "--video-bit-rate=10M --max-fps=60" : "--video-bit-rate=8M --max-fps=60";
             }
 
             bool applyMtk = cfg.MtkAutoFix && dev.IsMediaTek;

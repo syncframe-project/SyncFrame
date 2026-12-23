@@ -9,6 +9,21 @@ using SyncFrame.Core.Scrcpy;
 
 namespace SyncFrame.Services
 {
+    public class ChildAppWindowInfo
+    {
+        public string PackageName { get; set; }
+        public string Label { get; set; }
+        public ScrcpySessionManager Session { get; set; }
+        public DateTime LastActiveUtc { get; set; }
+
+        public ChildAppWindowInfo()
+        {
+            PackageName = "";
+            Label = "";
+            LastActiveUtc = DateTime.UtcNow;
+        }
+    }
+
     public class RunningTaskInfo
     {
         public int TaskId { get; set; }
@@ -19,7 +34,8 @@ namespace SyncFrame.Services
     public class AppHandoffService
     {
         private readonly AdbRunner _adb;
-        private readonly List<ScrcpySessionManager> _childWindows = new List<ScrcpySessionManager>();
+        private readonly List<ChildAppWindowInfo> _childWindows = new List<ChildAppWindowInfo>();
+        private readonly object _childLock = new object();
 
         public int ChildWindowCount { get { PruneDeadChildren(); return _childWindows.Count; } }
 
@@ -151,38 +167,146 @@ namespace SyncFrame.Services
         public bool SpawnIndependentAppWindow(string target, string pkg, string label, AppConfig cfg, DeviceCapabilities dev, ScrcpyCapabilities scCaps)
         {
             PruneDeadChildren();
-            if (_childWindows.Count >= 4) return false; // Safe encoder limit
+            if (!string.IsNullOrWhiteSpace(pkg) && FocusAppWindow(pkg))
+            {
+                return true; // Already open -> bring straight to foreground!
+            }
+            lock (_childLock)
+            {
+                if (_childWindows.Count >= 6) return false; // Safe encoder limit
+            }
 
             SessionFsm childFsm = new SessionFsm(null);
             ScrcpySessionManager childSc = new ScrcpySessionManager(_adb, childFsm);
             ScrcpyLaunchPlan plan = childSc.BuildAppWindowPlan(target, pkg, label, cfg, dev, scCaps);
             if (childSc.Launch(plan, true))
             {
-                _childWindows.Add(childSc);
+                lock (_childLock)
+                {
+                    _childWindows.Add(new ChildAppWindowInfo
+                    {
+                        PackageName = pkg ?? "",
+                        Label = string.IsNullOrWhiteSpace(label) ? (pkg ?? "App") : label.Trim(),
+                        Session = childSc,
+                        LastActiveUtc = DateTime.UtcNow
+                    });
+                }
                 return true;
             }
             return false;
         }
 
+        public List<ChildAppWindowInfo> GetOpenAppWindows()
+        {
+            PruneDeadChildren();
+            lock (_childLock)
+            {
+                List<ChildAppWindowInfo> copy = new List<ChildAppWindowInfo>(_childWindows);
+                copy.Sort(delegate(ChildAppWindowInfo a, ChildAppWindowInfo b) { return b.LastActiveUtc.CompareTo(a.LastActiveUtc); });
+                return copy;
+            }
+        }
+
+        public bool FocusAppWindow(string packageName)
+        {
+            if (string.IsNullOrWhiteSpace(packageName)) return false;
+            ChildAppWindowInfo hit = null;
+            lock (_childLock)
+            {
+                for (int i = 0; i < _childWindows.Count; i++)
+                {
+                    if (string.Equals(_childWindows[i].PackageName, packageName, StringComparison.OrdinalIgnoreCase) &&
+                        _childWindows[i].Session != null && _childWindows[i].Session.IsRunning)
+                    {
+                        hit = _childWindows[i];
+                        hit.LastActiveUtc = DateTime.UtcNow;
+                        break;
+                    }
+                }
+            }
+            if (hit == null) return false;
+            try
+            {
+                IntPtr h = hit.Session.MainWindowHandle;
+                if (h != IntPtr.Zero)
+                {
+                    if (SyncFrame.Core.Native.Win32Native.IsIconic(h))
+                        SyncFrame.Core.Native.Win32Native.ShowWindow(h, SyncFrame.Core.Native.Win32Native.SW_RESTORE);
+                    SyncFrame.Core.Native.Win32Native.SetForegroundWindow(h);
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        public bool CloseAppWindow(string packageName)
+        {
+            if (string.IsNullOrWhiteSpace(packageName)) return false;
+            ChildAppWindowInfo hit = null;
+            lock (_childLock)
+            {
+                for (int i = _childWindows.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(_childWindows[i].PackageName, packageName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hit = _childWindows[i];
+                        _childWindows.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+            if (hit == null) return false;
+            try { if (hit.Session != null) hit.Session.Stop(true); } catch { }
+            return true;
+        }
+
+        public void SyncForegroundActiveApp()
+        {
+            try
+            {
+                IntPtr fg = SyncFrame.Core.Native.Win32Native.GetForegroundWindow();
+                if (fg == IntPtr.Zero) return;
+                lock (_childLock)
+                {
+                    for (int i = 0; i < _childWindows.Count; i++)
+                    {
+                        ChildAppWindowInfo c = _childWindows[i];
+                        if (c.Session != null && c.Session.IsRunning && c.Session.MainWindowHandle == fg)
+                        {
+                            c.LastActiveUtc = DateTime.UtcNow;
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
         public void PruneDeadChildren()
         {
-            for (int i = _childWindows.Count - 1; i >= 0; i--)
+            lock (_childLock)
             {
-                if (!_childWindows[i].IsRunning)
+                for (int i = _childWindows.Count - 1; i >= 0; i--)
                 {
-                    _childWindows[i].Stop(true);
-                    _childWindows.RemoveAt(i);
+                    if (_childWindows[i].Session == null || !_childWindows[i].Session.IsRunning)
+                    {
+                        try { if (_childWindows[i].Session != null) _childWindows[i].Session.Stop(true); } catch { }
+                        _childWindows.RemoveAt(i);
+                    }
                 }
             }
         }
 
         public void CloseAllChildWindows()
         {
-            for (int i = 0; i < _childWindows.Count; i++)
+            lock (_childLock)
             {
-                try { _childWindows[i].Stop(true); } catch { }
+                for (int i = 0; i < _childWindows.Count; i++)
+                {
+                    try { if (_childWindows[i].Session != null) _childWindows[i].Session.Stop(true); } catch { }
+                }
+                _childWindows.Clear();
             }
-            _childWindows.Clear();
         }
     }
 }

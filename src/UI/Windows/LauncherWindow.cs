@@ -253,6 +253,11 @@ namespace SyncFrame.UI.Windows
 
             Content = UiFactory.CreateGlassShell(_t, new Thickness(20, 18, 20, 15), root);
             GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
+            Loaded += delegate
+            {
+                LuminaMotion.AnimateStaggeredChildren(cards, 30, 6);
+                LuminaMotion.AnimateEntrance(cAudio, 12.0, 0.96, 250);
+            };
         }
 
         private void BuildHistoryChips()

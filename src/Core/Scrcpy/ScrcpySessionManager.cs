@@ -204,18 +204,55 @@ namespace SyncFrame.Core.Scrcpy
             string awake = (sc != null && sc.HasKeepActive) ? "--keep-active" : "--stay-awake";
             string safeLabel = string.IsNullOrEmpty(appLabel) ? packageName : appLabel.Replace("\"", "");
             string isolateApp = (sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "";
-            // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX window already forwards all phone audio!
-            // Without --no-audio, two concurrent scrcpy audio streams cause 2x playback speed on Android.
-            string tail = awake + " --no-audio --window-width=900 --window-height=620 --window-title=\"" + safeLabel + " (SyncFrame)\"";
+            string uhid = (dev != null && dev.HasUhid) ? " --keyboard=uhid" : "";
+            bool useFlex = (sc != null && sc.HasFlexDisplay);
+            int dpi = (cfg != null && cfg.DexAppDpi >= 100 && cfg.DexAppDpi <= 240) ? cfg.DexAppDpi : 120;
+
+            // IMPORTANT: scrcpy forbids --window-width/--window-height when --flex-display is enabled!
+            // With --flex-display, configure initial size via --new-display=WxH/DPI; dragging edges or pressing Maximize/Alt+F
+            // dynamically resizes the Android Virtual Display edge-to-edge at sharp desktop DPI (e.g. 120 DPI -> 12+ rows in Telegram)!
+            int monW = Win32Native.GetSystemMetrics(0);
+            int monH = Win32Native.GetSystemMetrics(1);
+            if (monW < 1280 || monH < 720) { monW = 1920; monH = 1080; }
+            int initW = (Math.Max(1024, Math.Min(1360, (int)(monW * 0.68))) / 8) * 8;
+            int initH = (Math.Max(640, Math.Min(860, (int)(monH * 0.72))) / 8) * 8;
+
+            string dispPrimary = useFlex
+                ? ("--new-display=" + initW + "x" + initH + "/" + dpi + " --flex-display")
+                : ("--new-display=" + ((monW / 8) * 8) + "x" + ((monH / 8) * 8) + "/" + dpi);
+            string winSizeArg = useFlex ? "" : (" --window-width=" + initW + " --window-height=" + initH);
+
+            // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
+            string tail = awake + uhid + " --no-audio" + winSizeArg + " --window-title=\"" + safeLabel + " (SyncFrame)\"";
 
             return new ScrcpyLaunchPlan
             {
                 Mode = "AppWindow",
-                PrimaryArgs = connFlag + " --new-display=1280x880/180" + isolateApp + " --start-app=" + packageName + " " + q.PrimaryVideoArgs + " " + tail,
-                FallbackArgs = connFlag + " --new-display=1280x880/180" + isolateApp + " --start-app=" + packageName + " " + q.SafeH264Args + " " + tail,
-                RescueArgs = connFlag + " --new-display=1024x720/160" + isolateApp + " --start-app=" + packageName + " " + q.Rescue720Args + " " + tail,
+                PrimaryArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=" + packageName + " " + q.PrimaryVideoArgs + " " + tail,
+                FallbackArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=" + packageName + " " + q.SafeH264Args + " " + tail,
+                RescueArgs = connFlag + " --new-display=1280x720/" + dpi + isolateApp + " --start-app=" + packageName + " " + q.Rescue720Args + " " + awake + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
                 HideWindow = false,
-                ProbeMs = 500
+                ProbeMs = 650
+            };
+        }
+
+        /// <summary>
+        /// Resilient 3-tier audio-only scrcpy streaming plan for DeX Workspace & Pro Audio Studio.
+        /// Uses native default audio pipeline first (no brittle flags), escalates to playback+dup, then raw PCM,
+        /// with an 1800ms Wi-Fi handshake probe so failures are caught immediately instead of dying silently!
+        /// </summary>
+        public ScrcpyLaunchPlan BuildAudioStreamPlan(string target, AppConfig cfg, string modeName = "Audio")
+        {
+            string connFlag = target.Contains(":") ? ("--tcpip=" + target) : ("-s " + target);
+            string dupArg = (cfg != null && cfg.AudioRoute == "Both") ? " --audio-dup" : "";
+            return new ScrcpyLaunchPlan
+            {
+                Mode = modeName,
+                PrimaryArgs = connFlag + " --no-video --no-control --audio-buffer=80" + dupArg,
+                FallbackArgs = connFlag + " --no-video --no-control --audio-source=playback --audio-dup --audio-buffer=80",
+                RescueArgs = connFlag + " --no-video --no-control --audio-codec=raw --audio-buffer=100",
+                HideWindow = true,
+                ProbeMs = 1800
             };
         }
 

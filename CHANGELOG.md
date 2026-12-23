@@ -1,20 +1,22 @@
 # Changelog
 
-## v0.1.0 (2026-12-23) — Release Candidate: Zero-Battery Instant Clipboard Tunnel, DeX Auto-Hide & Notification Click-Launch, Audio 0dB Boost & Online Visualizer
-### Release Highlights
-- **Version Pinned to `v0.1.0`** across binaries, build scripts, and unit tests.
-- **Zero-Battery, Instant (<10ms) Two-Way Clipboard Sync (`ClipboardSyncService.cs`, `Win32Native.cs`, `SyncHubWindow.cs`):**
-  - Built a headless **control-only `scrcpy-server` clipboard tunnel** (`video=false audio=false control=true clipboard_autosync=true`) over Direct ADB TCP 5037 (`localabstract:scrcpy_<scid>`) paired with native Win32 **`AddClipboardFormatListener` (`WM_CLIPBOARDUPDATE`)**.
-  - Works natively on Android 17 (POCO F5) with **0% polling, 0% video/audio battery drain**, instant PC → Phone & Phone → PC sync across ALL modes, and reliable manual Pull/Push buttons in Sync mode!
-- **Eco Low-Battery Sync Mode + Full-Speed File Transfer (`SyncHubWindow.cs`, `AdbFileSyncService.cs`):**
-  - Reduced idle Sync polling to `10s` and automatically pauses background polling during active file transfers (`IsAnyTransferActive` / `VirtualDragOutService.IsTransferActive`) so 100% of Wi-Fi throughput goes to transfers.
-- **DeX Auto-Hide Dynamic Bar + Always-Visible Lyrics Capsule + Notification Click-Launch (`DesktopDynamicBar.cs`, `WindowsNotificationBridge.cs`):**
-  - Dynamic Bar automatically hides when the mouse leaves and smoothly reveals when hovering toward the Top/Bottom DeX edge (with an optional Quick Settings toggle).
-  - The floating **Lyrics Capsule (`_dexLyricWin`)** stays ALWAYS visible independently and glides smoothly below the bar on hover.
-  - Clicking any phone notification in **Windows Notification Center** (`BalloonTipClicked`) immediately launches that app in a brand-new independent DeX window (`--no-audio`).
-- **Audio Studio Polish (`AudioStudioWindow.cs`):**
-  - **Heart (`♥`) Button** moved cleanly to the **top-left corner of the Cover**.
-  - **First-Click Play Fixed in Phone Live Mode:** Automatically ensures/starts `scrcpy` audio stream on first Play click and uses explicit `cmd media_session dispatch play/pause` (`keyevent 126/127`) + wakes selected phone player if idle.
-  - **Full-Loudness Streaming Volume (YouTube / Deezer / Spotify):** Automatically boosts phone media volume to 100% (`0dB`) while streaming exclusively to PC (phone speaker stays muted), upgrades opus bitrate to `256K`, lets Mouse-Wheel control phone volume in Phone Live mode, and restores original phone volume on exit!
-  - **Simple Animated Equalizer Visualizer (Online Services Only):** Displays a sleek 9-bar animated theme-matched equalizer visualizer when an online streaming service has no cover art, keeping the standard fallback icon for local files.
-- **90 Compiled C# Unit Tests Passing (`90 Passed, 0 Failed`).**
+## v0.1.1 (2026-12-23) — Phase 4 Complete: SyncFrame Link Companion (Real Phone Widgets & 100% Exact Icons), Liquid Frosty Glass, Top/Bottom Dock, 120 DPI Flex Fullscreen & Resilient Audio
+### Critical Fixes & Phase 4 Upgrades
+- **Fixed AppWindow Resize, Blurriness & Telegram 5-Row Density (`ScrcpySessionManager.cs`, `EncoderProfiles.cs`):**
+  - Root cause found in logs: `scrcpy 5.2` exited with code 1 because `--window-width`/`--window-height` cannot be combined with `--flex-display`, forcing fallback to blurry 720p Rescue mode!
+  - Removed `--window-width`/`--window-height` when `--flex-display` is active, set sharp desktop density (**`120 DPI` default**, switchable between **`110 / 120 / 140 / 160 DPI`** in DeX Quick Settings so Telegram shows 12+ chat rows like desktop!), and boosted High desktop bitrate to **`16 Mbps`**.
+- **Fixed Missing Audio on PC (`ScrcpySessionManager.cs`, `DexWorkspaceWindow.cs`, `AudioStudioWindow.cs`):**
+  - Replaced brittle `--audio-source=output --audio-bit-rate=...` with unified 3-tier **`BuildAudioStreamPlan`** (`native default -> playback+dup -> raw PCM`), raised Wi-Fi probe to `1800ms`, and wired automatic audio Watchdog recovery in DeX!
+- **Fixed Audio Studio Auto-Switching to PC Mode (`AudioStudioWindow.cs`):**
+  - In `Phone Live` mode, clicking any track/Play NEVER silently switches to PC Mode — it prompts via themed dialog first and stays on Phone Live unless explicitly confirmed!
+- **True Liquid Frosty Glass (`UiFactory.cs`, `ThemeTokens.cs`):**
+  - Removed the diagonal gradient streak & dark band behind Frosty Glass windows, replacing it with a clean, uniform frost tint and delicate top-rim specular highlight.
+- **Top / Bottom 3-Capsule Dock Position (`DexWorkspaceWindow.cs`):**
+  - Switch all 3 floating DeX capsules between **Bottom** and **Top** in Quick Settings or Right-Click menu (morphing sheets & Lyrics Capsule adapt automatically!).
+- **In-Place Morphing Active App Circle → Capsule (`DexDynamicCenter.cs`):**
+  - Hovering over the Active App Circle beside the Dynamic Bar smoothly expands **the circle itself** horizontally into a unified glass capsule displaying all open app icons (left-click to focus, right-click to close) and contracts seamlessly back on leave!
+- **Phase 4 — Optional Android Companion App (`companion/`) + GitHub Actions Auto-APK Workflow (`.github/workflows/build-companion-apk.yml`) + Windows Bridge (`CompanionBridgeService.cs`):**
+  - Complete Kotlin Android project (`com.syncframe.link`) built automatically on GitHub Actions into `SyncFrameLink.apk` (zero Android Studio required!).
+  - Delivers **100% exact native Android `PackageManager` app icons** + **Real Android Phone Widgets (`AppWidgetHost`)** rendered live on the DeX Desktop with click forwarding!
+  - Tightened zero-APK fallback icon filter so random obfuscated drawables are never shown as wrong app icons.
+- **130 Compiled C# Unit Tests Passing (`130 Passed, 0 Failed`).**

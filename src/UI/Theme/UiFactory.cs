@@ -221,21 +221,18 @@ namespace SyncFrame.UI.Theme
             Grid g = new Grid();
             if (t.IsGlass && enableSheen)
             {
-                // Luminous diagonal prismatic light-beam refraction across frosted crystal glass!
-                Border beam = new Border();
-                beam.CornerRadius = new CornerRadius(rad);
-                beam.IsHitTestVisible = false;
-                LinearGradientBrush lrb = new LinearGradientBrush();
-                lrb.StartPoint = new Point(0, 0);
-                lrb.EndPoint = new Point(1, 0.85);
-                lrb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#4AFFFFFF"), 0.0));
-                lrb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(t.PrimaryBeam ?? "#488B5CF6"), 0.25));
-                lrb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"), 0.55));
-                lrb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#18FFFFFF"), 0.80));
-                lrb.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"), 1.0));
+                // Clean, uniform Liquid Frosty Glass top-edge specular highlight (NO harsh diagonal gradient or dark band!)
+                Border rimSheen = new Border();
+                rimSheen.CornerRadius = new CornerRadius(rad, rad, 0, 0);
+                rimSheen.Height = 28;
+                rimSheen.VerticalAlignment = VerticalAlignment.Top;
+                rimSheen.IsHitTestVisible = false;
+                LinearGradientBrush lrb = new LinearGradientBrush { StartPoint = new Point(0.5, 0.0), EndPoint = new Point(0.5, 1.0) };
+                lrb.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), 0.0));
+                lrb.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0));
                 lrb.Freeze();
-                beam.Background = lrb;
-                g.Children.Add(beam);
+                rimSheen.Background = lrb;
+                g.Children.Add(rimSheen);
             }
 
             Border contentPad = new Border { Padding = padding, Child = child };
@@ -296,6 +293,8 @@ namespace SyncFrame.UI.Theme
                     }
                     catch { }
                 };
+                // Subtle Lumina tactile micro-spring on Frosty Glass buttons (zero layout shift!)
+                LuminaMotion.AttachInteractiveSpring(b, 1.022, 0.965);
                 return;
             }
             ScaleTransform st = new ScaleTransform(1.0, 1.0);

@@ -170,6 +170,26 @@ namespace SyncFrame.Services
         private string _lastSyncedText = "";
         private string _latestPhoneText = "";
         private DateTime _ignoreWinEventUntil = DateTime.MinValue;
+        private static readonly object _histLock = new object();
+        private static readonly System.Collections.Generic.List<string> _recentClips = new System.Collections.Generic.List<string>();
+
+        public static System.Collections.Generic.List<string> GetRecentHistory()
+        {
+            lock (_histLock) { return new System.Collections.Generic.List<string>(_recentClips); }
+        }
+
+        public static void RecordClipHistory(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            string clean = text.Trim();
+            if (clean.Length > 260) clean = clean.Substring(0, 260);
+            lock (_histLock)
+            {
+                _recentClips.RemoveAll(delegate(string s) { return string.Equals(s, clean, StringComparison.Ordinal); });
+                _recentClips.Insert(0, clean);
+                while (_recentClips.Count > 5) _recentClips.RemoveAt(_recentClips.Count - 1);
+            }
+        }
 
         public bool IsTunnelConnected { get { return _tunnelConnected; } }
         public string LatestPhoneText { get { return _latestPhoneText; } }
@@ -266,9 +286,10 @@ namespace SyncFrame.Services
             {
                 ok = _fallbackSvc.WritePhoneClipboard(_target, text);
             }
-            if (ok && OnClipboardEvent != null)
+            if (ok)
             {
-                try { OnClipboardEvent("PcToPhone", text); } catch { }
+                RecordClipHistory(text);
+                if (OnClipboardEvent != null) { try { OnClipboardEvent("PcToPhone", text); } catch { } }
             }
             return ok;
         }
@@ -478,6 +499,7 @@ namespace SyncFrame.Services
                                     {
                                         _ignoreWinEventUntil = DateTime.UtcNow.AddMilliseconds(450);
                                         Clipboard.SetText(capText);
+                                        RecordClipHistory(capText);
                                         if (OnClipboardEvent != null) OnClipboardEvent("PhoneToPc", capText);
                                     }
                                     catch { }

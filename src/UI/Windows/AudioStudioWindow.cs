@@ -519,7 +519,7 @@ namespace SyncFrame.UI.Windows
             _btnFav.HorizontalAlignment = HorizontalAlignment.Left;
             _btnFav.VerticalAlignment = VerticalAlignment.Top;
             _btnFav.Margin = new Thickness(11, 11, 0, 0);
-            _btnFav.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; ToggleCurrentTrackFavorite(); };
+            _btnFav.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; LuminaMotion.AnimateScalePop(_btnFav, 1.20, 180); ToggleCurrentTrackFavorite(); };
 
             coverWrap.Children.Add(_coverGlow);
             coverWrap.Children.Add(_coverFallback);
@@ -854,10 +854,12 @@ namespace SyncFrame.UI.Windows
             _prevLibOpen = lib;
 
             _col1Card.Visibility = lib ? Visibility.Visible : Visibility.Collapsed;
+            if (lib) LuminaMotion.AnimateCrossFade(_col1Card, 190);
             _colDefLib.Width = lib ? new GridLength(libPanelPx - 12.0) : new GridLength(0);
             _colDefGap1.Width = lib ? new GridLength(12) : new GridLength(0);
 
             _col3Card.Visibility = lyr ? Visibility.Visible : Visibility.Collapsed;
+            if (lyr) LuminaMotion.AnimateCrossFade(_col3Card, 190);
             _colDefLyrics.Width = lyr ? new GridLength(lyrPanelPx - 12.0) : new GridLength(0);
             _colDefGap2.Width = lyr ? new GridLength(12) : new GridLength(0);
 
@@ -1030,7 +1032,7 @@ namespace SyncFrame.UI.Windows
                     Button bPlayRec = UiFactory.CreatePillButton("▶", _t.Primary, _t.OnPrimary, 23, 8, 9.0);
                     bPlayRec.Width = 26; bPlayRec.Padding = new Thickness(0);
                     bPlayRec.ToolTip = fa ? "پخش ۱۰ آهنگ اخیر" : "Play Recently Played";
-                    bPlayRec.Click += delegate { if (recents.Count > 0) { _queue = new List<AudioTrack>(recents); PlayQueueIndex(0); } };
+                    bPlayRec.Click += delegate { if (recents.Count > 0) { _queue = new List<AudioTrack>(recents); PlayQueueIndex(0, true); } };
                     Grid.SetColumn(bPlayRec, 1);
                     recHdr.Children.Add(bPlayRec);
 
@@ -1343,7 +1345,7 @@ namespace SyncFrame.UI.Windows
             _txtLibStatus.Text = "✓ Added " + added + " tracks to " + pl.Name;
         }
 
-        private void PlayQueueIndex(int index)
+        private void PlayQueueIndex(int index, bool pcSwitchConfirmed = false)
         {
             if (_queue == null || _queue.Count == 0) return;
             if (index < 0) index = _queue.Count - 1;
@@ -1351,13 +1353,32 @@ namespace SyncFrame.UI.Windows
             _queueIndex = index;
             AudioTrack tr = _queue[_queueIndex];
 
-            _isOnlineServiceTrack = false;
             if (!_cfg.AudioPlayOnPc)
             {
+                if (!pcSwitchConfirmed)
+                {
+                    bool isFa = (_cfg.Lang == "FA");
+                    string msg = isFa
+                        ? string.Format("حالت فعلی «پخش از گوشی» است. آیا می‌خواهید آهنگ «{0}» روی سیستم کش شود و به «پخش PC» منتقل شوید؟", tr.Title)
+                        : string.Format("You are in Phone Live mode. Cache "{0}" on this PC and switch to PC Mode?", tr.Title);
+                    if (!UiFactory.ShowConfirmDialog(this, _cfg, _t, isFa ? "تغییر به پخش روی سیستم" : "Switch to PC Playback", msg, isFa ? "بله، کش و پخش روی سیستم" : "Cache & Play on PC", isFa ? "نه، روی گوشی بمان" : "Stay on Phone"))
+                    {
+                        // User chose to stay in Phone Live mode — ensure audio stream stays active without switching to PC!
+                        if (!_sc.IsRunning) StartPhoneAudioStream();
+                        _adb.RunShellAsync(_target, "cmd media_session dispatch play 2>/dev/null || input keyevent 126");
+                        return;
+                    }
+                }
+                _isOnlineServiceTrack = false;
                 _cfg.AudioPlayOnPc = true;
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
                 _btnEngine.Content = (_cfg.Lang == "FA") ? "💻 پخش PC" : "💻 PC Mode";
                 _sc.Stop(true);
                 RestorePhoneVolumeIfBoosted();
+            }
+            else
+            {
+                _isOnlineServiceTrack = false;
             }
 
             int reqId = Interlocked.Increment(ref _playRequestSeq);
@@ -1936,17 +1957,7 @@ namespace SyncFrame.UI.Windows
         private void StartPhoneAudioStream()
         {
             if (_isClosed) return;
-            string connFlag = _target.Contains(":") ? ("--tcpip=" + _target) : ("-s " + _target);
-            string dupArg = (_cfg.AudioRoute == "Both") ? " --audio-dup" : "";
-            ScrcpyLaunchPlan plan = new ScrcpyLaunchPlan
-            {
-                Mode = "Audio",
-                PrimaryArgs = connFlag + " --no-video --no-window --audio-source=output --audio-codec=opus --audio-bit-rate=256K --audio-buffer=60" + dupArg,
-                FallbackArgs = connFlag + " --no-video --no-window --audio-source=output --audio-codec=raw --audio-buffer=60",
-                RescueArgs = connFlag + " --no-video --no-window",
-                HideWindow = true,
-                ProbeMs = 520
-            };
+            ScrcpyLaunchPlan plan = _sc.BuildAudioStreamPlan(_target, _cfg, "Audio");
             ThreadPool.QueueUserWorkItem(delegate
             {
                 BoostPhoneVolumeForStream();

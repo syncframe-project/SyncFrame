@@ -18,6 +18,7 @@ namespace SyncFrame.UI.Windows
         private readonly CheckBox _chkH265;
         private readonly CheckBox _chkMtk;
         private readonly CheckBox _chkThermal;
+        private readonly CheckBox _chkDexWorkspace;
         private readonly CheckBox _chkIsolatedVd;
         private readonly CheckBox _chkScreenOff;
         private readonly CheckBox _chkBorderless;
@@ -148,6 +149,7 @@ namespace SyncFrame.UI.Windows
             StackPanel opts = new StackPanel();
             _chkMtk = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptMtk"), cfg.MtkAutoFix, true);
             _chkThermal = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptThermal"), cfg.ThermalGuard, true);
+            _chkDexWorkspace = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptDexWorkspace"), cfg.DeskModeStyle == "Workspace", true);
             _chkIsolatedVd = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptIsolatedVd"), cfg.DeskIsolatedVd, true);
             _chkH265 = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptH265"), cfg.UseH265, true);
             _chkScreenOff = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptScreenOff"), cfg.ScreenOff);
@@ -158,6 +160,7 @@ namespace SyncFrame.UI.Windows
             _chkQuietLog = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptQuietLog"), cfg.QuietLog);
             opts.Children.Add(_chkMtk);
             opts.Children.Add(_chkThermal);
+            opts.Children.Add(_chkDexWorkspace);
             opts.Children.Add(_chkIsolatedVd);
             opts.Children.Add(_chkH265);
             opts.Children.Add(_chkScreenOff);
@@ -194,6 +197,7 @@ namespace SyncFrame.UI.Windows
         {
             _cfg.MtkAutoFix = _chkMtk.IsChecked == true;
             _cfg.ThermalGuard = _chkThermal.IsChecked == true;
+            _cfg.DeskModeStyle = (_chkDexWorkspace.IsChecked == true) ? "Workspace" : "ClassicBar";
             _cfg.DeskIsolatedVd = _chkIsolatedVd.IsChecked == true;
             _cfg.UseH265 = _chkH265.IsChecked == true;
             _cfg.ScreenOff = _chkScreenOff.IsChecked == true;

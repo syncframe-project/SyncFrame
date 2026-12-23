@@ -1,4 +1,4 @@
-﻿# SyncFrame Next-Gen (v0.1.0 - Phase 3 Complete) Zero-VS Native C# WPF Builder & Test Runner
+﻿# SyncFrame Next-Gen (v0.1.1 - Phase 3 Complete) Zero-VS Native C# WPF Builder & Test Runner
 param([switch]$SkipTests)
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +40,7 @@ $audioFiles = @(Get-ChildItem (Join-Path $SrcDir "Audio")    -Filter "*.cs" -Rec
 $uiFiles    = @(Get-ChildItem (Join-Path $SrcDir "UI")       -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
 $allAppSrc  = $coreFiles + $svcFiles + $audioFiles + $uiFiles
 
-Write-Host "=== Building SyncFrame v0.1.0 (Native C# WPF, $($allAppSrc.Count) source files) ===" -ForegroundColor Cyan
+Write-Host "=== Building SyncFrame v0.1.1 (Native C# WPF, $($allAppSrc.Count) source files) ===" -ForegroundColor Cyan
 
 $asmInfo = Join-Path $env:TEMP ("SyncFrameAsm_" + [Guid]::NewGuid().ToString("N") + ".cs")
 try {
@@ -49,8 +49,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("SyncFrame")]
 [assembly: AssemblyProduct("SyncFrame")]
 [assembly: AssemblyDescription("Next-Gen Zero-Install Android to Windows Companion Suite")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyFileVersion("0.1.1.0")]
 '@
     [IO.File]::WriteAllText($asmInfo, $asmSrc, [Text.Encoding]::UTF8)
 
@@ -67,14 +67,9 @@ using System.Reflection;
 
     # 2. Build & run compiled C# Unit Tests (SyncFrame.Tests.exe)
     if (-not $SkipTests) {
-        $testSrc = @(
-            (Join-Path $RootDir "tests\SyncFrameTests.cs"),
-            (Join-Path $SrcDir "UI\Theme\ThemeTokens.cs"),
-            (Join-Path $SrcDir "UI\Theme\AppStrings.cs"),
-            (Join-Path $SrcDir "UI\Theme\VectorIcons.cs"),
-            (Join-Path $SrcDir "UI\Theme\GlassWindowHelper.cs"),
-            (Join-Path $SrcDir "UI\Theme\UiFactory.cs")
-        ) + $coreFiles + $svcFiles + $audioFiles
+        $themeFiles = @(Get-ChildItem (Join-Path $SrcDir "UI\Theme") -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
+        $dexFiles   = @(Get-ChildItem (Join-Path $SrcDir "UI\Dex")   -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
+        $testSrc = @((Join-Path $RootDir "tests\SyncFrameTests.cs")) + $themeFiles + $dexFiles + $coreFiles + $svcFiles + $audioFiles
         $testArgs = @("/nologo", "/target:exe", "/optimize+", "/out:$TestExe") + $refs + $testSrc
         & $csc @testArgs
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $TestExe)) { throw "SyncFrame.Tests.exe compilation failed (exit $LASTEXITCODE)." }

@@ -20,6 +20,9 @@ namespace SyncFrame.UI.Theme
         public string SurfaceLow { get; private set; }
         public string SurfaceCont { get; private set; }
         public string SurfaceHigh { get; private set; }
+        public string SurfaceElevated { get; private set; }
+        public string SurfaceOverlay { get; private set; }
+        public string LuminaRim { get; private set; }
         public string Primary { get; private set; }
         public string PrimaryBeam { get; private set; }
         public string OnPrimary { get; private set; }
@@ -52,13 +55,16 @@ namespace SyncFrame.UI.Theme
                 t.ButtonRadius = 11.0;
                 t.IconStroke = 1.50;
                 t.IconFillHex = "Transparent";
-                t.WinBg = ColorMath.HslToHex(h, 0.34, 0.20, "18");
-                t.WinBg2 = ColorMath.HslToHex((h + 34.0) % 360.0, 0.38, 0.12, "26");
-                t.WinBorder = "#D8FFFFFF";
-                t.WinBorder2 = "#4CFFFFFF";
-                t.SurfaceLow = "#14050A14";
-                t.SurfaceCont = "#1E14243E";
-                t.SurfaceHigh = "#32243E64";
+                t.WinBg = "#180D1526";
+                t.WinBg2 = "#200D1526";
+                t.WinBorder = "#7CFFFFFF";
+                t.WinBorder2 = "#38FFFFFF";
+                t.SurfaceLow = "#18080E1A";
+                t.SurfaceCont = "#22101B30";
+                t.SurfaceHigh = "#341B2D4D";
+                t.SurfaceElevated = "#940D1426";
+                t.SurfaceOverlay = "#D40B1120";
+                t.LuminaRim = "#52FFFFFF";
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");
                 t.OnPrimary = "#FF050812";
@@ -87,6 +93,9 @@ namespace SyncFrame.UI.Theme
                 t.SurfaceLow = ColorMath.HslToHex(h, 0.22, 0.06, "FF");
                 t.SurfaceCont = ColorMath.HslToHex(h, 0.24, 0.15, "FF");
                 t.SurfaceHigh = ColorMath.HslToHex(h, 0.26, 0.22, "FF");
+                t.SurfaceElevated = ColorMath.HslToHex(h, 0.26, 0.14, "FA");
+                t.SurfaceOverlay = ColorMath.HslToHex(h, 0.24, 0.11, "FF");
+                t.LuminaRim = ColorMath.HslToHex(h, 0.36, 0.36, "FF");
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.96, s + 0.16), 0.78, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(0.95, s + 0.12), 0.72, "2A");
                 t.OnPrimary = ColorMath.HslToHex(h, 0.70, 0.10, "FF");
@@ -102,6 +111,15 @@ namespace SyncFrame.UI.Theme
                 t.WarnAmber = "#FFF59E0B";
             }
             return t;
+        }
+
+        /// <summary>
+        /// Lumina Frame Concentric Geometry Law: R_inner = max(6, R_outer - padding).
+        /// Keeps nested cards, icon squircles and pills optically concentric!
+        /// </summary>
+        public static double ConcentricRadius(double outerRadius, double padding)
+        {
+            return Math.Max(6.0, outerRadius - Math.Max(0.0, padding));
         }
 
         public static SolidColorBrush BrushOf(string hex)

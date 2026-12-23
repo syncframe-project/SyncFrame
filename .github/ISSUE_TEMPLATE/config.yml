@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: SyncFrame Releases & Changelog
+    url: https://github.com/syncframe-project/SyncFrame/releases
+    about: Download the latest version and check if your issue is already fixed.

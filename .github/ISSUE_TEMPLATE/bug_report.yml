@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a bug, ROM incompatibility, or crash in SyncFrame
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **SyncFrame**!
+        Before submitting, if you use **HyperOS / MIUI (Xiaomi / Redmi / POCO)**, make sure **USB debugging (Security settings)** is turned ON in Developer Options.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and which mode you used (Desktop, Mirror, Audio Hub, Sync, or Setup Wizard).
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone Model & Android / ROM Version
+      placeholder: "e.g., Galaxy S24 / Pixel 8 / Android 16 (HyperOS 3 / One UI 7)"
+    validations:
+      required: true
+  - type: input
+    id: scrcpy_ver
+    attributes:
+      label: scrcpy & SyncFrame Version
+      placeholder: "e.g., SyncFrame v1.0.1 | scrcpy 3.1 / 5.1"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Quick Checklist
+      options:
+        - label: "USB debugging is enabled (and on HyperOS/MIUI, 'USB debugging (Security settings)' is also enabled)"
+        - label: "I tested with H.265 disabled or in Mirror mode"
+  - type: textarea
+    id: selfcheck
+    attributes:
+      label: Safe Diagnostic Report (Required for fast fixes)
+      description: "In SyncFrame Launcher, click the Debugger icon -> 'Save & Copy Safe Report' (IPs, MACs, serials & usernames are automatically masked) and paste it here."
+      render: text
+    validations:
+      required: true

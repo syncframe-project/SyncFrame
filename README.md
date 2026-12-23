@@ -1,31 +1,24 @@
-<p align="center">
-  <img src="app/assets/logo.png" width="132" alt="SyncFrame Logo" />
-</p>
+# SyncFrame (`v0.1.0`)
 
-<h1 align="center">SyncFrame v0.1.0 (Native C# WPF — Next-Gen Suite)</h1>
+![SyncFrame v0.1.0 Banner](assets/banner-v0.1.0.png)
 
-<p align="center">
-  <strong>Zero-Install, Zero-Footprint Android ↔ Windows Companion Suite — DeX, Mirror, Webcam, Sync & Audio</strong>
-</p>
+**SyncFrame** is a native Windows (**C# / WPF**, `.NET Framework 4.8`) Android-to-PC workspace that brings together **DeX**, **Mirror**, **Webcam**, **Sync** (with two-way clipboard sync & file transfer), and **Pro Audio Studio**.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Version-v0.1.0-10B981" alt="v0.1.0" />
-  <img src="https://img.shields.io/badge/Core-Native%20C%23%20WPF%20(.NET%204.8)-512BD4" alt="C# WPF" />
-  <img src="https://img.shields.io/badge/Tests-90%20Compiled%20Unit%20Tests-2563EB" alt="90 Tests" />
-  <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT" />
-</p>
+## Key Features
+- **DeX Mode:** Auto-hiding dynamic bar (with an independent floating lyrics capsule), multi-window app launching, and notification click-to-open support.
+- **Mirror Mode:** Low-latency screen mirroring with quick controls and a touch-safe screen-off workflow.
+- **Webcam Mode:** Camera streaming controls, resolution/FPS options, and capture tools.
+- **Sync & Clipboard:** Two-way clipboard sync across modes, file/folder transfer, and OTP helpers.
+- **Pro Audio Studio:** Folder-scoped library, cover-aware theme accents, bilingual/synced lyrics support, and compact/cover modes.
 
----
+## Requirements & Build
+- Windows 10/11 with `.NET Framework 4.8`, `adb`, and `scrcpy`.
+1. Extract the release or source archive into a clean folder.
+2. Run `Build-SyncFrame.bat`.
+3. Verify the unit tests before distributing.
 
-## ✨ Features (`v0.1.0`)
+## Downloads
+Download the `v0.1.0` package from the **Releases** tab.
 
-* **DeX:** Auto-hide hover-reveal Smart Dynamic Bar (live album cover + `⏮ ⏯ ⏭` + independent always-visible Lyrics Capsule + notifications & 1-click OTP), click Windows Notification Center toast to launch app in a new DeX window, Multi-App Windows (`--no-audio` fix), 4 Aspect Ratios + Flex Aspect + Rotation, and Audio Route (`PC / Phone / Both`).
-* **Mirror:** Magnetic 4-edge dock, touch-safe native Screen-Off (`Alt+O` / `Alt+Shift+O`), screenshots, MKV recording, and drag-and-drop file/APK push.
-* **Webcam:** Dropdown resolution (`4K/2K/1080p/720p`) & FPS (`60/30/24`), Battery-Saver Standby, OBS Auto-Wake, 1-click Photo & Video capture.
-* **Sync & Two-Way Files:** Zero-battery instant (<10ms) two-way Clipboard Tunnel across ALL modes (`scrcpy-server` control-only + Win32 `WM_CLIPBOARDUPDATE`), eco low-battery idle mode with 100% full-speed file transfers, native Windows OLE Virtual Drag-Out (Phone → Explorer), PC → Phone File/Folder/APK drop, Pin-on-Top File Explorer, Windows Notification Center bridge, and Smart OTP/2FA.
-* **Audio (`Pro | Dynamic Compact Bar | Vertical Cover Card`):** Top-left Cover Heart (`♥`) button, 0dB auto-boosted streaming volume + Mouse-Wheel phone volume, 6-Channel Stream Cover Art + Online-Only Animated Equalizer Visualizer, Two-Stream Persian-Top Bilingual & Word-to-Sentence LRC engine, Lyric-Click Phone→PC Handoff with themed dialog, 10 Recently Played tracks, 0ms disk library cache, and LRU Cache Limit manager.
-
-## 🚀 Build & Run (Zero Visual Studio Required)
-
-1. Double-click **`Build-SyncFrame.bat`** (compiles `SyncFrame.exe` and runs all **90 compiled C# unit tests**).
-2. Launch **`SyncFrame.exe`**!
+## License
+See [LICENSE](LICENSE).

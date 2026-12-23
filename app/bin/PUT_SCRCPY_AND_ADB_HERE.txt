@@ -1,5 +1,0 @@
-Place official adb.exe, scrcpy.exe (and their companion DLL / scrcpy-server files) inside this folder (app\bin\)
-OR in the main SyncFrame root folder — SyncFrame automatically detects both locations and Windows PATH.
-
-Official download:
-https://github.com/Genymobile/scrcpy/releases

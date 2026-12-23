@@ -1032,7 +1032,7 @@ namespace SyncFrame.UI.Windows
                     Button bPlayRec = UiFactory.CreatePillButton("▶", _t.Primary, _t.OnPrimary, 23, 8, 9.0);
                     bPlayRec.Width = 26; bPlayRec.Padding = new Thickness(0);
                     bPlayRec.ToolTip = fa ? "پخش ۱۰ آهنگ اخیر" : "Play Recently Played";
-                    bPlayRec.Click += delegate { if (recents.Count > 0) { _queue = new List<AudioTrack>(recents); PlayQueueIndex(0, true); } };
+                    bPlayRec.Click += delegate { if (recents.Count > 0) { _queue = new List<AudioTrack>(recents); PlayQueueIndex(0); } };
                     Grid.SetColumn(bPlayRec, 1);
                     recHdr.Children.Add(bPlayRec);
 
@@ -1360,7 +1360,7 @@ namespace SyncFrame.UI.Windows
                     bool isFa = (_cfg.Lang == "FA");
                     string msg = isFa
                         ? string.Format("حالت فعلی «پخش از گوشی» است. آیا می‌خواهید آهنگ «{0}» روی سیستم کش شود و به «پخش PC» منتقل شوید؟", tr.Title)
-                        : string.Format("You are in Phone Live mode. Cache "{0}" on this PC and switch to PC Mode?", tr.Title);
+                        : string.Format("You are in Phone Live mode. Cache \"{0}\" on this PC and switch to PC Mode?", tr.Title);
                     if (!UiFactory.ShowConfirmDialog(this, _cfg, _t, isFa ? "تغییر به پخش روی سیستم" : "Switch to PC Playback", msg, isFa ? "بله، کش و پخش روی سیستم" : "Cache & Play on PC", isFa ? "نه، روی گوشی بمان" : "Stay on Phone"))
                     {
                         // User chose to stay in Phone Live mode — ensure audio stream stays active without switching to PC!
@@ -1692,7 +1692,7 @@ namespace SyncFrame.UI.Windows
                                 _adb.RunShellAsync(_target, "input keyevent 127"); // Pause phone media cleanly
                                 _pendingSeekSec = jumpSec;
                                 _queue = new List<AudioTrack> { handoffTrack };
-                                PlayQueueIndex(0);
+                                PlayQueueIndex(0, true);
                             }
                         }
                     };

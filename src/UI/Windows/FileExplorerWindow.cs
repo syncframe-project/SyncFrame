@@ -1,0 +1,558 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using SyncFrame.Core.Models;
+using SyncFrame.Core.Native;
+using SyncFrame.Services;
+using SyncFrame.UI.Theme;
+
+namespace SyncFrame.UI.Windows
+{
+    public class FileExplorerWindow : Window
+    {
+        private readonly AppConfig _cfg;
+        private readonly string _target;
+        private readonly AdbFileSyncService _sync;
+        private readonly ThemeTokens _t;
+        private readonly string _localSyncDir;
+
+        private readonly TextBlock _txtPath;
+        private readonly TextBox _txtSearch;
+        private readonly ListBox _lstFiles;
+        private readonly ProgressBar _prgTransfer;
+        private readonly TextBlock _txtStatus;
+        private readonly Button _btnCancel;
+
+        private string _currentDir = "/sdcard";
+        private List<PhoneFileEntry> _entries = new List<PhoneFileEntry>();
+        private volatile bool _busy = false;
+        private volatile bool _cancelRequested = false;
+        private bool _pinned = false;
+        private Button _btnPin;
+        private bool _dragOutReady = false;
+        private Point _dragOutStart;
+        private readonly System.Windows.Threading.DispatcherTimer _dragProgTimer;
+
+        public FileExplorerWindow(AppConfig cfg, string target, AdbFileSyncService sync)
+        {
+            _cfg = cfg;
+            _target = target;
+            _sync = sync;
+            _t = ThemeTokens.FromConfig(cfg);
+            _localSyncDir = Path.Combine(Win32Native.GetDownloadsPath(), "SyncFrameSync");
+            bool fa = (cfg.Lang == "FA");
+
+            Title = "SyncFrame File Explorer";
+            Width = 620;
+            Height = 520;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            AllowDrop = true;
+            Topmost = false;
+            ShowInTaskbar = true;
+            FontFamily = new FontFamily("Segoe UI, Tahoma");
+
+            Grid root = new Grid { FlowDirection = AppStrings.Dir(cfg.Lang) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Header
+            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            left.Children.Add(new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf(_t.PrimaryCont), Margin = new Thickness(0, 0, 8, 0), Child = VectorIcons.Create("Folder", 15, _t.OnPrimaryCont) });
+            left.Children.Add(new TextBlock { Text = AppStrings.Get(cfg.Lang, "FilesTitle"), Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 13.8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+            hdr.Children.Add(left);
+
+            StackPanel hdrActs = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            _btnPin = UiFactory.CreateIconButton("Pin", 13, _t.OnSurfaceVar, _t.SurfaceHigh, 26, fa ? "سنجاق روی همه پنجره‌ها (Pin on Top)" : "Pin Always on Top");
+            _btnPin.Margin = new Thickness(0, 0, 4, 0);
+            _btnPin.Click += delegate
+            {
+                _pinned = !_pinned;
+                Topmost = _pinned;
+                _btnPin.Background = ThemeTokens.BrushOf(_pinned ? _t.PrimaryCont : _t.SurfaceHigh);
+                _btnPin.Content = VectorIcons.Create("Pin", 13, _pinned ? _t.OnPrimaryCont : _t.OnSurfaceVar);
+            };
+            Button bMin = UiFactory.CreateIconButton("Minimize", 12, _t.OnSurface, _t.SurfaceHigh, 26, fa ? "کوچک کردن در تسک‌بار" : "Minimize");
+            bMin.Margin = new Thickness(0, 0, 4, 0);
+            bMin.Click += delegate { WindowState = WindowState.Minimized; };
+            Button bCl = UiFactory.CreateIconButton("Close", 11, _t.OnErrCont, _t.ErrCont, 26);
+            bCl.Click += delegate { _cancelRequested = true; Close(); };
+            hdrActs.Children.Add(_btnPin); hdrActs.Children.Add(bMin); hdrActs.Children.Add(bCl);
+            hdr.Children.Add(hdrActs);
+            Grid.SetRow(hdr, 0);
+            root.Children.Add(hdr);
+
+            // Quick shortcuts + Navigation + Search
+            StackPanel navRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 7) };
+            Button bUp = UiFactory.CreateIconButton("Back", 13, _t.OnSurface, _t.SurfaceHigh, 28, fa ? "پوشه قبلی" : "Up");
+            bUp.Margin = new Thickness(0, 0, 5, 0);
+            bUp.Click += delegate { GoUp(); };
+            navRow.Children.Add(bUp);
+
+            string[,] quickDirs = new string[,] { { "SDCard", "/sdcard" }, { "Download", "/sdcard/Download" }, { "Camera", "/sdcard/DCIM/Camera" }, { "Music", "/sdcard/Music" } };
+            for (int i = 0; i < quickDirs.GetLength(0); i++)
+            {
+                string lbl = quickDirs[i, 0];
+                string p = quickDirs[i, 1];
+                Button qb = UiFactory.CreatePillButton(lbl, _t.SurfaceHigh, _t.OnSurface, 26, 9, 9.2);
+                qb.Margin = new Thickness(0, 0, 4, 0);
+                qb.Padding = new Thickness(8, 0, 8, 0);
+                qb.Click += delegate { Navigate(p); };
+                navRow.Children.Add(qb);
+            }
+
+            Button bRef = UiFactory.CreateIconButton("Refresh", 12, _t.Primary, _t.SurfaceHigh, 26, fa ? "تازه‌سازی" : "Refresh");
+            bRef.Margin = new Thickness(4, 0, 0, 0);
+            bRef.Click += delegate { Navigate(_currentDir); };
+            navRow.Children.Add(bRef);
+            Grid.SetRow(navRow, 1);
+            root.Children.Add(navRow);
+
+            // Path bar + Search box
+            Grid pathRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            _txtPath = new TextBlock { Text = _currentDir, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 10.6, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight, TextTrimming = TextTrimming.CharacterEllipsis };
+            Border pathBox = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 10, 6), Child = _txtPath };
+            Grid.SetColumn(pathBox, 0);
+            pathRow.Children.Add(pathBox);
+
+            _txtSearch = UiFactory.CreateTextBox(_t, 32, 11.0);
+            _txtSearch.ToolTip = fa ? "جستجو در این پوشه..." : "Filter current folder...";
+            _txtSearch.TextChanged += delegate { RenderEntries(); };
+            Grid.SetColumn(_txtSearch, 2);
+            pathRow.Children.Add(_txtSearch);
+            Grid.SetRow(pathRow, 2);
+            root.Children.Add(pathRow);
+
+            // File List
+            _lstFiles = new ListBox
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                AllowDrop = true,
+                SelectionMode = SelectionMode.Extended,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Foreground = ThemeTokens.BrushOf(_t.OnSurface)
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(_lstFiles, ScrollBarVisibility.Disabled);
+            ScrollViewer.SetVerticalScrollBarVisibility(_lstFiles, ScrollBarVisibility.Auto);
+            // Item double-click is handled cleanly on each ListBoxItem row below.
+
+            Border listWrap = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Margin = new Thickness(0, 0, 0, 8), Child = _lstFiles };
+            Grid.SetRow(listWrap, 3);
+            root.Children.Add(listWrap);
+
+            // Action Toolbar
+            StackPanel bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            Button bDl = UiFactory.CreatePillButton(fa ? "⬇ دانلود به PC" : "⬇ Download to PC", _t.Primary, _t.OnPrimary, 30, 10, 9.8);
+            bDl.Margin = new Thickness(0, 0, 5, 0);
+            bDl.Click += delegate { DownloadSelected(); };
+            bar.Children.Add(bDl);
+
+            Button bUl = UiFactory.CreatePillButton(fa ? "⬆ آپلود فایل" : "⬆ Upload Files", _t.PrimaryCont, _t.OnPrimaryCont, 30, 10, 9.8);
+            bUl.Margin = new Thickness(0, 0, 5, 0);
+            bUl.Click += delegate { UploadPicker(); };
+            bar.Children.Add(bUl);
+
+            Button bMkdir = UiFactory.CreatePillButton(fa ? "+ پوشه جدید" : "+ New Folder", _t.SurfaceHigh, _t.OnSurface, 30, 10, 9.6);
+            bMkdir.Margin = new Thickness(0, 0, 5, 0);
+            bMkdir.Click += delegate { CreateNewFolder(); };
+            bar.Children.Add(bMkdir);
+
+            Button bDel = UiFactory.CreatePillButton(fa ? "حذف" : "Delete", _t.ErrCont, _t.OnErrCont, 30, 10, 9.6);
+            bDel.Margin = new Thickness(0, 0, 5, 0);
+            bDel.Click += delegate { DeleteSelected(); };
+            bar.Children.Add(bDel);
+
+            Button bOpenLocal = UiFactory.CreatePillButton(fa ? "پوشه PC" : "PC Folder", _t.SurfaceHigh, _t.OnSurface, 30, 10, 9.6);
+            bOpenLocal.Click += delegate
+            {
+                try { if (!Directory.Exists(_localSyncDir)) Directory.CreateDirectory(_localSyncDir); Process.Start("explorer.exe", _localSyncDir); } catch { }
+            };
+            bar.Children.Add(bOpenLocal);
+            Grid.SetRow(bar, 4);
+            root.Children.Add(bar);
+
+            // Progress & Status Bar
+            Grid foot = new Grid();
+            foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            StackPanel stSp = new StackPanel();
+            _prgTransfer = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 5, Background = ThemeTokens.BrushOf(_t.SurfaceHigh), Foreground = ThemeTokens.BrushOf(_t.Primary), BorderThickness = new Thickness(0), Margin = new Thickness(0, 0, 0, 4) };
+            _txtStatus = new TextBlock { Text = fa ? "درگ اند دراپ دوطرفه فعال است: فایل را از ویندوز بکش اینجا یا از اینجا روی دسکتاپ/پوشه ویندوز بکش!" : "Two-way Drag & Drop ready: drag files from Windows here OR drag phone files out to Desktop/Explorer!", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4 };
+            stSp.Children.Add(_prgTransfer);
+            stSp.Children.Add(_txtStatus);
+            Grid.SetColumn(stSp, 0);
+            foot.Children.Add(stSp);
+
+            _btnCancel = UiFactory.CreatePillButton(fa ? "لغو" : "Cancel", _t.ErrCont, _t.OnErrCont, 26, 9, 9.2);
+            _btnCancel.Margin = new Thickness(8, 0, 0, 0);
+            _btnCancel.Visibility = Visibility.Collapsed;
+            _btnCancel.Click += delegate { _cancelRequested = true; VirtualDragOutService.CancelAll(); };
+            Grid.SetColumn(_btnCancel, 1);
+            foot.Children.Add(_btnCancel);
+            Grid.SetRow(foot, 5);
+            root.Children.Add(foot);
+
+            // Bulletproof Drag & Drop (Window + ListBox PreviewDragEnter / PreviewDragOver / PreviewDrop + Visual Drop-Zone Glow!)
+            DragEventHandler onDragOver = delegate(object s, DragEventArgs e)
+            {
+                if (!_busy && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Effects = DragDropEffects.Copy;
+                    listWrap.BorderBrush = ThemeTokens.BrushOf(_t.Primary);
+                    listWrap.BorderThickness = new Thickness(1.8);
+                    _txtStatus.Text = fa ? "⬇ رها کن تا در " + _currentDir + " آپلود شود..." : "⬇ Drop to upload into " + _currentDir + "...";
+                }
+                else
+                {
+                    e.Effects = DragDropEffects.None;
+                }
+                e.Handled = true;
+            };
+            DragEventHandler onDragLeave = delegate(object s, DragEventArgs e)
+            {
+                listWrap.BorderThickness = new Thickness(0);
+            };
+            DragEventHandler onDrop = delegate(object s, DragEventArgs e)
+            {
+                listWrap.BorderThickness = new Thickness(0);
+                if (_busy) return;
+                if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Handled = true;
+                    string[] dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (dropped != null && dropped.Length > 0) UploadFilesAsync(dropped);
+                }
+            };
+            PreviewDragEnter += onDragOver;
+            PreviewDragOver += onDragOver;
+            PreviewDragLeave += onDragLeave;
+            PreviewDrop += onDrop;
+            _lstFiles.PreviewDragEnter += onDragOver;
+            _lstFiles.PreviewDragOver += onDragOver;
+            _lstFiles.PreviewDrop += onDrop;
+
+            // Phone -> PC Outbound Virtual Drag & Drop (0ms async streaming directly to Windows Desktop / Explorer!)
+            _lstFiles.PreviewMouseLeftButtonDown += delegate(object s, System.Windows.Input.MouseButtonEventArgs e)
+            {
+                _dragOutReady = false;
+                DependencyObject cur = e.OriginalSource as DependencyObject;
+                bool inItem = false;
+                while (cur != null)
+                {
+                    if (cur is System.Windows.Controls.Primitives.ScrollBar || cur is System.Windows.Controls.Primitives.Thumb) return;
+                    if (cur is ListBoxItem) { inItem = true; break; }
+                    cur = (cur is Visual) ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur);
+                }
+                if (inItem)
+                {
+                    _dragOutStart = e.GetPosition(_lstFiles);
+                    _dragOutReady = true;
+                }
+            };
+            _lstFiles.PreviewMouseLeftButtonUp += delegate { _dragOutReady = false; };
+            _lstFiles.PreviewMouseMove += delegate(object s, System.Windows.Input.MouseEventArgs e)
+            {
+                if (!_dragOutReady || _busy || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed) return;
+                Point pt = e.GetPosition(_lstFiles);
+                if (Math.Abs(pt.X - _dragOutStart.X) < 12 && Math.Abs(pt.Y - _dragOutStart.Y) < 12) return;
+                _dragOutReady = false;
+
+                List<PhoneFileEntry> sel = GetSelectedEntries();
+                if (sel.Count == 0) return;
+
+                List<PhoneFileEntry> filesOnly = new List<PhoneFileEntry>();
+                for (int i = 0; i < sel.Count; i++) if (!sel[i].IsDirectory) filesOnly.Add(sel[i]);
+
+                if (filesOnly.Count == 0)
+                {
+                    _txtStatus.Text = fa ? "برای کشیدن به ویندوز، فایل انتخاب کن (برای پوشه روی دانلود بزن)." : "Select one or more files to drag out to Windows Explorer.";
+                    return;
+                }
+
+                string[] names = new string[filesOnly.Count];
+                string[] rPaths = new string[filesOnly.Count];
+                long[] sizes = new long[filesOnly.Count];
+                for (int i = 0; i < filesOnly.Count; i++)
+                {
+                    names[i] = filesOnly[i].Name;
+                    rPaths[i] = filesOnly[i].FullPath;
+                    sizes[i] = filesOnly[i].SizeBytes;
+                }
+
+                _txtStatus.Text = fa ? "فایل را روی دسکتاپ یا پوشه ویندوز رها کن..." : "Drop onto Desktop or any Windows Explorer folder...";
+                try
+                {
+                    int hr = VirtualDragOutService.StartAsyncDrag(_sync.AdbPath, _target, names, rPaths, sizes);
+                    if (hr == 0x00040100)
+                    {
+                        _txtStatus.Text = fa ? "⬇ در حال انتقال مستقیم به پوشه ویندوز..." : "⬇ Streaming file(s) directly to Windows...";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _txtStatus.Text = "Drag error: " + ex.Message;
+                }
+            };
+
+            _dragProgTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            _dragProgTimer.Tick += delegate
+            {
+                if (_busy) return;
+                int dpct; double dmbps; string dfn;
+                if (VirtualDragOutService.TryGetProgress(out dpct, out dmbps, out dfn))
+                {
+                    _prgTransfer.Value = dpct;
+                    _btnCancel.Visibility = Visibility.Visible;
+                    _txtStatus.Text = string.Format("⬇ {0} — {1}% ({2:F1} MB/s)", dfn, dpct, dmbps);
+                }
+                else if (_btnCancel.Visibility == Visibility.Visible)
+                {
+                    _prgTransfer.Value = 0;
+                    _btnCancel.Visibility = Visibility.Collapsed;
+                    _txtStatus.Text = fa ? "✓ انتقال فایل به ویندوز کامل شد!" : "✓ Drag-out transfer to Windows complete!";
+                }
+            };
+            Closed += delegate { _dragProgTimer.Stop(); };
+
+            Content = UiFactory.CreateGlassShell(_t, new Thickness(16, 14, 16, 14), root);
+            GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
+
+            Loaded += delegate { _dragProgTimer.Start(); Navigate("/sdcard"); };
+        }
+
+        private void GoUp()
+        {
+            if (_currentDir == "/sdcard" || _currentDir == "/") return;
+            int idx = _currentDir.LastIndexOf('/');
+            string parent = idx > 0 ? _currentDir.Substring(0, idx) : "/sdcard";
+            if (!parent.StartsWith("/sdcard")) parent = "/sdcard";
+            Navigate(parent);
+        }
+
+        private void Navigate(string dir)
+        {
+            _currentDir = dir.TrimEnd('/');
+            if (string.IsNullOrEmpty(_currentDir)) _currentDir = "/sdcard";
+            _txtPath.Text = _currentDir;
+            _txtStatus.Text = (_cfg.Lang == "FA") ? "در حال خواندن پوشه با سوکت مستقیم ADB..." : "Listing directory via Direct ADB sync...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<PhoneFileEntry> items = _sync.ListDirectory(_target, _currentDir);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _entries = items;
+                    RenderEntries();
+                    _txtStatus.Text = items.Count + ((_cfg.Lang == "FA") ? " مورد در " : " items in ") + _currentDir;
+                }));
+            });
+        }
+
+        private void RenderEntries()
+        {
+            _lstFiles.Items.Clear();
+            string q = (_txtSearch.Text ?? "").Trim().ToLowerInvariant();
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                PhoneFileEntry it = _entries[i];
+                if (q.Length > 0 && it.Name.ToLowerInvariant().IndexOf(q) < 0) continue;
+
+                Grid row = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+                row.Children.Add(new TextBlock { Text = it.IsDirectory ? "📁" : "📄", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+                TextBlock nm = new TextBlock { Text = it.Name, Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 10.8, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(nm, 1); row.Children.Add(nm);
+                TextBlock sz = new TextBlock { Text = it.SizeText, Foreground = ThemeTokens.BrushOf(it.IsDirectory ? _t.Primary : _t.OnSurfaceVar), FontSize = 9.4, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(sz, 2); row.Children.Add(sz);
+
+                ListBoxItem lbi = new ListBoxItem { Content = row, Tag = it, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(6, 4, 6, 4) };
+                lbi.MouseDoubleClick += delegate(object s, System.Windows.Input.MouseButtonEventArgs e)
+                {
+                    PhoneFileEntry f = ((ListBoxItem)s).Tag as PhoneFileEntry;
+                    if (f == null) return;
+                    if (f.IsDirectory) Navigate(f.FullPath);
+                    else DownloadFilesAsync(new List<PhoneFileEntry> { f });
+                };
+                _lstFiles.Items.Add(lbi);
+            }
+        }
+
+        private List<PhoneFileEntry> GetSelectedEntries()
+        {
+            List<PhoneFileEntry> sel = new List<PhoneFileEntry>();
+            foreach (object obj in _lstFiles.SelectedItems)
+            {
+                ListBoxItem lbi = obj as ListBoxItem;
+                if (lbi != null && lbi.Tag is PhoneFileEntry) sel.Add((PhoneFileEntry)lbi.Tag);
+            }
+            return sel;
+        }
+
+        private void DownloadSelected()
+        {
+            List<PhoneFileEntry> sel = GetSelectedEntries();
+            List<PhoneFileEntry> files = new List<PhoneFileEntry>();
+            for (int i = 0; i < sel.Count; i++) if (!sel[i].IsDirectory) files.Add(sel[i]);
+            if (files.Count == 0) { _txtStatus.Text = (_cfg.Lang == "FA") ? "یک یا چند فایل انتخاب کن." : "Select one or more files to download."; return; }
+            DownloadFilesAsync(files);
+        }
+
+        private void DownloadFilesAsync(List<PhoneFileEntry> files)
+        {
+            if (_busy) return;
+            _busy = true;
+            _cancelRequested = false;
+            _btnCancel.Visibility = Visibility.Visible;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int okCount = 0;
+                string lastErr = "";
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (_cancelRequested) break;
+                    PhoneFileEntry f = files[i];
+                    string dst = Path.Combine(_localSyncDir, f.Name);
+                    string err;
+                    bool ok = _sync.DownloadFile(_target, f.FullPath, dst, f.SizeBytes, delegate { return _cancelRequested; }, delegate(int pct, double mbps)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            _prgTransfer.Value = pct;
+                            _txtStatus.Text = string.Format("⬇ {0} — {1}% ({2:F1} MB/s)", f.Name, pct, mbps);
+                        }));
+                    }, out err);
+                    if (ok) okCount++; else lastErr = err;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _busy = false;
+                    _btnCancel.Visibility = Visibility.Collapsed;
+                    _prgTransfer.Value = 0;
+                    _txtStatus.Text = _cancelRequested
+                        ? "Transfer cancelled."
+                        : (okCount == files.Count ? ("✓ Downloaded " + okCount + " file(s) to Downloads\\SyncFrameSync") : ("Downloaded " + okCount + "/" + files.Count + " | " + lastErr));
+                }));
+            });
+        }
+
+        private void UploadPicker()
+        {
+            if (_busy) return;
+            Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Select files to upload to " + _currentDir };
+            if (dlg.ShowDialog() == true && dlg.FileNames.Length > 0) UploadFilesAsync(dlg.FileNames);
+        }
+
+        private void UploadFilesAsync(string[] localFiles)
+        {
+            if (_busy) return;
+            _busy = true;
+            _cancelRequested = false;
+            _btnCancel.Visibility = Visibility.Visible;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                // Expand dropped files & folders cleanly!
+                List<KeyValuePair<string, string>> queue = new List<KeyValuePair<string, string>>();
+                for (int i = 0; i < localFiles.Length; i++)
+                {
+                    string p = localFiles[i];
+                    if (File.Exists(p)) queue.Add(new KeyValuePair<string, string>(p, _currentDir));
+                    else if (Directory.Exists(p))
+                    {
+                        string baseDirName = Path.GetFileName(p.TrimEnd('\\', '/'));
+                        string rootDst = _currentDir.TrimEnd('/') + "/" + baseDirName;
+                        _sync.CreateFolder(_target, _currentDir, baseDirName);
+                        foreach (string subFile in Directory.GetFiles(p, "*", SearchOption.AllDirectories))
+                        {
+                            string rel = subFile.Substring(p.Length).TrimStart('\\', '/');
+                            string relDir = Path.GetDirectoryName(rel) ?? "";
+                            string dstSub = string.IsNullOrEmpty(relDir) ? rootDst : (rootDst + "/" + relDir.Replace('\\', '/'));
+                            if (!string.IsNullOrEmpty(relDir)) _sync.CreateFolder(_target, rootDst, relDir.Replace('\\', '/'));
+                            queue.Add(new KeyValuePair<string, string>(subFile, dstSub));
+                        }
+                    }
+                }
+
+                int okCount = 0;
+                string lastErr = "";
+                for (int i = 0; i < queue.Count; i++)
+                {
+                    if (_cancelRequested) break;
+                    string fp = queue[i].Key;
+                    string dstDir = queue[i].Value;
+                    string fn = Path.GetFileName(fp);
+                    int idx1 = i + 1;
+                    int tot = queue.Count;
+                    string err;
+                    bool ok = _sync.UploadFile(_target, fp, dstDir, delegate { return _cancelRequested; }, delegate(int pct, double mbps)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            _prgTransfer.Value = pct;
+                            _txtStatus.Text = string.Format("⬆ ({0}/{1}) {2} — {3}% ({4:F1} MB/s)", idx1, tot, fn, pct, mbps);
+                        }));
+                    }, out err);
+                    if (ok) okCount++; else lastErr = err;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _busy = false;
+                    _btnCancel.Visibility = Visibility.Collapsed;
+                    _prgTransfer.Value = 0;
+                    Navigate(_currentDir);
+                    _txtStatus.Text = _cancelRequested ? "Upload cancelled." : ("✓ Uploaded " + okCount + " file(s)" + (string.IsNullOrEmpty(lastErr) ? "" : (" | " + lastErr)));
+                }));
+            });
+        }
+
+        private void CreateNewFolder()
+        {
+            if (_busy) return;
+            string name = "NewFolder_" + DateTime.Now.ToString("HHmmss");
+            string dir = _currentDir;
+            _txtStatus.Text = (_cfg.Lang == "FA") ? "در حال ساخت پوشه..." : "Creating folder...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok = _sync.CreateFolder(_target, dir, name);
+                Dispatcher.BeginInvoke(new Action(delegate { if (ok) Navigate(dir); }));
+            });
+        }
+
+        private void DeleteSelected()
+        {
+            if (_busy) return;
+            List<PhoneFileEntry> sel = GetSelectedEntries();
+            if (sel.Count == 0) return;
+            bool isFaDel = (_cfg.Lang == "FA");
+            string delMsg = isFaDel ? ("آیا از حذف " + sel.Count + " مورد انتخاب‌شده روی گوشی مطمئن هستید؟") : ("Delete " + sel.Count + " selected item(s) on phone?");
+            if (!UiFactory.ShowConfirmDialog(this, _cfg, _t, isFaDel ? "حذف فایل" : "Delete Files", delMsg, isFaDel ? "حذف" : "Delete", isFaDel ? "انصراف" : "Cancel")) return;
+            _busy = true;
+            string dir = _currentDir;
+            _txtStatus.Text = (_cfg.Lang == "FA") ? "در حال حذف..." : "Deleting selected item(s)...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                for (int i = 0; i < sel.Count; i++) _sync.DeletePath(_target, sel[i].FullPath);
+                Dispatcher.BeginInvoke(new Action(delegate { _busy = false; Navigate(dir); }));
+            });
+        }
+    }
+}

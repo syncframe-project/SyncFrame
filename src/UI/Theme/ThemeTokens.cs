@@ -1,0 +1,132 @@
+﻿using System;
+using System.Windows;
+using System.Windows.Media;
+using SyncFrame.Core.Models;
+using SyncFrame.Core.Native;
+
+namespace SyncFrame.UI.Theme
+{
+    public class ThemeTokens
+    {
+        public bool IsGlass { get; private set; }
+        public double CardRadius { get; private set; }
+        public double ButtonRadius { get; private set; }
+        public double IconStroke { get; private set; }
+        public string IconFillHex { get; private set; }
+        public string WinBg { get; private set; }
+        public string WinBg2 { get; private set; }
+        public string WinBorder { get; private set; }
+        public string WinBorder2 { get; private set; }
+        public string SurfaceLow { get; private set; }
+        public string SurfaceCont { get; private set; }
+        public string SurfaceHigh { get; private set; }
+        public string Primary { get; private set; }
+        public string PrimaryBeam { get; private set; }
+        public string OnPrimary { get; private set; }
+        public string PrimaryCont { get; private set; }
+        public string OnPrimaryCont { get; private set; }
+        public string SecondaryCont { get; private set; }
+        public string OnSecondaryCont { get; private set; }
+        public string OnSurface { get; private set; }
+        public string OnSurfaceVar { get; private set; }
+        public string ErrCont { get; private set; }
+        public string OnErrCont { get; private set; }
+        public string OkGreen { get; private set; }
+        public string WarnAmber { get; private set; }
+
+        public static ThemeTokens FromConfig(AppConfig cfg, string overrideSeedHex = null)
+        {
+            string seed = !string.IsNullOrEmpty(overrideSeedHex) ? overrideSeedHex : ((cfg != null && !string.IsNullOrEmpty(cfg.SeedHex)) ? cfg.SeedHex : "#6750A4");
+            bool isGlass = (cfg == null || cfg.Theme != "Material");
+            double[] hsl = ColorMath.HexToHsl(seed);
+            double h = hsl[0];
+            double s = Math.Max(0.45, Math.Min(0.92, hsl[1]));
+
+            ThemeTokens t = new ThemeTokens();
+            t.IsGlass = isGlass;
+
+            if (isGlass)
+            {
+                // CRYSTAL LUMINOUS FROSTY GLASS: ultra-transparent acrylic backdrop + bright luminous light-beam accents + guaranteed text legibility!
+                t.CardRadius = 22.0;
+                t.ButtonRadius = 11.0;
+                t.IconStroke = 1.50;
+                t.IconFillHex = "Transparent";
+                t.WinBg = ColorMath.HslToHex(h, 0.34, 0.20, "18");
+                t.WinBg2 = ColorMath.HslToHex((h + 34.0) % 360.0, 0.38, 0.12, "26");
+                t.WinBorder = "#D8FFFFFF";
+                t.WinBorder2 = "#4CFFFFFF";
+                t.SurfaceLow = "#14050A14";
+                t.SurfaceCont = "#1E14243E";
+                t.SurfaceHigh = "#32243E64";
+                t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
+                t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");
+                t.OnPrimary = "#FF050812";
+                t.PrimaryCont = ColorMath.HslToHex(h, Math.Min(0.92, s + 0.08), 0.36, "B4");
+                t.OnPrimaryCont = "#FFFFFFFF";
+                t.SecondaryCont = ColorMath.HslToHex((h + 38.0) % 360.0, 0.72, 0.40, "66");
+                t.OnSecondaryCont = "#FFEAF4FF";
+                t.OnSurface = "#FFF8FAFF";
+                t.OnSurfaceVar = "#FFD2DCEF";
+                t.ErrCont = "#88B91C1C";
+                t.OnErrCont = "#FFFFE4E6";
+                t.OkGreen = "#FF4ADE80";
+                t.WarnAmber = "#FFFCD34D";
+            }
+            else
+            {
+                // MATERIAL 3 EXPRESSIVE: 100% solid tactile tonal obsidian surfaces, full-pill shapes, bold filled-accent icons, high contrast
+                t.CardRadius = 28.0;
+                t.ButtonRadius = 18.0;
+                t.IconStroke = 2.25;
+                t.IconFillHex = ColorMath.HslToHex(h, Math.Min(0.85, s), 0.62, "36");
+                t.WinBg = ColorMath.HslToHex(h, 0.26, 0.10, "FF");
+                t.WinBg2 = ColorMath.HslToHex(h, 0.24, 0.08, "FF");
+                t.WinBorder = ColorMath.HslToHex(h, 0.38, 0.34, "FF");
+                t.WinBorder2 = ColorMath.HslToHex(h, 0.28, 0.22, "FF");
+                t.SurfaceLow = ColorMath.HslToHex(h, 0.22, 0.06, "FF");
+                t.SurfaceCont = ColorMath.HslToHex(h, 0.24, 0.15, "FF");
+                t.SurfaceHigh = ColorMath.HslToHex(h, 0.26, 0.22, "FF");
+                t.Primary = ColorMath.HslToHex(h, Math.Min(0.96, s + 0.16), 0.78, "FF");
+                t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(0.95, s + 0.12), 0.72, "2A");
+                t.OnPrimary = ColorMath.HslToHex(h, 0.70, 0.10, "FF");
+                t.PrimaryCont = ColorMath.HslToHex(h, Math.Min(0.75, s), 0.30, "FF");
+                t.OnPrimaryCont = ColorMath.HslToHex(h, 0.90, 0.92, "FF");
+                t.SecondaryCont = ColorMath.HslToHex((h + 52.0) % 360.0, 0.55, 0.26, "FF");
+                t.OnSecondaryCont = ColorMath.HslToHex((h + 52.0) % 360.0, 0.85, 0.90, "FF");
+                t.OnSurface = "#FFF2EDF7";
+                t.OnSurfaceVar = "#FFC7C0D4";
+                t.ErrCont = "#FF8C1D18";
+                t.OnErrCont = "#FFFFDAD6";
+                t.OkGreen = "#FF34D399";
+                t.WarnAmber = "#FFF59E0B";
+            }
+            return t;
+        }
+
+        public static SolidColorBrush BrushOf(string hex)
+        {
+            if (string.IsNullOrEmpty(hex) || hex == "Transparent") return Brushes.Transparent;
+            try
+            {
+                Color c = (Color)ColorConverter.ConvertFromString(hex);
+                SolidColorBrush b = new SolidColorBrush(c);
+                b.Freeze();
+                return b;
+            }
+            catch
+            {
+                return Brushes.White;
+            }
+        }
+
+        public static LinearGradientBrush GradientOf(string hex1, string hex2)
+        {
+            Color c1 = (Color)ColorConverter.ConvertFromString(hex1);
+            Color c2 = (Color)ColorConverter.ConvertFromString(hex2);
+            LinearGradientBrush g = new LinearGradientBrush(c1, c2, new Point(0, 0), new Point(1, 1));
+            g.Freeze();
+            return g;
+        }
+    }
+}

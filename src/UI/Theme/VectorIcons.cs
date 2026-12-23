@@ -1,0 +1,88 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace SyncFrame.UI.Theme
+{
+    public static class VectorIcons
+    {
+        public static bool CurrentIsMaterial { get; set; }
+
+        private static readonly Dictionary<string, string> Paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "SyncFrame", "M2,6.5 A1.5,1.5 0 0 1 3.5,5 H8 M20.5,5 A1.5,1.5 0 0 1 22,6.5 V17.5 A1.5,1.5 0 0 1 20.5,19 H16 M8,19 H3.5 A1.5,1.5 0 0 1 2,17.5 V6.5 M9.5,2.5 H14.5 A1.5,1.5 0 0 1 16,4 V20 A1.5,1.5 0 0 1 14.5,21.5 H9.5 A1.5,1.5 0 0 1 8,20 V4 A1.5,1.5 0 0 1 9.5,2.5 Z M4.5,12 Q7,9 9.5,12 T14.5,12 T19.5,12" },
+            { "Mirror",    "M7,2 H17 A2,2 0 0 1 19,4 V20 A2,2 0 0 1 17,22 H7 A2,2 0 0 1 5,20 V4 A2,2 0 0 1 7,2 Z M10.5,18.5 H13.5" },
+            { "Camera",    "M3,8 A2,2 0 0 1 5,6 H7.5 L9,4 H15 L16.5,6 H19 A2,2 0 0 1 21,8 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 Z M12,16 A3.5,3.5 0 1 0 12,9 A3.5,3.5 0 1 0 12,16" },
+            { "Desktop",   "M2,4 A2,2 0 0 1 4,2 H20 A2,2 0 0 1 22,4 V15 A2,2 0 0 1 20,17 H4 A2,2 0 0 1 2,15 Z M8,21 H16 M12,17 V21" },
+            { "Audio",     "M3,14 V12 A9,9 0 0 1 21,12 V14 M3,14 H6 A2,2 0 0 1 8,16 V19 A2,2 0 0 1 6,21 H5 A2,2 0 0 1 3,19 Z M21,14 H18 A2,2 0 0 0 16,16 V19 A2,2 0 0 0 18,21 H19 A2,2 0 0 0 21,19 Z" },
+            { "Sync",      "M17,2 L21,6 L17,10 M3,11 V9 A4,4 0 0 1 7,5 H21 M7,22 L3,18 L7,14 M21,13 V15 A4,4 0 0 1 17,19 H3" },
+            { "Apps",      "M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z" },
+            { "Handoff",   "M4,7 H16 M12,3 L16,7 L12,11 M20,17 H8 M12,13 L8,17 L12,21" },
+            { "Folder",    "M3,6 A2,2 0 0 1 5,4 H9.5 L11.5,6.5 H19 A2,2 0 0 1 21,8.5 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 Z" },
+            { "Upload",    "M12,16 V4 M7,9 L12,4 L17,9 M4,20 H20" },
+            { "Download",  "M12,3 V15 M7,10 L12,15 L17,10 M4,20 H20" },
+            { "Clipboard", "M9,3 H15 V6 H9 Z M6,5 H5 A2,2 0 0 0 3,7 V20 A2,2 0 0 0 5,22 H19 A2,2 0 0 0 21,20 V7 A2,2 0 0 0 19,5 H18" },
+            { "Trash",     "M3,6 H21 M8,6 V4 H16 V6 M6,6 L7,20 H17 L18,6" },
+            { "Plus",      "M12,5 V19 M5,12 H19" },
+            { "Settings",  "M4,21 V14 M4,10 V3 M12,21 V12 M12,8 V3 M20,21 V16 M20,12 V3 M2,14 H6 M10,8 H14 M18,16 H22" },
+            { "Wizard",    "M12,3 L14,9 L20,11 L14,13 L12,19 L10,13 L4,11 L10,9 Z M19,3 V7 M17,5 H21" },
+            { "Debug",     "M8,2 L10,5 M16,2 L14,5 M6,10 H18 V15 A6,6 0 0 1 6,15 Z M2,13 H6 M18,13 H22 M3,8 L6,10 M21,8 L18,10 M3,18 L6.5,16.5 M21,18 L17.5,16.5" },
+            { "Scan",      "M11,19 A8,8 0 1 0 11,3 A8,8 0 1 0 11,19 Z M21,21 L16.65,16.65" },
+            { "Close",     "M6,6 L18,18 M18,6 L6,18" },
+            { "Pin",       "M12,17 V22 M5,17 H19 V15 L17,13 V7 L18.5,5.5 V4 H5.5 V5.5 L7,7 V13 L5,15 Z" },
+            { "Bell",      "M18,8 A6,6 0 0 0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 M13.73,21 A2,2 0 0 1 10.27,21" },
+            { "Shot",      "M4,8 V6 A2,2 0 0 1 6,4 H8 M16,4 H18 A2,2 0 0 1 20,6 V8 M20,16 V18 A2,2 0 0 1 18,20 H16 M8,20 H6 A2,2 0 0 1 4,18 V16 M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12" },
+            { "Record",    "M12,12 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 M12,12 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" },
+            { "Expand",    "M15,3 H21 V9 M9,21 H3 V15 M21,3 L14,10 M3,21 L10,14" },
+            { "Refresh",   "M21,12 A9,9 0 1 1 18.36,5.64 M21,3 V8 H16" },
+            { "Back",      "M19,12 H5 M11,18 L5,12 L11,6" },
+            { "Home",      "M3,10.5 L12,3 L21,10.5 V20 A1,1 0 0 1 20,21 H14 V14 H10 V21 H4 A1,1 0 0 1 3,20 Z" },
+            { "Recents",   "M4,6 H15 V17 H4 Z M9,3 H20 V14" },
+            { "ScreenOff", "M21,12.79 A9,9 0 1 1 11.21,3 A7,7 0 0 0 21,12.79 Z" },
+            { "ScreenOn",  "M12,7 A5,5 0 1 0 12,17 A5,5 0 1 0 12,7 Z M12,1 V3 M12,21 V23 M4.22,4.22 L5.64,5.64 M18.36,18.36 L19.78,19.78 M1,12 H3 M21,12 H23 M4.22,19.78 L5.64,18.36 M18.36,5.64 L19.78,4.22" },
+            { "Rotate",    "M21,2 V8 H15 M3,12 A9,9 0 0 1 18.36,5.64 L21,8 M3,22 V16 H9 M21,12 A9,9 0 0 1 5.64,18.36 L3,16" },
+            { "Magnet",    "M6,4 V13 A6,6 0 0 0 18,13 V4 H14 V13 A2,2 0 0 1 10,13 V4 Z M6,8 H10 M14,8 H18" },
+            { "Sliders",   "M4,6 H20 M4,12 H20 M4,18 H20 M9,4 V8 M15,10 V14 M11,16 V20" },
+            { "External",  "M14,3 H21 V10 M10,14 L21,3 M19,14 V19 A2,2 0 0 1 17,21 H5 A2,2 0 0 1 3,19 V7 A2,2 0 0 1 5,5 H10" },
+            { "Globe",     "M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M2,12 H22 M12,2 A15,15 0 0 1 16,12 A15,15 0 0 1 12,22 A15,15 0 0 1 8,12 A15,15 0 0 1 12,2" },
+            { "Temp",      "M14,14.76 V5 A2,2 0 0 0 10,5 V14.76 A4,4 0 1 0 14,14.76 Z" },
+            { "Power",     "M12,2 V11 M6.34,6.34 A8,8 0 1 0 17.66,6.34" },
+            { "Play",      "M6,4 L20,12 L6,20 Z" },
+            { "Pause",     "M6,4 H10 V20 H6 Z M14,4 H18 V20 H14 Z" },
+            { "Prev",      "M19,5 L9,12 L19,19 Z M5,5 V19" },
+            { "Next",      "M5,5 L15,12 L5,19 Z M19,5 V19" },
+            { "Shuffle",   "M16,3 H21 V8 M4,20 L21,3 M21,16 V21 H16 M15,15 L21,21 M4,4 L9,9" },
+            { "Repeat",    "M17,1 L21,5 L17,9 M3,11 V9 A4,4 0 0 1 7,5 H21 M7,23 L3,19 L7,15 M21,13 V15 A4,4 0 0 1 17,19 H3" },
+            { "Heart",     "M20.84,4.61 A5.5,5.5 0 0 0 12,6.09 A5.5,5.5 0 0 0 3.16,4.61 A5.5,5.5 0 0 0 3.16,12.39 L12,21.23 L20.84,12.39 A5.5,5.5 0 0 0 20.84,4.61 Z" },
+            { "Minimize",  "M5,18 H19" }
+        };
+
+        public static Path Create(string name, double size, string strokeHex, double thickness = -1)
+        {
+            string data;
+            if (!Paths.TryGetValue(name ?? "", out data)) data = Paths["SyncFrame"];
+            bool isMat = CurrentIsMaterial;
+            double effThick = thickness > 0 ? thickness : (isMat ? 2.2 : 1.55);
+
+            Path p = new Path();
+            p.Data = Geometry.Parse(data);
+            p.Width = size;
+            p.Height = size;
+            p.Stretch = Stretch.Uniform;
+            p.Stroke = ThemeTokens.BrushOf(strokeHex);
+            p.StrokeThickness = effThick;
+            p.StrokeStartLineCap = PenLineCap.Round;
+            p.StrokeEndLineCap = PenLineCap.Round;
+            p.StrokeLineJoin = PenLineJoin.Round;
+            // Material 3 Expressive uses soft tonal filled icons; Frosty Glass stays pure crystalline hairline!
+            if (isMat)
+            {
+                p.Fill = ThemeTokens.BrushOf(SyncFrame.Core.Native.ColorMath.SetAlpha(strokeHex, "28"));
+            }
+            p.IsHitTestVisible = false;
+            return p;
+        }
+    }
+}

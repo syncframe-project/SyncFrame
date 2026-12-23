@@ -1,0 +1,365 @@
+﻿using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace SyncFrame.Core.Native
+{
+    public static class Win32Native
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+            public int Width { get { return Right - Left; } }
+            public int Height { get { return Bottom - Top; } }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct AccentPolicy
+        {
+            public int AccentState;
+            public int AccentFlags;
+            public int GradientColor;
+            public int AnimationId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WindowCompositionAttributeData
+        {
+            public int Attribute;
+            public IntPtr Data;
+            public int SizeOfData;
+        }
+
+        public const int SW_HIDE = 0;
+        public const int SW_SHOWNORMAL = 1;
+        public const int SW_MINIMIZE = 6;
+        public const int SW_RESTORE = 9;
+
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOACTIVATE = 0x0010;
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+
+        private const byte KEYEVENTF_KEYUP = 0x0002;
+
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
+        [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
+        [DllImport("user32.dll")] public static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+        [DllImport("gdi32.dll")]  public static extern IntPtr CreateRoundRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidthEllipse, int nHeightEllipse);
+        [DllImport("gdi32.dll")]  public static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+        [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr LoadImage(IntPtr hinst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", EntryPoint = "SetClassLong")] private static extern uint SetClassLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll", EntryPoint = "SetClassLongPtr")] private static extern IntPtr SetClassLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+        [DllImport("user32.dll")] private static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, uint msg, uint action, IntPtr pChangeFilterStruct);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool AddClipboardFormatListener(IntPtr hwnd);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+        public const int WM_CLIPBOARDUPDATE = 0x031D;
+
+        private static void SetClassLongPtrSafe(IntPtr hWnd, int nIndex, IntPtr newVal)
+        {
+            if (IntPtr.Size == 8) SetClassLongPtr64(hWnd, nIndex, newVal);
+            else SetClassLong32(hWnd, nIndex, newVal.ToInt32());
+        }
+
+        /// <summary>
+        /// Allows Windows Explorer Drag & Drop messages even across UIPI elevation boundaries.
+        /// </summary>
+        public static void EnableDragDropFilter(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                ChangeWindowMessageFilterEx(hwnd, 0x0233, 1, IntPtr.Zero); // WM_DROPFILES
+                ChangeWindowMessageFilterEx(hwnd, 0x004A, 1, IntPtr.Zero); // WM_COPYDATA
+                ChangeWindowMessageFilterEx(hwnd, 0x0049, 1, IntPtr.Zero); // WM_COPYGLOBALDATA
+            }
+            catch { }
+        }
+        private static IntPtr _cachedSmallIcon = IntPtr.Zero;
+        private static IntPtr _cachedBigIcon = IntPtr.Zero;
+
+        public static void ApplyWindowIcon(IntPtr hwnd, string icoPath)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || string.IsNullOrEmpty(icoPath) || !File.Exists(icoPath)) return;
+            try
+            {
+                int smSz = Math.Max(24, GetSystemMetrics(49)); // SM_CXSMICON (DPI-aware)
+                int bgSz = Math.Max(64, GetSystemMetrics(11)); // SM_CXICON -> pick high-res 128/256 frame!
+                if (_cachedSmallIcon == IntPtr.Zero) _cachedSmallIcon = LoadImage(IntPtr.Zero, icoPath, 1, smSz, smSz, 0x0010);
+                if (_cachedBigIcon == IntPtr.Zero) _cachedBigIcon = LoadImage(IntPtr.Zero, icoPath, 1, 256, 256, 0x0010);
+                if (_cachedBigIcon == IntPtr.Zero) _cachedBigIcon = LoadImage(IntPtr.Zero, icoPath, 1, bgSz, bgSz, 0x0010);
+                if (_cachedSmallIcon != IntPtr.Zero)
+                {
+                    SendMessage(hwnd, 0x0080, IntPtr.Zero, _cachedSmallIcon);
+                    SetClassLongPtrSafe(hwnd, -34, _cachedSmallIcon); // GCLP_HICONSM
+                }
+                if (_cachedBigIcon != IntPtr.Zero)
+                {
+                    SendMessage(hwnd, 0x0080, new IntPtr(1), _cachedBigIcon);
+                    SetClassLongPtrSafe(hwnd, -14, _cachedBigIcon); // GCLP_HICON
+                }
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | 0x0004 | 0x0020);
+            }
+            catch { }
+        }
+
+        [DllImport("shell32.dll")]
+        private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
+
+        private static readonly Guid FOLDERID_Downloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+        private static readonly Guid FOLDERID_Videos = new Guid("18989B1D-99B5-455B-841C-AB7C74E4DDFC");
+
+        public static string GetKnownFolder(Guid id, string fallbackSub)
+        {
+            IntPtr pPath = IntPtr.Zero;
+            try
+            {
+                if (SHGetKnownFolderPath(id, 0, IntPtr.Zero, out pPath) == 0 && pPath != IntPtr.Zero)
+                {
+                    string s = Marshal.PtrToStringUni(pPath);
+                    if (!string.IsNullOrEmpty(s)) return s;
+                }
+            }
+            catch { }
+            finally
+            {
+                if (pPath != IntPtr.Zero) Marshal.FreeCoTaskMem(pPath);
+            }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), fallbackSub);
+        }
+
+        public static string GetDownloadsPath() { return GetKnownFolder(FOLDERID_Downloads, "Downloads"); }
+        public static string GetVideosPath() { return GetKnownFolder(FOLDERID_Videos, "Videos"); }
+
+        public static void SetDwmGlass(IntPtr hwnd, bool enableGlass)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                int corner = 2;
+                DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
+
+                AccentPolicy accent = new AccentPolicy();
+                // AccentState 3 = ACCENT_ENABLE_BLURBEHIND with GradientColor=0:
+                // True hardware DWM frosted glass blur where wallpaper & underlying windows visibly shine through!
+                accent.AccentState = enableGlass ? 3 : 0;
+                accent.AccentFlags = 0;
+                accent.GradientColor = 0;
+                accent.AnimationId = 0;
+
+                int size = Marshal.SizeOf(accent);
+                IntPtr ptr = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(accent, ptr, false);
+                    WindowCompositionAttributeData data = new WindowCompositionAttributeData();
+                    data.Attribute = 19;
+                    data.SizeOfData = size;
+                    data.Data = ptr;
+                    SetWindowCompositionAttribute(hwnd, ref data);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(ptr);
+                }
+
+                if (!enableGlass) SetWindowRgn(hwnd, IntPtr.Zero, true);
+            }
+            catch { }
+        }
+
+        public static void ClipRoundedGlass(IntPtr hwnd, int widthPx, int heightPx, int radiusPx)
+        {
+            if (hwnd == IntPtr.Zero || widthPx < 12 || heightPx < 12) return;
+            try
+            {
+                int diam = Math.Max(4, radiusPx * 2);
+                IntPtr rgn = CreateRoundRectRgn(0, 0, widthPx + 1, heightPx + 1, diam, diam);
+                if (rgn != IntPtr.Zero)
+                {
+                    if (SetWindowRgn(hwnd, rgn, true) == 0)
+                    {
+                        DeleteObject(rgn);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static void SetTopmost(IntPtr hwnd, bool topmost)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+            SetWindowPos(hwnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+
+        public static void SendAltShiftKey(IntPtr targetHwnd, byte vk)
+        {
+            try
+            {
+                if (targetHwnd != IntPtr.Zero && IsWindow(targetHwnd)) SetForegroundWindow(targetHwnd);
+                Thread.Sleep(35);
+                keybd_event(0x12, 0, 0, UIntPtr.Zero); // ALT down
+                keybd_event(0x10, 0, 0, UIntPtr.Zero); // SHIFT down
+                keybd_event(vk, 0, 0, UIntPtr.Zero);
+                Thread.Sleep(25);
+                keybd_event(vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(0x10, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(0x12, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            }
+            catch { }
+        }
+
+        public static void SendAltKey(IntPtr targetHwnd, byte vk)
+        {
+            try
+            {
+                if (targetHwnd != IntPtr.Zero && IsWindow(targetHwnd)) SetForegroundWindow(targetHwnd);
+                Thread.Sleep(35);
+                keybd_event(0x12, 0, 0, UIntPtr.Zero); // ALT down
+                keybd_event(vk, 0, 0, UIntPtr.Zero);
+                Thread.Sleep(25);
+                keybd_event(vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(0x12, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            }
+            catch { }
+        }
+
+        public static void SendWinCtrlV()
+        {
+            try
+            {
+                keybd_event(0x5B, 0, 0, UIntPtr.Zero); // LWIN
+                keybd_event(0x11, 0, 0, UIntPtr.Zero); // CTRL
+                keybd_event(0x56, 0, 0, UIntPtr.Zero); // V
+                Thread.Sleep(30);
+                keybd_event(0x56, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(0x11, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(0x5B, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            }
+            catch { }
+        }
+
+
+        [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+        [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+        public static byte[] CaptureWindowPngBytes(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return null;
+            try
+            {
+                RECT cr;
+                if (!GetClientRect(hwnd, out cr) || cr.Width < 16 || cr.Height < 16) return null;
+                POINT pt = new POINT { X = 0, Y = 0 };
+                ClientToScreen(hwnd, ref pt);
+
+                using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(cr.Width, cr.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                {
+                    using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp))
+                    {
+                        // CopyFromScreen captures GPU/SDL/OpenGL surfaces cleanly when visible
+                        g.CopyFromScreen(pt.X, pt.Y, 0, 0, new System.Drawing.Size(cr.Width, cr.Height), System.Drawing.CopyPixelOperation.SourceCopy);
+                    }
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                        return ms.ToArray();
+                    }
+                }
+            }
+            catch { return null; }
+        }
+
+        public static void SendCtrlV(IntPtr targetHwnd)
+        {
+            try
+            {
+                if (targetHwnd != IntPtr.Zero && IsWindow(targetHwnd)) SetForegroundWindow(targetHwnd);
+                Thread.Sleep(40);
+                keybd_event(0x11, 0, 0, UIntPtr.Zero); // CTRL
+                keybd_event(0x56, 0, 0, UIntPtr.Zero); // V
+                Thread.Sleep(25);
+                keybd_event(0x56, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                keybd_event(0x11, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            }
+            catch { }
+        }
+    }
+
+    public sealed class SingleInstanceGuard : IDisposable
+    {
+        private Mutex _mutex;
+        public bool IsFirstInstance { get; private set; }
+
+        public SingleInstanceGuard(string mutexName)
+        {
+            bool created = false;
+            try
+            {
+                _mutex = new Mutex(true, mutexName, out created);
+                IsFirstInstance = created;
+            }
+            catch
+            {
+                IsFirstInstance = true;
+            }
+        }
+
+        public static void FocusExistingWindow(string windowTitle)
+        {
+            try
+            {
+                IntPtr h = Win32Native.FindWindow(null, windowTitle);
+                if (h != IntPtr.Zero)
+                {
+                    if (Win32Native.IsIconic(h)) Win32Native.ShowWindow(h, Win32Native.SW_RESTORE);
+                    Win32Native.SetForegroundWindow(h);
+                }
+            }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            if (_mutex != null)
+            {
+                try
+                {
+                    if (IsFirstInstance) _mutex.ReleaseMutex();
+                }
+                catch { }
+                try { _mutex.Dispose(); } catch { }
+                _mutex = null;
+            }
+        }
+    }
+}

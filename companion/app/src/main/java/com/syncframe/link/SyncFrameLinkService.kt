@@ -295,11 +295,11 @@ class SyncFrameLinkService : Service() {
     private fun pushActiveMediaState(forceArt: Boolean) {
         val c = getPrimaryMediaController() ?: return
         try {
-            val meta = c.metadata
-            val st = c.playbackState
-            val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
-                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-                ?: return
+           val meta = c.metadata ?: return
+         val st = c.playbackState
+         val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
+             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+             ?: return
             val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                 ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)

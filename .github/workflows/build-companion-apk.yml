@@ -25,15 +25,33 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build SyncFrameLink.apk
-        working-directory: companion
-        run: gradle assembleDebug --no-daemon
+      - name: Decode Optional Custom Release Keystore
+        if: ${{ secrets.SYNCFRAME_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.SYNCFRAME_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KS_B64" | base64 --decode > companion/custom-release.p12
+          echo "SYNCFRAME_KEYSTORE_PATH=$(pwd)/companion/custom-release.p12" >> "$GITHUB_ENV"
 
-      - name: Prepare SyncFrameLink.apk Artifact
+      - name: Build Signed Release SyncFrameLink.apk
+        working-directory: companion
+        env:
+          SYNCFRAME_KEYSTORE_PASSWORD: ${{ secrets.SYNCFRAME_KEYSTORE_PASSWORD }}
+          SYNCFRAME_KEY_ALIAS: ${{ secrets.SYNCFRAME_KEY_ALIAS }}
+          SYNCFRAME_KEY_PASSWORD: ${{ secrets.SYNCFRAME_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare & Verify Release SyncFrameLink.apk
         run: |
           mkdir -p dist
-          cp companion/app/build/outputs/apk/debug/app-debug.apk dist/SyncFrameLink.apk
+          cp companion/app/build/outputs/apk/release/app-release.apk dist/SyncFrameLink.apk
           ls -lh dist/SyncFrameLink.apk
+          keytool -printcert -jarfile dist/SyncFrameLink.apk
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs dist/SyncFrameLink.apk
+          fi
 
       - name: Upload SyncFrameLink.apk Artifact
         uses: actions/upload-artifact@v7

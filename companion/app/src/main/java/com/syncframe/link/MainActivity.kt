@@ -2,6 +2,8 @@ package com.syncframe.link
 
 import android.Manifest
 import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var primaryActionBtn: TextView
     private lateinit var mediaPermBadge: TextView
     private lateinit var batPermBadge: TextView
+    private lateinit var widPermBadge: TextView
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -86,7 +89,7 @@ class MainActivity : Activity() {
             }
             layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) }
             addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_syncframe_link)
+                setImageResource(R.drawable.ic_syncframe_logo)
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             })
         }
@@ -173,6 +176,33 @@ class MainActivity : Activity() {
             mediaPermBadge
         ) {
             try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Throwable) {}
+        })
+        permCard.addView(makeDivider())
+
+        widPermBadge = makeStatusChip()
+        permCard.addView(makeActionRow(
+            "Desktop Phone Widgets Access",
+            "Allows hosting live phone widgets directly on SyncFrame DeX",
+            widPermBadge
+        ) {
+            try {
+                val awm = AppWidgetManager.getInstance(this@MainActivity)
+                val provs = awm.installedProviders
+                if (provs.isNotEmpty()) {
+                    val tmpHost = AppWidgetHost(this@MainActivity, 0x5346)
+                    val tmpId = tmpHost.allocateAppWidgetId()
+                    if (!awm.bindAppWidgetIdIfAllowed(tmpId, provs[0].provider)) {
+                        val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, tmpId)
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provs[0].provider)
+                        }
+                        startActivityForResult(bindIntent, 305)
+                    } else {
+                        tmpHost.deleteAppWidgetId(tmpId)
+                        refreshUiState()
+                    }
+                }
+            } catch (_: Throwable) {}
         })
         permCard.addView(makeDivider())
 
@@ -308,6 +338,19 @@ class MainActivity : Activity() {
         val enabledListeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
         val hasMedia = enabledListeners.contains(packageName) || SyncFrameNotificationListener.isBound
         styleChip(mediaPermBadge, hasMedia, if (hasMedia) "Active" else "Enable")
+
+        val hasWid = try {
+            val awm = AppWidgetManager.getInstance(this)
+            val provs = awm.installedProviders
+            if (provs.isEmpty()) true else {
+                val h = AppWidgetHost(this, 0x5346)
+                val tid = h.allocateAppWidgetId()
+                val ok = awm.bindAppWidgetIdIfAllowed(tid, provs[0].provider)
+                try { h.deleteAppWidgetId(tid) } catch (_: Throwable) {}
+                ok
+            }
+        } catch (_: Throwable) { false }
+        styleChip(widPermBadge, hasWid, if (hasWid) "Granted" else "Grant")
 
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val hasBat = pm.isIgnoringBatteryOptimizations(packageName)

@@ -6,20 +6,19 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.DisplayMetrics
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,7 +40,7 @@ class WidgetHostBridge(
         override fun updateAppWidget(remoteViews: RemoteViews?) {
             super.updateAppWidget(remoteViews)
             val entry = activeViews[clientWidgetId] ?: return
-            mainHandler.postDelayed({ renderAndPush(entry) }, 120)
+            mainHandler.postDelayed({ renderAndPush(entry, allowPreviewFallback = false) }, 140)
         }
     }
 
@@ -63,6 +62,7 @@ class WidgetHostBridge(
         val clientWidgetId: Int,
         val systemWidgetId: Int,
         val provider: String,
+        val info: AppWidgetProviderInfo,
         val view: AppWidgetHostView,
         val widthPx: Int,
         val heightPx: Int
@@ -87,8 +87,25 @@ class WidgetHostBridge(
         }
     }
 
-    fun listInstalledWidgetsJson(): JSONObject {
-        val arr = JSONArray()
+    fun canBindAnyWidget(): Boolean {
+        return try {
+            val providers = appWidgetManager.installedProviders
+            if (providers.isEmpty()) return true
+            val host = appWidgetHost ?: LuminaAppWidgetHost(context, hostId)
+            val testId = host.allocateAppWidgetId()
+            val ok = appWidgetManager.bindAppWidgetIdIfAllowed(testId, providers[0].provider)
+            try { host.deleteAppWidgetId(testId) } catch (_: Throwable) {}
+            ok
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Streams installed Android phone widgets in fast progressive batches of 10
+     * using thread-safe Drawable preview APIs (NEVER inflating Views off the UI thread!).
+     */
+    fun streamInstalledWidgetsInBatches() {
         val pm = context.packageManager
         val providers: List<AppWidgetProviderInfo> = try {
             appWidgetManager.installedProviders.sortedWith(
@@ -101,67 +118,61 @@ class WidgetHostBridge(
             emptyList()
         }
 
-        for (info in providers) {
-            try {
-                val appName = try {
-                    pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString()
-                } catch (_: Throwable) {
-                    info.provider.packageName
-                }
-                val label = info.loadLabel(pm)?.takeIf { it.isNotBlank() } ?: info.provider.shortClassName
-                val previewB64 = captureProviderPreviewBase64(info)
-
-                val obj = JSONObject()
-                obj.put("provider", info.provider.flattenToShortString())
-                obj.put("pkg", info.provider.packageName)
-                obj.put("app", appName)
-                obj.put("label", label)
-                obj.put("minW", info.minWidth.coerceIn(140, 360))
-                obj.put("minH", info.minHeight.coerceIn(80, 260))
-                if (previewB64 != null) obj.put("preview", previewB64)
-                arr.put(obj)
-            } catch (_: Throwable) {}
+        if (providers.isEmpty()) {
+            onSendJson(JSONObject().apply {
+                put("type", "widgets_list")
+                put("append", false)
+                put("widgets", JSONArray())
+            })
+            return
         }
-        return JSONObject().apply {
-            put("type", "widgets_list")
-            put("widgets", arr)
+
+        val batchSize = 10
+        var chunkIdx = 0
+        var idx = 0
+        while (idx < providers.size) {
+            val end = minOf(idx + batchSize, providers.size)
+            val arr = JSONArray()
+            for (i in idx until end) {
+                val info = providers[i]
+                try {
+                    val appName = try {
+                        pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString()
+                    } catch (_: Throwable) {
+                        info.provider.packageName
+                    }
+                    val label = info.loadLabel(pm)?.takeIf { it.isNotBlank() } ?: info.provider.shortClassName
+                    val previewB64 = captureSafePreviewBase64(info)
+
+                    val obj = JSONObject()
+                    obj.put("provider", info.provider.flattenToShortString())
+                    obj.put("pkg", info.provider.packageName)
+                    obj.put("app", appName)
+                    obj.put("label", label)
+                    obj.put("minW", info.minWidth.coerceIn(140, 360))
+                    obj.put("minH", info.minHeight.coerceIn(80, 260))
+                    if (previewB64 != null) obj.put("preview", previewB64)
+                    arr.put(obj)
+                } catch (_: Throwable) {}
+            }
+            onSendJson(JSONObject().apply {
+                put("type", "widgets_list")
+                put("append", chunkIdx > 0)
+                put("widgets", arr)
+            })
+            chunkIdx++
+            idx = end
         }
     }
 
-    private fun captureProviderPreviewBase64(info: AppWidgetProviderInfo): String? {
+    private fun captureSafePreviewBase64(info: AppWidgetProviderInfo): String? {
         try {
-            // 1. Official Widget Preview Image (most reliable, works on all Android versions!)
             val prevDraw: Drawable? = try {
                 info.loadPreviewImage(context, DisplayMetrics.DENSITY_MEDIUM)
             } catch (_: Throwable) { null }
             if (prevDraw != null) {
                 return drawableToThumbnailBase64(prevDraw, 180, 110)
             }
-
-            // 2. Android 12+ XML previewLayout inflation!
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.previewLayout != 0) {
-                try {
-                    val pkgCtx = context.createPackageContext(info.provider.packageName, 0)
-                    val container = FrameLayout(pkgCtx)
-                    val inflated = LayoutInflater.from(pkgCtx).inflate(info.previewLayout, container, false)
-                    val wPx = 220
-                    val hPx = 130
-                    inflated.measure(
-                        View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY)
-                    )
-                    inflated.layout(0, 0, wPx, hPx)
-                    val bmp = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bmp)
-                    inflated.draw(canvas)
-                    val out = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.PNG, 85, out)
-                    bmp.recycle()
-                    return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                } catch (_: Throwable) {}
-            }
-
-            // 3. Fallback: Widget or App Icon
             val iconDraw: Drawable? = try {
                 info.loadIcon(context, DisplayMetrics.DENSITY_MEDIUM)
             } catch (_: Throwable) { null }
@@ -203,7 +214,6 @@ class WidgetHostBridge(
                 val comp = ComponentName.unflattenFromString(providerStr) ?: return@post
                 val info = appWidgetManager.installedProviders.firstOrNull { it.provider == comp } ?: return@post
 
-                // Clean previous binding for same clientWidgetId
                 activeViews.remove(clientWidgetId)?.let { old ->
                     sysToClientMap.remove(old.systemWidgetId)
                     try { host.deleteAppWidgetId(old.systemWidgetId) } catch (_: Throwable) {}
@@ -213,7 +223,6 @@ class WidgetHostBridge(
                 val bound = appWidgetManager.bindAppWidgetIdIfAllowed(sysId, comp)
                 if (!bound) {
                     host.deleteAppWidgetId(sysId)
-                    // Signal Windows to run `adb shell appwidget grantbind` and retry automatically!
                     onSendJson(JSONObject().apply {
                         put("type", "widget_bind_denied")
                         put("widget_id", clientWidgetId)
@@ -229,7 +238,7 @@ class WidgetHostBridge(
                 if (hostView is LiveCaptureWidgetHostView) hostView.clientWidgetId = clientWidgetId
                 hostView.setAppWidget(sysId, info)
 
-                // Notify Android widget provider of exact dimensions so it pushes its RemoteViews immediately!
+                // Notify widget provider of dimensions + send explicit APPWIDGET_UPDATE wake broadcast!
                 val density = context.resources.displayMetrics.density.coerceAtLeast(1.0f)
                 val wDp = (widthPx / density).toInt().coerceAtLeast(110)
                 val hDp = (heightPx / density).toInt().coerceAtLeast(64)
@@ -243,14 +252,21 @@ class WidgetHostBridge(
                     @Suppress("DEPRECATION")
                     hostView.updateAppWidgetSize(opts, wDp, hDp, wDp, hDp)
                 } catch (_: Throwable) {}
+                try {
+                    val upd = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                        component = comp
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(sysId))
+                    }
+                    context.sendBroadcast(upd)
+                } catch (_: Throwable) {}
 
-                val entry = BoundWidgetEntry(clientWidgetId, sysId, providerStr, hostView, widthPx, heightPx)
+                val entry = BoundWidgetEntry(clientWidgetId, sysId, providerStr, info, hostView, widthPx, heightPx)
                 activeViews[clientWidgetId] = entry
 
-                // Multi-stage capture so initial layout + async RemoteViews both push crisp frames!
-                renderAndPush(entry)
-                mainHandler.postDelayed({ renderAndPush(entry) }, 500)
-                mainHandler.postDelayed({ renderAndPush(entry) }, 1600)
+                // Multi-stage capture: immediate (with preview fallback if empty), then live RemoteViews refreshes!
+                renderAndPush(entry, allowPreviewFallback = true)
+                mainHandler.postDelayed({ renderAndPush(entry, allowPreviewFallback = false) }, 650)
+                mainHandler.postDelayed({ renderAndPush(entry, allowPreviewFallback = false) }, 2000)
             } catch (_: Throwable) {}
         }
     }
@@ -276,7 +292,7 @@ class WidgetHostBridge(
                 e.view.dispatchTouchEvent(up)
                 down.recycle()
                 up.recycle()
-                mainHandler.postDelayed({ renderAndPush(e) }, 350)
+                mainHandler.postDelayed({ renderAndPush(e, allowPreviewFallback = false) }, 350)
             } catch (_: Throwable) {}
         }
     }
@@ -284,12 +300,27 @@ class WidgetHostBridge(
     fun refreshAllFrames() {
         mainHandler.post {
             for (e in activeViews.values) {
-                renderAndPush(e)
+                renderAndPush(e, allowPreviewFallback = false)
             }
         }
     }
 
-    private fun renderAndPush(entry: BoundWidgetEntry) {
+    private fun hasVisiblePixels(bmp: Bitmap): Boolean {
+        val stepX = maxOf(1, bmp.width / 16)
+        val stepY = maxOf(1, bmp.height / 16)
+        var y = 0
+        while (y < bmp.height) {
+            var x = 0
+            while (x < bmp.width) {
+                if (Color.alpha(bmp.getPixel(x, y)) > 16) return true
+                x += stepX
+            }
+            y += stepY
+        }
+        return false
+    }
+
+    private fun renderAndPush(entry: BoundWidgetEntry, allowPreviewFallback: Boolean) {
         try {
             val wSpec = View.MeasureSpec.makeMeasureSpec(entry.widthPx, View.MeasureSpec.EXACTLY)
             val hSpec = View.MeasureSpec.makeMeasureSpec(entry.heightPx, View.MeasureSpec.EXACTLY)
@@ -300,9 +331,19 @@ class WidgetHostBridge(
             val canvas = Canvas(bmp)
             entry.view.draw(canvas)
 
-            val out = ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+            val visible = hasVisiblePixels(bmp)
+            var pngB64: String? = null
+            if (visible) {
+                val out = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+                pngB64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            }
             bmp.recycle()
+
+            if (pngB64 == null && allowPreviewFallback) {
+                pngB64 = captureSafePreviewBase64(entry.info)
+            }
+            if (pngB64 == null) return
 
             val msg = JSONObject().apply {
                 put("type", "widget_frame")
@@ -310,7 +351,7 @@ class WidgetHostBridge(
                 put("provider", entry.provider)
                 put("width", entry.widthPx)
                 put("height", entry.heightPx)
-                put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                put("png", pngB64)
             }
             onSendJson(msg)
         } catch (_: Throwable) {}

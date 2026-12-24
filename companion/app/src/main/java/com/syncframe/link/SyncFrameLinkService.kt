@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -18,7 +21,10 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Base64
+import android.view.KeyEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -33,6 +39,7 @@ class SyncFrameLinkService : Service() {
     companion object {
         const val ACTION_CONNECT = "com.syncframe.link.ACTION_CONNECT"
         const val ACTION_DISCONNECT = "com.syncframe.link.ACTION_DISCONNECT"
+        const val ACTION_PC_STOP = "com.syncframe.link.ACTION_PC_STOP"
 
         @Volatile var isConnected: Boolean = false
         @Volatile var isUserDisconnected: Boolean = false
@@ -45,13 +52,35 @@ class SyncFrameLinkService : Service() {
 
     @Volatile private var running = true
     @Volatile private var activeSocket: Socket? = null
-    private val ioPool = Executors.newSingleThreadExecutor()
+    // Multi-thread pool so Icons, Widgets & Media commands NEVER block each other!
+    private val ioPool = Executors.newFixedThreadPool(3)
     private val writeLock = Any()
     @Volatile private var writer: PrintWriter? = null
     private lateinit var widgetBridge: WidgetHostBridge
 
     private var lastArtTrackKey: String = ""
     private var lastMediaJsonSig: String = ""
+    private var lastSentVol: Int = -1
+    private var volumeReceiverRegistered: Boolean = false
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!isConnected) return
+            try {
+                val am = getSystemService(AUDIO_SERVICE) as AudioManager
+                val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                if (cur != lastSentVol) {
+                    lastSentVol = cur
+                    sendJson(JSONObject().apply {
+                        put("type", "phone_volume_changed")
+                        put("level", cur)
+                        put("max", max)
+                    })
+                }
+            } catch (_: Throwable) {}
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -59,6 +88,15 @@ class SyncFrameLinkService : Service() {
         startForeground(101, buildStatusNotification(false))
         widgetBridge = WidgetHostBridge(this) { json -> sendJson(json) }
         widgetBridge.start()
+        try {
+            val f = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(volumeReceiver, f, RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(volumeReceiver, f)
+            }
+            volumeReceiverRegistered = true
+        } catch (_: Throwable) {}
         Thread { connectLoop() }.apply { isDaemon = true }.start()
         Thread { mediaAndWidgetLoop() }.apply { isDaemon = true }.start()
     }
@@ -66,7 +104,11 @@ class SyncFrameLinkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DISCONNECT -> {
-                performSafeDisconnect("User disconnected safely from phone")
+                performSafeDisconnect("User disconnected safely from phone", notifyPc = true)
+                return START_NOT_STICKY
+            }
+            ACTION_PC_STOP -> {
+                performSafeDisconnect("PC session closed", notifyPc = false)
                 return START_NOT_STICKY
             }
             ACTION_CONNECT -> {
@@ -78,16 +120,23 @@ class SyncFrameLinkService : Service() {
         return START_STICKY
     }
 
-    private fun performSafeDisconnect(reason: String) {
+    private fun performSafeDisconnect(reason: String, notifyPc: Boolean) {
+        running = false
         isUserDisconnected = true
-        try {
-            sendJson(JSONObject().put("type", "client_disconnect").put("reason", reason))
-        } catch (_: Throwable) {}
+        if (notifyPc) {
+            try {
+                sendJson(JSONObject().put("type", "client_disconnect").put("reason", reason))
+                Thread.sleep(120)
+            } catch (_: Throwable) {}
+        }
         try { activeSocket?.close() } catch (_: Throwable) {}
         isConnected = false
         synchronized(writeLock) { writer = null }
-        postConnectionAlert("SyncFrame Disconnected", "Safely disconnected from your PC.")
-        updateStatusNotification(false)
+        if (notifyPc) postConnectionAlert("SyncFrame Disconnected", "Safely disconnected from your PC.")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+            else @Suppress("DEPRECATION") stopForeground(true)
+        } catch (_: Throwable) {}
         notifyUi()
         stopSelf()
     }
@@ -166,6 +215,11 @@ class SyncFrameLinkService : Service() {
         try { onStateChanged?.invoke() } catch (_: Throwable) {}
     }
 
+    private fun hasNotificationListenerPerm(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+        return enabled.contains(packageName) || SyncFrameNotificationListener.isBound
+    }
+
     private fun connectLoop() {
         while (running) {
             if (isUserDisconnected) {
@@ -186,7 +240,11 @@ class SyncFrameLinkService : Service() {
                 updateStatusNotification(true)
                 postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
                 notifyUi()
-                sendJson(JSONObject().put("type", "hello").put("version", "0.1.1"))
+                sendJson(JSONObject().apply {
+                    put("type", "hello")
+                    put("version", "0.1.1")
+                    put("media_perm", hasNotificationListenerPerm())
+                })
 
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
                 while (running && !isUserDisconnected) {
@@ -218,18 +276,29 @@ class SyncFrameLinkService : Service() {
                 if (!isConnected) continue
                 tick++
                 pushActiveMediaState(forceArt = false)
-                // Gently refresh bound phone widgets every ~12 seconds
                 if (tick % 10 == 0) widgetBridge.refreshAllFrames()
             } catch (_: Throwable) {}
         }
+    }
+
+    private fun dispatchMediaKeyFallback(keyCode: Int) {
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0))
+        } catch (_: Throwable) {}
     }
 
     private fun handleCommand(rawLine: String) {
         try {
             val obj = JSONObject(rawLine)
             when (obj.optString("type")) {
+                "pc_disconnect" -> {
+                    performSafeDisconnect("PC disconnected cleanly", notifyPc = false)
+                }
                 "get_apps_icons" -> ioPool.execute { pushExactAppIconsCatalog() }
-                "get_widgets" -> ioPool.execute { sendJson(widgetBridge.listInstalledWidgetsJson()) }
+                "get_widgets" -> ioPool.execute { widgetBridge.streamInstalledWidgetsInBatches() }
                 "get_media" -> ioPool.execute { pushActiveMediaState(forceArt = true) }
                 "bind_widget" -> widgetBridge.bindWidget(
                     obj.optInt("widget_id"),
@@ -253,14 +322,26 @@ class SyncFrameLinkService : Service() {
                 }
                 "media_control" -> {
                     val c = getPrimaryMediaController()
-                    when (obj.optString("action")) {
-                        "play" -> c?.transportControls?.play()
-                        "pause" -> c?.transportControls?.pause()
-                        "next" -> c?.transportControls?.skipToNext()
-                        "prev" -> c?.transportControls?.skipToPrevious()
-                        else -> {
-                            val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
-                            if (playing) c?.transportControls?.pause() else c?.transportControls?.play()
+                    val act = obj.optString("action")
+                    if (c != null) {
+                        when (act) {
+                            "play" -> c.transportControls.play()
+                            "pause" -> c.transportControls.pause()
+                            "next" -> c.transportControls.skipToNext()
+                            "prev" -> c.transportControls.skipToPrevious()
+                            else -> {
+                                val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
+                                if (playing) c.transportControls.pause() else c.transportControls.play()
+                            }
+                        }
+                    } else {
+                        // Zero-permission fallback: AudioManager media key dispatch ALWAYS works!
+                        when (act) {
+                            "play" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY)
+                            "pause" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                            "next" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_NEXT)
+                            "prev" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                            else -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                         }
                     }
                     ioPool.execute {
@@ -273,6 +354,7 @@ class SyncFrameLinkService : Service() {
                         val am = getSystemService(AUDIO_SERVICE) as AudioManager
                         val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                         val lv = obj.optInt("level", 5).coerceIn(0, maxV)
+                        lastSentVol = lv
                         am.setStreamVolume(AudioManager.STREAM_MUSIC, lv, 0)
                     } catch (_: Throwable) {}
                 }
@@ -295,11 +377,11 @@ class SyncFrameLinkService : Service() {
     private fun pushActiveMediaState(forceArt: Boolean) {
         val c = getPrimaryMediaController() ?: return
         try {
-           val meta = c.metadata ?: return
-         val st = c.playbackState
-         val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
-             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-             ?: return
+            val meta = c.metadata ?: return
+            val st = c.playbackState
+            val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?: return
             val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                 ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
@@ -423,6 +505,10 @@ class SyncFrameLinkService : Service() {
     override fun onDestroy() {
         running = false
         isConnected = false
+        if (volumeReceiverRegistered) {
+            try { unregisterReceiver(volumeReceiver) } catch (_: Throwable) {}
+            volumeReceiverRegistered = false
+        }
         try { activeSocket?.close() } catch (_: Throwable) {}
         widgetBridge.stop()
         ioPool.shutdownNow()

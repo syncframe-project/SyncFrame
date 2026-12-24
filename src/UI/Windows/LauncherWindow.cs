@@ -177,6 +177,20 @@ namespace SyncFrame.UI.Windows
             ipRow.Children.Add(bScan);
             body.Children.Add(ipRow);
 
+            if (cfg.History.Count == 0)
+            {
+                Button bFirstGuide = UiFactory.CreatePillButton(
+                    lang == "FA" ? "✨ اولین بار است؟ راهنمای گام‌به‌گام اتصال گوشی" : "✨ First time here? Open Step-by-Step Connection Guide",
+                    _t.PrimaryCont,
+                    _t.OnPrimaryCont,
+                    31,
+                    11,
+                    10.0);
+                bFirstGuide.Margin = new Thickness(0, 2, 0, 10);
+                bFirstGuide.Click += delegate { OpenWizard(); };
+                body.Children.Add(bFirstGuide);
+            }
+
             _historyPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 12) };
             BuildHistoryChips();
             body.Children.Add(_historyPanel);
@@ -248,6 +262,7 @@ namespace SyncFrame.UI.Windows
                 TextWrapping = TextWrapping.Wrap
             };
             body.Children.Add(_txtStatus);
+            GlobalChromaticSyncService.RegisterAccentElement(_txtStatus, "AccentText");
 
             root.Children.Add(body);
 

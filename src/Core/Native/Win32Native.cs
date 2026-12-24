@@ -104,6 +104,69 @@ namespace SyncFrame.Core.Native
         private static IntPtr _cachedSmallIcon = IntPtr.Zero;
         private static IntPtr _cachedBigIcon = IntPtr.Zero;
 
+        /// <summary>
+        /// Harmonizes any external Win32 / scrcpy SDL window with SyncFrame Lumina design:
+        /// - Forces Windows 11/10 Dark Titlebar (DWMWA_USE_IMMERSIVE_DARK_MODE = 20)
+        /// - Rounded Corners (DWMWA_WINDOW_CORNER_PREFERENCE = 33)
+        /// - Deep Lumina Obsidian Caption Bar (#0A1122 via DWMWA_CAPTION_COLOR = 35)
+        /// - Crisp White Title Text (DWMWA_TEXT_COLOR = 36)
+        /// - Live Chromatic Accent Border (DWMWA_BORDER_COLOR = 34)
+        /// </summary>
+        public static void ApplyLuminaWindowChrome(IntPtr hwnd, string accentHex)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                int corner = 2;
+                DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
+
+                // Win32 COLORREF is 0x00BBGGRR: Obsidian #0A1122 -> 0x0022110A
+                int captionBgr = 0x0022110A;
+                DwmSetWindowAttribute(hwnd, 35, ref captionBgr, sizeof(int));
+                int textBgr = 0x00FFF8F0;
+                DwmSetWindowAttribute(hwnd, 36, ref textBgr, sizeof(int));
+
+                byte r, g, b;
+                ColorMath.ParseRgb(string.IsNullOrEmpty(accentHex) ? "#FF38BDF8" : accentHex, out r, out g, out b);
+                int borderBgr = (b << 16) | (g << 8) | r;
+                DwmSetWindowAttribute(hwnd, 34, ref borderBgr, sizeof(int));
+            }
+            catch { }
+        }
+
+        public static void ApplyWindowIconAndChromeAsync(Func<IntPtr> getHwnd, Func<bool> isAlive, string icoPath, string accentHex)
+        {
+            if (getHwnd == null) return;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    for (int attempt = 0; attempt < 30; attempt++)
+                    {
+                        if (isAlive != null && !isAlive()) return;
+                        IntPtr h = getHwnd();
+                        if (h != IntPtr.Zero && IsWindow(h))
+                        {
+                            ApplyWindowIcon(h, icoPath);
+                            ApplyLuminaWindowChrome(h, accentHex);
+                            // Re-apply once 450ms later in case SDL resets its window icon right after initial paint!
+                            System.Threading.Thread.Sleep(450);
+                            if (IsWindow(h))
+                            {
+                                ApplyWindowIcon(h, icoPath);
+                                ApplyLuminaWindowChrome(h, accentHex);
+                            }
+                            return;
+                        }
+                        System.Threading.Thread.Sleep(120);
+                    }
+                }
+                catch { }
+            });
+        }
+
         public static void ApplyWindowIcon(IntPtr hwnd, string icoPath)
         {
             if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || string.IsNullOrEmpty(icoPath) || !File.Exists(icoPath)) return;

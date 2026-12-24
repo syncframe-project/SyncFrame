@@ -79,6 +79,60 @@ namespace SyncFrame.Core.Native
             return "#" + alphaHex.ToUpperInvariant() + clean.ToUpperInvariant();
         }
 
+        public static void ParseRgb(string hex, out byte r, out byte g, out byte b)
+        {
+            r = 0x38; g = 0xBD; b = 0xF8;
+            if (string.IsNullOrEmpty(hex)) return;
+            string clean = hex.Trim().TrimStart('#');
+            if (clean.Length == 8) clean = clean.Substring(2);
+            if (clean.Length != 6) return;
+            try
+            {
+                r = Convert.ToByte(clean.Substring(0, 2), 16);
+                g = Convert.ToByte(clean.Substring(2, 2), 16);
+                b = Convert.ToByte(clean.Substring(4, 2), 16);
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Clamps saturation and luminance so adaptive album-cover colors ALWAYS stay vibrant
+        /// and legible on dark glass UI surfaces (never washed-out white or invisible near-black).
+        /// </summary>
+        public static string ClampForUiContrast(string hex)
+        {
+            if (string.IsNullOrEmpty(hex)) return "#FF38BDF8";
+            double[] hsl = HexToHsl(hex);
+            double h = hsl[0];
+            double s = Math.Max(0.42, Math.Min(0.92, hsl[1]));
+            double l = Math.Max(0.46, Math.Min(0.72, hsl[2]));
+            return HslToHex(h, s, l, "FF");
+        }
+
+        /// <summary>
+        /// Derives a harmonious secondary chromatic accent (shifted in hue) for dual-tone glass refraction.
+        /// </summary>
+        public static string ComplementaryHex(string hex, double hueShiftDeg = 42.0)
+        {
+            double[] hsl = HexToHsl(hex);
+            double h = (hsl[0] + hueShiftDeg + 360.0) % 360.0;
+            double s = Math.Max(0.45, Math.Min(0.92, hsl[1]));
+            double l = Math.Max(0.46, Math.Min(0.70, hsl[2]));
+            return HslToHex(h, s, l, "FF");
+        }
+
+        public static string LerpHex(string hexA, string hexB, double t, string alphaHex = "FF")
+        {
+            double f = Math.Max(0.0, Math.Min(1.0, t));
+            byte r1, g1, b1, r2, g2, b2;
+            ParseRgb(hexA, out r1, out g1, out b1);
+            ParseRgb(hexB, out r2, out g2, out b2);
+            int r = Math.Max(0, Math.Min(255, (int)Math.Round(r1 + (r2 - r1) * f)));
+            int g = Math.Max(0, Math.Min(255, (int)Math.Round(g1 + (g2 - g1) * f)));
+            int b = Math.Max(0, Math.Min(255, (int)Math.Round(b1 + (b2 - b1) * f)));
+            return string.Format("#{0}{1:X2}{2:X2}{3:X2}", alphaHex.ToUpperInvariant(), r, g, b);
+        }
+
         public static string GetWindowsAccentHex()
         {
             try

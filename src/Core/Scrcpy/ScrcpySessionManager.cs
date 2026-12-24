@@ -51,6 +51,8 @@ namespace SyncFrame.Core.Scrcpy
             }
         }
 
+        public int ActiveProcessId { get { try { return (_proc != null && !_proc.HasExited) ? _proc.Id : 0; } catch { return 0; } } }
+
         public bool IsRunning
         {
             get
@@ -197,7 +199,7 @@ namespace SyncFrame.Core.Scrcpy
             };
         }
 
-        public ScrcpyLaunchPlan BuildAppWindowPlan(string target, string packageName, string appLabel, AppConfig cfg, DeviceCapabilities dev, ScrcpyCapabilities sc)
+        public ScrcpyLaunchPlan BuildAppWindowPlan(string target, string packageName, string appLabel, AppConfig cfg, DeviceCapabilities dev, ScrcpyCapabilities sc, string forceWindowMode = null)
         {
             StreamQualityPlan q = EncoderProfiles.Resolve(cfg, dev, sc, "Desktop");
             string connFlag = target.Contains(":") ? ("--tcpip=" + target) : ("-s " + target);
@@ -206,20 +208,33 @@ namespace SyncFrame.Core.Scrcpy
             string isolateApp = (sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "";
             string uhid = (dev != null && dev.HasUhid) ? " --keyboard=uhid" : "";
             bool useFlex = (sc != null && sc.HasFlexDisplay);
-            int dpi = (cfg != null && cfg.DexAppDpi >= 100 && cfg.DexAppDpi <= 240) ? cfg.DexAppDpi : 120;
 
-            // IMPORTANT: scrcpy forbids --window-width/--window-height when --flex-display is enabled!
-            // With --flex-display, configure initial size via --new-display=WxH/DPI; dragging edges or pressing Maximize/Alt+F
-            // dynamically resizes the Android Virtual Display edge-to-edge at sharp desktop DPI (e.g. 120 DPI -> 12+ rows in Telegram)!
+            string winMode = !string.IsNullOrEmpty(forceWindowMode) ? forceWindowMode : (cfg != null ? cfg.ResolveAppWindowMode(packageName) : "Desktop");
+            bool isPortrait = string.Equals(winMode, "Portrait", StringComparison.OrdinalIgnoreCase);
+
             int monW = Win32Native.GetSystemMetrics(0);
             int monH = Win32Native.GetSystemMetrics(1);
             if (monW < 1280 || monH < 720) { monW = 1920; monH = 1080; }
-            int initW = (Math.Max(1024, Math.Min(1360, (int)(monW * 0.68))) / 8) * 8;
-            int initH = (Math.Max(640, Math.Min(860, (int)(monH * 0.72))) / 8) * 8;
+
+            int initW, initH, dpi;
+            if (isPortrait)
+            {
+                // Crisp Phone-Proportion Portrait Window (zero oversized text wrapping or black letterbox bars!)
+                initW = 544;
+                initH = Math.Min(920, Math.Max(780, (int)(monH * 0.84)));
+                initH = (initH / 8) * 8;
+                dpi = 240;
+            }
+            else
+            {
+                dpi = (cfg != null && cfg.DexAppDpi >= 100 && cfg.DexAppDpi <= 280) ? cfg.DexAppDpi : 160;
+                initW = (Math.Max(1024, Math.Min(1360, (int)(monW * 0.68))) / 8) * 8;
+                initH = (Math.Max(640, Math.Min(860, (int)(monH * 0.72))) / 8) * 8;
+            }
 
             string dispPrimary = useFlex
                 ? ("--new-display=" + initW + "x" + initH + "/" + dpi + " --flex-display")
-                : ("--new-display=" + ((monW / 8) * 8) + "x" + ((monH / 8) * 8) + "/" + dpi);
+                : ("--new-display=" + initW + "x" + initH + "/" + dpi);
             string winSizeArg = useFlex ? "" : (" --window-width=" + initW + " --window-height=" + initH);
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
@@ -230,7 +245,7 @@ namespace SyncFrame.Core.Scrcpy
                 Mode = "AppWindow",
                 PrimaryArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=" + packageName + " " + q.PrimaryVideoArgs + " " + tail,
                 FallbackArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=" + packageName + " " + q.SafeH264Args + " " + tail,
-                RescueArgs = connFlag + " --new-display=1280x720/" + dpi + isolateApp + " --start-app=" + packageName + " " + q.Rescue720Args + " " + awake + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
+                RescueArgs = connFlag + " --new-display=" + (isPortrait ? "544x904/240" : ("1280x720/" + dpi)) + isolateApp + " --start-app=" + packageName + " " + q.Rescue720Args + " " + awake + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
                 HideWindow = false,
                 ProbeMs = 650
             };
@@ -244,13 +259,29 @@ namespace SyncFrame.Core.Scrcpy
         public ScrcpyLaunchPlan BuildAudioStreamPlan(string target, AppConfig cfg, string modeName = "Audio")
         {
             string connFlag = target.Contains(":") ? ("--tcpip=" + target) : ("-s " + target);
-            string dupArg = (cfg != null && cfg.AudioRoute == "Both") ? " --audio-dup" : "";
+            bool dup = (cfg != null && cfg.AudioRoute == "Both");
+            // CRITICAL:
+            // - ALWAYS pass --no-window so scrcpy NEVER spawns an empty Android-icon SDL window!
+            // - AudioRoute == "PC" MUST use --audio-source=output so Android mutes the phone speaker (zero dual-speaker leak!).
+            // - AudioRoute == "Both" uses --audio-source=playback --audio-dup so both PC & phone play together.
+            if (dup)
+            {
+                return new ScrcpyLaunchPlan
+                {
+                    Mode = modeName,
+                    PrimaryArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-dup --audio-buffer=80",
+                    FallbackArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-dup --audio-codec=raw --audio-buffer=100",
+                    RescueArgs = connFlag + " --no-video --no-window --no-control --audio-dup --audio-buffer=100",
+                    HideWindow = true,
+                    ProbeMs = 1800
+                };
+            }
             return new ScrcpyLaunchPlan
             {
                 Mode = modeName,
-                PrimaryArgs = connFlag + " --no-video --no-control --audio-buffer=80" + dupArg,
-                FallbackArgs = connFlag + " --no-video --no-control --audio-source=playback --audio-dup --audio-buffer=80",
-                RescueArgs = connFlag + " --no-video --no-control --audio-codec=raw --audio-buffer=100",
+                PrimaryArgs = connFlag + " --no-video --no-window --no-control --audio-source=output --audio-buffer=80",
+                FallbackArgs = connFlag + " --no-video --no-window --no-control --audio-source=output --audio-codec=raw --audio-buffer=100",
+                RescueArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-buffer=80",
                 HideWindow = true,
                 ProbeMs = 1800
             };
@@ -286,6 +317,15 @@ namespace SyncFrame.Core.Scrcpy
             {
                 _hasWindow = usedArgs.IndexOf("--no-window", StringComparison.OrdinalIgnoreCase) < 0;
                 _fsm.Transition(SessionState.Active, "scrcpy running (" + plan.Mode + ")", plan.Mode, DisconnectReason.None);
+                if (_hasWindow && !plan.HideWindow && plan.Mode != "AppWindow")
+                {
+                    string ico = System.IO.Path.Combine(_adb.AppDir ?? ".", "assets", "SyncFrame.ico");
+                    Win32Native.ApplyWindowIconAndChromeAsync(
+                        delegate { return MainWindowHandle; },
+                        delegate { return IsRunning; },
+                        ico,
+                        "#FF38BDF8");
+                }
                 return true;
             }
 

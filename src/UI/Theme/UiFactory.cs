@@ -219,12 +219,13 @@ namespace SyncFrame.UI.Theme
             }
 
             Grid g = new Grid();
+            Border rimSheen = null;
             if (t.IsGlass && enableSheen)
             {
-                // Clean, uniform Liquid Frosty Glass top-edge specular highlight (NO harsh diagonal gradient or dark band!)
-                Border rimSheen = new Border();
+                // Clean, uniform Liquid Frosty Glass top-edge specular highlight that catches live music chromatics!
+                rimSheen = new Border();
                 rimSheen.CornerRadius = new CornerRadius(rad, rad, 0, 0);
-                rimSheen.Height = 28;
+                rimSheen.Height = 32;
                 rimSheen.VerticalAlignment = VerticalAlignment.Top;
                 rimSheen.IsHitTestVisible = false;
                 LinearGradientBrush lrb = new LinearGradientBrush { StartPoint = new Point(0.5, 0.0), EndPoint = new Point(0.5, 1.0) };
@@ -238,6 +239,26 @@ namespace SyncFrame.UI.Theme
             Border contentPad = new Border { Padding = padding, Child = child };
             g.Children.Add(contentPad);
             root.Child = g;
+            GlobalChromaticSyncService.RegisterLiveShell(root, rimSheen, rad);
+            return root;
+        }
+
+        /// <summary>
+        /// High-Legibility Frosted Dark-Glass Shell for Context Menus & Dropdowns.
+        /// Uses ~92% frosted obsidian backing (#EB09101E) so menu text stays 100% razor-sharp
+        /// over bright wallpapers, desktop icons, or app windows!
+        /// </summary>
+        public static Border CreateHighContrastPopupShell(ThemeTokens t, Thickness padding, UIElement child, double radius = 16.0)
+        {
+            Border root = new Border();
+            root.CornerRadius = new CornerRadius(radius);
+            root.BorderThickness = new Thickness(1.15);
+            root.Background = ThemeTokens.BrushOf("#EB09101E");
+            root.BorderBrush = ThemeTokens.GradientOf(t.Primary, t.WinBorder2);
+            root.Padding = padding;
+            root.Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 6, Opacity = 0.62, Color = Colors.Black };
+            root.Child = child;
+            GlobalChromaticSyncService.RegisterLiveShell(root, null, radius);
             return root;
         }
 
@@ -602,7 +623,7 @@ namespace SyncFrame.UI.Theme
                 sp.Children.Add(b);
             }
 
-            pop.Content = CreateGlassShell(t, new Thickness(6), sp, 14.0, false);
+            pop.Content = CreateHighContrastPopupShell(t, new Thickness(7), sp, 15.0);
             GlassWindowHelper.AttachGlass(pop, cfg, 14.0);
 
             try

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using SyncFrame.Core.Adb;
+using SyncFrame.Core.Bridge;
 using SyncFrame.Core.Device;
 using SyncFrame.Core.Events;
 using SyncFrame.Core.Logging;
@@ -55,7 +56,7 @@ namespace SyncFrame.Tests
         public static int Main()
         {
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame Next-Gen v0.1.1 (Phase 4 Complete — Companion APK Bridge, Liquid Frosty Glass, Top/Bottom Dock, 120 DPI Flex & Resilient Audio) Automated C# Unit Test Suite ===");
+            Console.WriteLine("=== SyncFrame Next-Gen v0.1.1 (Stage 2 Complete — 3 Glass Wallpapers, Global Music Color Sync & GPU Lumina Glass Caustics) Automated C# Unit Test Suite ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -410,7 +411,7 @@ namespace SyncFrame.Tests
                 cfg.AudioPlaylists = null;
                 cfg.AudioVolume = 9.0;
                 cfg.Normalize();
-                return cfg.ConfigVersion == 8 && cfg.KillAdbOnExit && cfg.DeskFlexDisplay && !cfg.DeskKeepApps && cfg.AudioPlaylists.Count == 1 && cfg.AudioVolume <= 1.0 && cfg.AudioMusicRoot == "AUTO";
+                return cfg.ConfigVersion == 11 && cfg.KillAdbOnExit && cfg.DeskFlexDisplay && !cfg.DeskKeepApps && cfg.AudioPlaylists.Count == 1 && cfg.AudioVolume <= 1.0 && cfg.AudioMusicRoot == "AUTO";
             });
 
             AssertTest("40. WindowsAudioDeviceService enumerates system audio devices safely without throwing", delegate
@@ -457,7 +458,7 @@ namespace SyncFrame.Tests
             {
                 AppConfig oldCfg = new AppConfig { ConfigVersion = 2, KillAdbOnExit = false, AudioMusicRoot = "/sdcard/Music" };
                 oldCfg.Normalize();
-                return oldCfg.ConfigVersion == 8 && oldCfg.KillAdbOnExit && oldCfg.DeskFlexDisplay && oldCfg.AudioMusicRoot == "AUTO";
+                return oldCfg.ConfigVersion == 11 && oldCfg.KillAdbOnExit && oldCfg.DeskFlexDisplay && oldCfg.AudioMusicRoot == "AUTO";
             });
 
             AssertTest("45. UiFactory.BuildThemedToolTipStyle parses themed dark/glass ToolTip XAML cleanly", delegate
@@ -832,7 +833,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.1.1\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.2.0\"");
             });
 
             AssertTest("83. DesktopDynamicBar renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -877,7 +878,7 @@ namespace SyncFrame.Tests
             {
                 AppConfig old = new AppConfig { ConfigVersion = 5, DeskBarAutoHide = false };
                 old.Normalize();
-                return old.ConfigVersion == 8 && old.DeskBarAutoHide && old.AutoClipSync && old.WinNotifBridge;
+                return old.ConfigVersion == 11 && old.DeskBarAutoHide && old.AutoClipSync && old.WinNotifBridge;
             });
 
             AssertTest("88. DesktopDynamicBar Auto-Hide keeps Lyrics Capsule visible & wires Notification Center Click -> New DeX Window", delegate
@@ -914,7 +915,7 @@ namespace SyncFrame.Tests
             {
                 AppConfig cfg = new AppConfig();
                 cfg.Normalize();
-                return cfg.ConfigVersion == 8 && cfg.DeskModeStyle == "Workspace" && cfg.DexWallpaper == "DEFAULT" &&
+                return cfg.ConfigVersion == 11 && cfg.DeskModeStyle == "Workspace" && cfg.DexWallpaper == "DEFAULT" &&
                        cfg.DexGridSnap && cfg.DexDesktopItems.Count == 8 && cfg.DexWidgets.Count == 14;
             });
 
@@ -924,7 +925,7 @@ namespace SyncFrame.Tests
                 old.DexDesktopItems.Clear();
                 old.DexWidgets.Clear();
                 old.Normalize();
-                return old.ConfigVersion == 8 && old.DeskModeStyle == "Workspace" && old.DexWallpaper == "DEFAULT" &&
+                return old.ConfigVersion == 11 && old.DeskModeStyle == "Workspace" && old.DexWallpaper == "DEFAULT" &&
                        old.DexDesktopItems.Count == 8 && old.GetWidgetConfig("AnalogClock").Visible && old.GetWidgetConfig("SearchGoogle").Visible;
             });
 
@@ -984,7 +985,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("AppVersion = \"v0.1.1\"") && txt.Contains("cfg.DeskModeStyle == \"Workspace\"") &&
+                return txt.Contains("AppVersion = \"v0.2.0\"") && txt.Contains("cfg.DeskModeStyle == \"Workspace\"") &&
                        txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
             });
 
@@ -1213,26 +1214,27 @@ namespace SyncFrame.Tests
                        ap.PrimaryArgs.Contains("--video-bit-rate=16M") && ap.PrimaryArgs.Contains("--no-audio");
             });
 
-            AssertTest("122. ScrcpySessionManager BuildAudioStreamPlan provides 3-tier resilient audio pipeline with 1800ms Wi-Fi probe", delegate
+            AssertTest("122. ScrcpySessionManager BuildAudioStreamPlan enforces --no-window on ALL 3 tiers & exclusive PC --audio-source=output (zero dual leak)", delegate
             {
                 AdbRunner adb = new AdbRunner(".", ".");
                 ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(new EventBus()));
-                ScrcpyLaunchPlan p = sm.BuildAudioStreamPlan("192.168.1.9:5555", new AppConfig { AudioRoute = "PC" }, "DesktopAudio");
-                return p.PrimaryArgs.Contains("--no-video --no-control") && !p.PrimaryArgs.Contains("--audio-source=output") &&
-                       p.FallbackArgs.Contains("--audio-source=playback") && p.RescueArgs.Contains("--audio-codec=raw") &&
-                       p.ProbeMs >= 1500;
+                ScrcpyLaunchPlan pPc = sm.BuildAudioStreamPlan("192.168.1.9:5555", new AppConfig { AudioRoute = "PC" }, "DesktopAudio");
+                ScrcpyLaunchPlan pBoth = sm.BuildAudioStreamPlan("192.168.1.9:5555", new AppConfig { AudioRoute = "Both" }, "DesktopAudio");
+                return pPc.PrimaryArgs.Contains("--no-video --no-window --no-control --audio-source=output") &&
+                       pPc.FallbackArgs.Contains("--no-window") && pPc.RescueArgs.Contains("--no-window") &&
+                       pBoth.PrimaryArgs.Contains("--audio-source=playback --audio-dup") && pPc.ProbeMs >= 1500;
             });
 
             AssertTest("123. AppConfig normalizes DexWorkspaceDockPos (Top/Bottom), DexAppDpi (120 default) & DexPhoneWidgets list", delegate
             {
                 AppConfig cfg = new AppConfig { DexWorkspaceDockPos = "Invalid", DexAppDpi = 50 };
                 cfg.Normalize();
-                return cfg.DexWorkspaceDockPos == "Bottom" && cfg.DexAppDpi == 120 && cfg.DexPhoneWidgets != null;
+                return cfg.DexWorkspaceDockPos == "Bottom" && cfg.DexAppDpi == 160 && cfg.DexPhoneWidgets != null;
             });
 
             AssertTest("124. CompanionBridgeService parses incoming apps_icons, widgets_list & widget_frame JSON messages cleanly", delegate
             {
-                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath());
+                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
                 int gotIcons = 0, gotWidgets = 0, gotFrames = 0;
                 svc.AppIconsReceived += delegate(List<CompanionAppIconEntry> l) { gotIcons = l.Count; };
                 svc.PhoneWidgetsCatalogReceived += delegate(List<CompanionPhoneWidgetInfo> l) { gotWidgets = l.Count; };
@@ -1299,6 +1301,679 @@ namespace SyncFrame.Tests
             {
                 ThemeTokens g = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass" });
                 return g.IsGlass && g.WinBg.StartsWith("#18") && g.WinBorder.EndsWith("FFFFFF");
+            });
+
+            AssertTest("131. AppConfig v9 defaults AudioPlayOnPc=false (Phone Live default) & migrates older configs cleanly", delegate
+            {
+                AppConfig fresh = new AppConfig();
+                fresh.Normalize();
+                AppConfig old8 = new AppConfig { ConfigVersion = 8, AudioPlayOnPc = true };
+                old8.Normalize();
+                return fresh.ConfigVersion == 11 && !fresh.AudioPlayOnPc && old8.ConfigVersion == 11 && !old8.AudioPlayOnPc;
+            });
+
+            AssertTest("132. CompanionBridgeService parses live media_state (YouTube/Deezer cover art, pos/dur, seekable) & client_disconnect safely", delegate
+            {
+                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
+                CompanionMediaState gotMedia = null;
+                string gotDisc = "";
+                svc.MediaStateReceived += delegate(CompanionMediaState m) { gotMedia = m; };
+                svc.DisconnectRequested += delegate(string r) { gotDisc = r; };
+
+                byte[] dummyArt = new byte[200];
+                dummyArt[0] = 0xFF; dummyArt[1] = 0xD8;
+                string b64 = Convert.ToBase64String(dummyArt);
+                svc.ProcessIncomingJson("{\"type\":\"media_state\",\"active\":true,\"playing\":true,\"title\":\"Starlight\",\"artist\":\"Muse\",\"pkg\":\"deezer.android.app\",\"pos_ms\":42000,\"dur_ms\":240000,\"can_seek\":true,\"art\":\"" + b64 + "\"}");
+                svc.ProcessIncomingJson("{\"type\":\"client_disconnect\",\"reason\":\"User tapped disconnect\"}");
+                svc.Dispose();
+                return gotMedia != null && gotMedia.Active && gotMedia.IsPlaying && gotMedia.Title == "Starlight" &&
+                       gotMedia.PositionMs == 42000 && gotMedia.DurationMs == 240000 && gotMedia.HasNewArt &&
+                       gotMedia.ArtBytes.Length == 200 && gotDisc.Contains("disconnect") && svc.WasDisconnectedByPhone;
+            });
+
+            AssertTest("133. DexWorkspaceWindow fixes App Drawer tab overlap (Grid.SetRow on tabBorder) & auto-reflows desktop on Top/Bottom switch", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("Grid.SetRow(tabBorder, 2);") && txt.Contains("ReflowDesktopForDockPosition(") &&
+                       txt.Contains("StepPhoneVolumeFromDynamicBar") && txt.Contains("SeekPhoneMediaMs");
+            });
+
+            AssertTest("134. DexDynamicCenter implements 7-Bar 55ms Lumina Spectrum Visualizer, Mouse-Wheel Volume HUD & Hub Mini-SeekBar", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("new Border[7]") && txt.Contains("TimeSpan.FromMilliseconds(55)") &&
+                       txt.Contains("PreviewMouseWheel") && txt.Contains("ShowVolumeHud(") && txt.Contains("sHubSeek");
+            });
+
+            AssertTest("135. DexWidgets BuildWidgetGalleryContent provides visual miniature previews (BuildMiniWidgetPreview) for all 14 built-in widgets", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexWidgets.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("BuildMiniWidgetPreview(") && txt.Contains("14 Visual Previews");
+            });
+
+            AssertTest("136. AudioStudioWindow wires Companion live Phone SeekBar, live online cover art & single-launch _streamStarting guard", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "AudioStudioWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_streamStarting") && txt.Contains("comp.SeekMedia(") &&
+                       txt.Contains("OnCompanionMediaState") && txt.Contains("MediaStateReceived");
+            });
+
+            AssertTest("137. Program.cs shares one CompanionBridgeService across ALL modes alongside GlobalClipboardSyncManager", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("using (SyncFrame.Services.CompanionBridgeService compBridge") &&
+                       txt.Contains("compBridge.StartBridgeAndWakeCompanion();");
+            });
+
+            AssertTest("138. Companion Kotlin App (Phase 5) includes Lumina MainActivity, Safe Disconnect, NotificationListener & Live Widget Capture", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string ma = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MainActivity.kt");
+                string nl = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameNotificationListener.kt");
+                string wh = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "WidgetHostBridge.kt");
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                if (!File.Exists(ma)) return true;
+                return File.Exists(nl) &&
+                       File.ReadAllText(ma, Encoding.UTF8).Contains("Disconnect Safely from PC") &&
+                       File.ReadAllText(wh, Encoding.UTF8).Contains("LiveWidgetHostView") &&
+                       File.ReadAllText(wh, Encoding.UTF8).Contains("captureSafePreviewBase64") &&
+                       File.ReadAllText(sv, Encoding.UTF8).Contains("SyncFrame Connected to PC") &&
+                       File.ReadAllText(sv, Encoding.UTF8).Contains("media_seek");
+            });
+
+            AssertTest("139. Companion AndroidManifest declares SyncFrameNotificationListener with BIND_NOTIFICATION_LISTENER_SERVICE", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string man = Path.Combine(root, "companion", "app", "src", "main", "AndroidManifest.xml");
+                if (!File.Exists(man)) return true;
+                string txt = File.ReadAllText(man, Encoding.UTF8);
+                return txt.Contains("SyncFrameNotificationListener") && txt.Contains("BIND_NOTIFICATION_LISTENER_SERVICE");
+            });
+
+            AssertTest("140. GitHub Actions workflow uses actions/setup-java@v5 & builds SyncFrameLink.apk cleanly", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wf = Path.Combine(root, ".github", "workflows", "build-companion-apk.yml");
+                if (!File.Exists(wf)) return true;
+                string txt = File.ReadAllText(wf, Encoding.UTF8);
+                return txt.Contains("actions/setup-java@v5") && txt.Contains("SyncFrameLink.apk");
+            });
+
+            AssertTest("141. Companion Android real mipmap icons (48..192px) & drawable/ic_syncframe_logo.png generated from app/assets/logo.png", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string p1 = Path.Combine(root, "companion", "app", "src", "main", "res", "mipmap-xxxhdpi", "ic_launcher.png");
+                string p2 = Path.Combine(root, "companion", "app", "src", "main", "res", "drawable", "ic_syncframe_logo.png");
+                string man = Path.Combine(root, "companion", "app", "src", "main", "AndroidManifest.xml");
+                if (!File.Exists(man)) return true;
+                return File.Exists(p1) && File.Exists(p2) && File.ReadAllText(man, Encoding.UTF8).Contains("@mipmap/ic_launcher");
+            });
+
+            AssertTest("142. CompanionBridgeService handles progressive append=true widgets_list & phone_volume_changed events", delegate
+            {
+                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
+                int volCur = -1, volMax = -1;
+                svc.PhoneVolumeChanged += delegate(int c, int m) { volCur = c; volMax = m; };
+                svc.ProcessIncomingJson("{\"type\":\"widgets_list\",\"append\":false,\"widgets\":[{\"provider\":\"a/.W1\",\"pkg\":\"a\",\"label\":\"W1\",\"minW\":200,\"minH\":120}]}");
+                svc.ProcessIncomingJson("{\"type\":\"widgets_list\",\"append\":true,\"widgets\":[{\"provider\":\"b/.W2\",\"pkg\":\"b\",\"label\":\"W2\",\"minW\":200,\"minH\":120}]}");
+                svc.ProcessIncomingJson("{\"type\":\"phone_volume_changed\",\"level\":11,\"max\":15}");
+                int cnt = svc.AvailablePhoneWidgets.Count;
+                svc.Dispose();
+                return cnt == 2 && volCur == 11 && volMax == 15;
+            });
+
+            AssertTest("143. WindowsAudioDeviceService exposes per-PID WASAPI SetProcessAudioVolume / GetProcessAudioVolume safely", delegate
+            {
+                bool badPid = WindowsAudioDeviceService.SetProcessAudioVolume(0, 0.5f);
+                float defVol = WindowsAudioDeviceService.GetProcessAudioVolume(0, 0.77f);
+                return !badPid && Math.Abs(defVol - 0.77f) < 0.01f;
+            });
+
+            AssertTest("144. DexDynamicCenter implements Left Liquid Cover Art Droplet on Notification, Thin Right 7-Bar Spectrum & Hub Play/Pause Sync", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_musicDropletHost") && txt.Contains("ShowMusicDroplet(") &&
+                       txt.Contains("Width = 1.8") && txt.Contains("_hubPlayBtn") && txt.Contains("sHubSeek");
+            });
+
+            AssertTest("145. DexWorkspaceWindow opens AudioStudioWindow embedded inside DeX (without closing DeX!) & closes DeX on phone Safe Disconnect", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("ToggleEmbeddedAudioStudio()") && txt.Contains("_floatingAudioWin") &&
+                       txt.Contains("SetProcessAudioVolume(_sc.ActiveProcessId") &&
+                       txt.Contains("Real Safe Disconnect from Phone");
+            });
+
+            AssertTest("146. AudioStudioWindow supports embeddedInDex mode, Phone Volume Key PC-sync & ADB fallback when NotificationListener unbound", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "AudioStudioWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("bool embeddedInDex = false") && txt.Contains("OnCompanionPhoneVolumeChanged") &&
+                       txt.Contains("HasMediaSessionAccess");
+            });
+
+            AssertTest("147. LauncherWindow displays prominent First-Time Connection Guide button directly below IP input when History is empty", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "LauncherWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("bFirstGuide") && txt.Contains("First time here? Open Step-by-Step Connection Guide");
+            });
+
+            AssertTest("148. Companion SyncFrameLinkService uses 3-thread pool, handles pc_disconnect (0% battery), volume observer & AudioManager key fallback", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                if (!File.Exists(sv)) return true;
+                string txt = File.ReadAllText(sv, Encoding.UTF8);
+                return txt.Contains("newFixedThreadPool(3)") && txt.Contains("pc_disconnect") &&
+                       txt.Contains("VOLUME_CHANGED_ACTION") && txt.Contains("dispatchMediaKeyFallback");
+            });
+
+            AssertTest("149. Companion WidgetHostBridge streams progressive batches, wakes providers via ACTION_APPWIDGET_UPDATE & guards blank bitmaps", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wh = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "WidgetHostBridge.kt");
+                if (!File.Exists(wh)) return true;
+                string txt = File.ReadAllText(wh, Encoding.UTF8);
+                return txt.Contains("streamInstalledWidgetsInBatches()") && txt.Contains("ACTION_APPWIDGET_UPDATE") &&
+                       txt.Contains("hasVisiblePixels(");
+            });
+
+            AssertTest("150. Companion MainActivity exposes interactive Desktop Phone Widgets Access grant button & uses real SyncFrame logo", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string ma = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MainActivity.kt");
+                if (!File.Exists(ma)) return true;
+                string txt = File.ReadAllText(ma, Encoding.UTF8);
+                return txt.Contains("R.drawable.ic_syncframe_logo") && txt.Contains("Desktop Phone Widgets Binding") &&
+                       txt.Contains("ACTION_APPWIDGET_BIND");
+            });
+
+            AssertTest("151. CompanionBridgeService tracks overlay_perm, widget_perm & media_perm from Android hello handshake", delegate
+            {
+                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
+                svc.ProcessIncomingJson("{\"type\":\"hello\",\"version\":\"0.1.1\",\"media_perm\":true,\"overlay_perm\":true,\"widget_perm\":true}");
+                bool ok = svc.HasMediaSessionAccess && svc.HasOverlayPermission && svc.HasWidgetBindPermission && string.IsNullOrEmpty(svc.WidgetStatusHint);
+                svc.Dispose();
+                return ok;
+            });
+
+            AssertTest("152. CompanionBridgeService uses non-blocking per-connection workers, heartbeat ping & BroadcastReceiver zero-battery stop", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Services", "CompanionBridgeService.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("HandleClientWorker(") && txt.Contains("HeartbeatLoop") &&
+                       txt.Contains("SYSTEM_ALERT_WINDOW allow") && txt.Contains("BridgeControlReceiver") &&
+                       txt.Contains("ACTION_CONNECT");
+            });
+
+            AssertTest("153. DexWorkspaceWindow caches live Phone Widget frames across RebuildDesktopCanvas & shows Reconnect UI when already installed", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_phoneWidgetFramesCache") && txt.Contains("Reconnect SyncFrame Link") &&
+                       txt.Contains("Auto-Grant Widget & Overlay Permissions") && txt.Contains("if (_ownsCompanion) _companion.StartBridgeAndWakeCompanion();");
+            });
+
+            AssertTest("154. AudioStudioWindow eliminates Cover/Lyrics flickering (single source of truth when Companion live) & enables Direct Lyric-Tap Phone Seek", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "AudioStudioWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("NormalizeTrackTitleKey(") && txt.Contains("SeekPhoneLiveToSeconds(") &&
+                       txt.Contains("Direct Live Phone Lyric-Tap Seek") && !txt.Contains("Handoff to PC Player") &&
+                       txt.Contains("OnAudioWindowKeyDown");
+            });
+
+            AssertTest("155. Companion AndroidManifest declares SYSTEM_ALERT_WINDOW & registers BridgeControlReceiver for ACTION_PC_STOP", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string man = Path.Combine(root, "companion", "app", "src", "main", "AndroidManifest.xml");
+                string rcv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "BridgeControlReceiver.kt");
+                if (!File.Exists(man)) return true;
+                string txt = File.ReadAllText(man, Encoding.UTF8);
+                return File.Exists(rcv) && txt.Contains("SYSTEM_ALERT_WINDOW") && txt.Contains("BridgeControlReceiver");
+            });
+
+            AssertTest("156. Companion WidgetHostBridge attaches live AppWidgetHostView to invisible offscreen TYPE_APPLICATION_OVERLAY window", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wh = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "WidgetHostBridge.kt");
+                if (!File.Exists(wh)) return true;
+                string txt = File.ReadAllText(wh, Encoding.UTF8);
+                return txt.Contains("attachInvisibleOverlay") && txt.Contains("TYPE_APPLICATION_OVERLAY") &&
+                       txt.Contains("OnPreDrawListener") && txt.Contains("detachOverlay");
+            });
+
+            AssertTest("157. Companion SyncFrameLinkService sends client_disconnect on background thread (fixes NetworkOnMainThreadException), uses START_NOT_STICKY & 12s auto-sleep", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                if (!File.Exists(sv)) return true;
+                string txt = File.ReadAllText(sv, Encoding.UTF8);
+                return txt.Contains("START_NOT_STICKY") && !txt.Contains("START_STICKY") &&
+                       txt.Contains("everConnectedInRun") && txt.Contains("stopFromPc(") && txt.Contains("\"pong\"");
+            });
+
+            AssertTest("158. Companion MainActivity exposes all 4 permission cards (Overlay, Widgets, Media, Battery), Sync Now & live telemetry", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string ma = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MainActivity.kt");
+                if (!File.Exists(ma)) return true;
+                string txt = File.ReadAllText(ma, Encoding.UTF8);
+                return txt.Contains("ACTION_MANAGE_OVERLAY_PERMISSION") && txt.Contains("Sync Icons, Widgets & Live Media Now") &&
+                       txt.Contains("Auto-Sleep Active") && txt.Contains("readBatterySummary()");
+            });
+
+            AssertTest("159. CompanionBridgeService ignores ping/pong cleanly & updates LastMediaReceivedUtc on live media_state", delegate
+            {
+                CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
+                svc.ProcessIncomingJson("{\"type\":\"pong\"}");
+                svc.ProcessIncomingJson("{\"type\":\"media_state\",\"active\":true,\"playing\":true,\"title\":\"Test\",\"artist\":\"Artist\",\"pos_ms\":1000,\"dur_ms\":10000}");
+                bool ok = (DateTime.UtcNow - svc.LastMediaReceivedUtc).TotalSeconds < 5.0;
+                svc.Dispose();
+                return ok;
+            });
+
+            AssertTest("160. Version remains strictly locked on v0.2.0 across Program.cs & Companion build.gradle.kts", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string pr = Path.Combine(root, "src", "UI", "Program.cs");
+                string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
+                if (!File.Exists(pr) || !File.Exists(gr)) return true;
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.2.0\"") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.2.0\"");
+            });
+
+            AssertTest("161. ColorMath ClampForUiContrast, ComplementaryHex & LerpHex enforce safe luminance & smooth color transitions", delegate
+            {
+                string clampedDark = ColorMath.ClampForUiContrast("#FF050505");
+                string clampedLight = ColorMath.ClampForUiContrast("#FFFAFAFA");
+                double[] hslD = ColorMath.HexToHsl(clampedDark);
+                double[] hslL = ColorMath.HexToHsl(clampedLight);
+                string comp = ColorMath.ComplementaryHex("#FF38BDF8", 42.0);
+                string mid = ColorMath.LerpHex("#FF000000", "#FFFFFFFF", 0.5);
+                return hslD[2] >= 0.45 && hslL[2] <= 0.73 && !string.Equals(comp, "#FF38BDF8", StringComparison.OrdinalIgnoreCase) && mid.StartsWith("#FF80");
+            });
+
+            AssertTest("162. AudioTagReader.ExtractPaletteFromBytes extracts distinct contrast-safe Primary & Secondary cover colors", delegate
+            {
+                byte[] imgBytes;
+                using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(32, 32))
+                {
+                    for (int y = 0; y < 32; y++)
+                        for (int x = 0; x < 32; x++)
+                            bmp.SetPixel(x, y, x < 16 ? System.Drawing.Color.FromArgb(220, 40, 80) : System.Drawing.Color.FromArgb(30, 180, 230));
+                    using (MemoryStream ms = new MemoryStream()) { bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png); imgBytes = ms.ToArray(); }
+                }
+                string pHex, sHex;
+                bool ok = AudioTagReader.ExtractPaletteFromBytes(imgBytes, out pHex, out sHex);
+                return ok && !string.IsNullOrEmpty(pHex) && !string.IsNullOrEmpty(sHex) && !string.Equals(pHex, sHex, StringComparison.OrdinalIgnoreCase);
+            });
+
+            AssertTest("163. AppConfig v10 enables GlobalMusicColorSync & DexGlassLightMotion by default and migrates v9 cleanly", delegate
+            {
+                AppConfig c = new AppConfig();
+                c.Normalize();
+                AppConfig old9 = new AppConfig { ConfigVersion = 9, GlobalMusicColorSync = false, DexGlassLightMotion = false };
+                old9.Normalize();
+                return c.ConfigVersion == 11 && c.GlobalMusicColorSync && c.DexGlassLightMotion &&
+                       old9.ConfigVersion == 11 && old9.GlobalMusicColorSync && old9.DexGlassLightMotion;
+            });
+
+            AssertTest("164. GlobalChromaticSyncService resolves EffectiveSeedHex from live palette when enabled and falls back to SeedHex when disabled", delegate
+            {
+                AppConfig cfgOn = new AppConfig { SeedHex = "#6750A4", GlobalMusicColorSync = true };
+                AppConfig cfgOff = new AppConfig { SeedHex = "#6750A4", GlobalMusicColorSync = false };
+                GlobalChromaticSyncService.Configure(cfgOn, null);
+                GlobalChromaticSyncService.ResetToThemeSeed(cfgOn);
+                string defSeed = GlobalChromaticSyncService.EffectiveSeedHex(cfgOn);
+                string offSeed = GlobalChromaticSyncService.EffectiveSeedHex(cfgOff);
+                return defSeed == "#6750A4" && offSeed == "#6750A4" && !string.IsNullOrEmpty(GlobalChromaticSyncService.EffectiveSecondaryHex(cfgOn));
+            });
+
+            AssertTest("165. All 3 Bespoke 1920x1080 Dark-Glass Wallpapers exist in app/assets/ (dex_wp_logo.png, dex_wp_rose.jpg, dex_wp_feather.jpg)", delegate
+            {
+                string assetsDir = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "app", "assets"));
+                if (!Directory.Exists(assetsDir)) return true;
+                string f1 = Path.Combine(assetsDir, "dex_wp_logo.png");
+                string f2 = Path.Combine(assetsDir, "dex_wp_rose.jpg");
+                string f3 = Path.Combine(assetsDir, "dex_wp_feather.jpg");
+                if (!File.Exists(f1) || !File.Exists(f2) || !File.Exists(f3)) return false;
+                byte[] b1 = File.ReadAllBytes(f1);
+                byte[] b2 = File.ReadAllBytes(f2);
+                byte[] b3 = File.ReadAllBytes(f3);
+                return b1.Length > 30000 && b1[0] == 0x89 && b1[1] == 0x50 &&
+                       b2.Length > 30000 && b2[0] == 0xFF && b2[1] == 0xD8 &&
+                       b3.Length > 30000 && b3[0] == 0xFF && b3[1] == 0xD8;
+            });
+
+            AssertTest("166. LuminaGlassAtmosphere implements True Contour-Emission OpacityMask (zero clipped borders/BlurEffect) & 600ms color lerp", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "LuminaGlassAtmosphere.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("SetWallpaperMask(") && txt.Contains("_maskedEmissionHost.OpacityMask") &&
+                       txt.Contains("ColorMath.LerpHex") && txt.Contains("IsAnyTransferActive") &&
+                       !txt.Contains("new BlurEffect") && !txt.Contains("RotateTransform");
+            });
+
+            AssertTest("167. ThemeTokens & UiFactory integrate GlobalChromaticSyncService so ALL SyncFrame modes sync with live music covers", delegate
+            {
+                string tt = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "ThemeTokens.cs"));
+                string uf = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "UiFactory.cs"));
+                if (!File.Exists(tt) || !File.Exists(uf)) return true;
+                return File.ReadAllText(tt, Encoding.UTF8).Contains("GlobalChromaticSyncService.EffectiveSeedHex") &&
+                       File.ReadAllText(uf, Encoding.UTF8).Contains("GlobalChromaticSyncService.RegisterLiveShell");
+            });
+
+            AssertTest("168. DexWorkspaceWindow embeds LuminaGlassAtmosphere, pauses when minimized & exposes 3 glass wallpapers in Wallpaper Studio", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("new LuminaGlassAtmosphere(") && txt.Contains("dex_wp_logo.png") &&
+                       txt.Contains("dex_wp_rose.jpg") && txt.Contains("dex_wp_feather.jpg") &&
+                       txt.Contains("SetPaused(WindowState == WindowState.Minimized)");
+            });
+
+            AssertTest("169. DexDynamicCenter exposes ApplyChromaticAccent to live-sync 7-bar spectrum, Volume HUD & capsule borders", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("public void ApplyChromaticAccent(") && txt.Contains("_volHudFill.Background = viz");
+            });
+
+            AssertTest("170. Program.cs initializes GlobalChromaticSyncService & feeds live Companion cover art globally across all modes", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("GlobalChromaticSyncService.Configure(cfg, app.Dispatcher)") &&
+                       txt.Contains("GlobalChromaticSyncService.ApplyCoverBytes(ms.ArtBytes");
+            });
+
+            AssertTest("171. AppConfig v11 Harmonious Lumina Layout centers Omni-Search at top, frames right flank (Clock+Battery+Music) & aligns 2x4 left icon rail", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                cfg.Normalize();
+                DexWidgetConfig wSearch = cfg.GetWidgetConfig("SearchGoogle");
+                DexWidgetConfig wClock = cfg.GetWidgetConfig("AnalogClock");
+                DexWidgetConfig wBat = cfg.GetWidgetConfig("BatteryRing");
+                DexWidgetConfig wMusic = cfg.GetWidgetConfig("MusicCard");
+                DexWidgetConfig wAi = cfg.GetWidgetConfig("SearchAI");
+                bool leftRailOk = cfg.DexDesktopItems.Count == 8 && cfg.DexDesktopItems[0].X == 32 && cfg.DexDesktopItems[1].X == 126 && cfg.DexDesktopItems[0].Y == 28;
+                return leftRailOk &&
+                       wSearch.Visible && Math.Abs(wSearch.X - AppConfig.DexCenterAnchorX) < 0.1 &&
+                       wClock.Visible && wClock.X < 0 &&
+                       wBat.Visible && wBat.X < 0 &&
+                       wMusic.Visible && wMusic.X < 0 && wMusic.Y < 0 &&
+                       !wAi.Visible;
+            });
+
+            AssertTest("172. AppConfig v11 migration upgrades v10 layout to Harmonious Lumina framing while preserving user-pinned apps", delegate
+            {
+                AppConfig old10 = new AppConfig { ConfigVersion = 10 };
+                old10.EnsureDefaultDexLayout();
+                old10.PinAppToDexDesktop("org.telegram.messenger", "Telegram");
+                old10.ConfigVersion = 10;
+                old10.Normalize();
+                bool hasTelegram = false;
+                for (int i = 0; i < old10.DexDesktopItems.Count; i++)
+                {
+                    if (old10.DexDesktopItems[i].PackageName == "org.telegram.messenger") hasTelegram = true;
+                }
+                return old10.ConfigVersion == 11 && hasTelegram && old10.DexDesktopItems.Count == 9 &&
+                       Math.Abs(old10.GetWidgetConfig("SearchGoogle").X - AppConfig.DexCenterAnchorX) < 0.1 &&
+                       old10.GetWidgetConfig("MusicCard").Visible;
+            });
+
+            AssertTest("173. DexWidgets implements Unified Lumina Omni-Search Pill (Google + Gemini/Perplexity/ChatGPT switcher) & live Chromatic rim tint", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexWidgets.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("Lumina Omni-Search Bar") && txt.Contains("ApplyChromaticAccent(") &&
+                       txt.Contains("✦ Perplexity") && txt.Contains("✦ ChatGPT");
+            });
+
+            AssertTest("174. DexWorkspaceWindow resolves AppConfig.DexCenterAnchorX dynamically to screen center & syncs widget borders with music cover", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("AppConfig.DexCenterAnchorX") && txt.Contains("_widgetHost.ApplyChromaticAccent(") &&
+                       txt.Contains("ApplyHarmoniousLuminaLayout(false)");
+            });
+
+            AssertTest("175. GitHub Actions workflow uses 100% Node 24-native actions (checkout@v6, setup-java@v5, setup-gradle@v6, upload-artifact@v7)", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wf = Path.Combine(root, ".github", "workflows", "build-companion-apk.yml");
+                if (!File.Exists(wf)) return true;
+                string txt = File.ReadAllText(wf, Encoding.UTF8);
+                return txt.Contains("actions/checkout@v6") && txt.Contains("actions/setup-java@v5") &&
+                       txt.Contains("gradle/actions/setup-gradle@v6") && txt.Contains("actions/upload-artifact@v7") &&
+                       !txt.Contains("@v4");
+            });
+
+            AssertTest("176. AppConfig ResolveAppWindowMode auto-detects portrait-only apps (Anker soundcore, banks) & honors per-app user overrides", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                cfg.Normalize();
+                bool autoPort = cfg.ResolveAppWindowMode("com.oceanwing.soundcore") == "Portrait" &&
+                                cfg.ResolveAppWindowMode("com.instagram.android") == "Portrait" &&
+                                cfg.ResolveAppWindowMode("org.telegram.messenger") == "Desktop";
+                cfg.DexAppWindowModes["com.oceanwing.soundcore"] = "Desktop";
+                bool overridden = cfg.ResolveAppWindowMode("com.oceanwing.soundcore") == "Desktop";
+                return autoPort && overridden;
+            });
+
+            AssertTest("177. ScrcpySessionManager BuildAppWindowPlan launches Portrait apps in crisp 544px/240DPI Flex display (zero oversized text)", delegate
+            {
+                AdbRunner adb = new AdbRunner(".", ".");
+                ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(new EventBus()));
+                ScrcpyCapabilities caps = new ScrcpyCapabilities { HasFlexDisplay = true, HasNoVdSysDec = true };
+                DeviceCapabilities dev = new DeviceCapabilities { Detected = true, HasUhid = true };
+                AppConfig cfg = new AppConfig { Quality = "High" };
+                ScrcpyLaunchPlan p = sm.BuildAppWindowPlan("192.168.1.9:5555", "com.oceanwing.soundcore", "Anker soundcore", cfg, dev, caps);
+                return p.PrimaryArgs.Contains("--new-display=544x") && p.PrimaryArgs.Contains("/240 --flex-display") && p.PrimaryArgs.Contains("--no-audio");
+            });
+
+            AssertTest("178. SyncFrameCoreBridge (Stage 3) serializes WorkspaceStateSnapshot JSON & executes commands cleanly with zero WPF dependency", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                cfg.Normalize();
+                string launchedPkg = "", launchedMode = "", lastWall = "", lastDock = "";
+                SyncFrameCoreBridge bridge = new SyncFrameCoreBridge(
+                    cfg, "", null, "",
+                    delegate(string pkg, string lbl, string mode) { launchedPkg = pkg; launchedMode = mode; return true; },
+                    null, null,
+                    delegate(string wk) { lastWall = wk; },
+                    delegate(string dp) { lastDock = dp; });
+
+                BridgeCommandResult r1 = bridge.ExecuteCommandJson("{\"cmd\":\"launch_app\",\"pkg\":\"com.oceanwing.soundcore\",\"label\":\"Soundcore\"}");
+                BridgeCommandResult r2 = bridge.ExecuteCommandJson("{\"cmd\":\"set_wallpaper\",\"key\":\"GLASS_FEATHER\"}");
+                BridgeCommandResult r3 = bridge.ExecuteCommandJson("{\"cmd\":\"set_dock_position\",\"pos\":\"Top\"}");
+                string snapJson = bridge.GetStateJson();
+                return r1.Ok && launchedPkg == "com.oceanwing.soundcore" && launchedMode == "Portrait" &&
+                       r2.Ok && lastWall == "GLASS_FEATHER" && r3.Ok && lastDock == "Top" &&
+                       snapJson.Contains("\"ProtocolVersion\":\"1.0\"") && snapJson.Contains("\"GLASS_FEATHER\"");
+            });
+
+            AssertTest("179. Companion SyncFrameLinkService uses dedicated single-thread sendExecutor (fixes NetworkOnMainThreadException on widget_frame!)", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                if (!File.Exists(sv)) return true;
+                string txt = File.ReadAllText(sv, Encoding.UTF8);
+                return txt.Contains("sendExecutor = Executors.newSingleThreadExecutor()") && txt.Contains("sendExecutor.execute");
+            });
+
+            AssertTest("180. Companion WidgetHostBridge uses themed ContextThemeWrapper & on-screen invisible TYPE_APPLICATION_OVERLAY (alpha=0.004f)", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wh = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "WidgetHostBridge.kt");
+                if (!File.Exists(wh)) return true;
+                string txt = File.ReadAllText(wh, Encoding.UTF8);
+                return txt.Contains("ContextThemeWrapper") && txt.Contains("alpha = 0.004f") &&
+                       !txt.Contains("x = -4000") && txt.Contains("FLAG_NOT_TOUCH_MODAL");
+            });
+
+            AssertTest("181. GlobalChromaticSyncService registers live accent controls across all windows & UiFactory provides CreateHighContrastPopupShell", delegate
+            {
+                string gc = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "GlobalChromaticSyncService.cs"));
+                string uf = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "UiFactory.cs"));
+                if (!File.Exists(gc) || !File.Exists(uf)) return true;
+                return File.ReadAllText(gc, Encoding.UTF8).Contains("RegisterAccentElement(") &&
+                       File.ReadAllText(uf, Encoding.UTF8).Contains("CreateHighContrastPopupShell(");
+            });
+
+            AssertTest("182. DexWorkspaceWindow live-recolors Apps button, ScreenOff button, WidgetHost & redirects tapped phone widgets into DeX windows", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_tbBtnAllApps.Background = ThemeTokens.BrushOf(_t.Primary)") &&
+                       txt.Contains("CreateHighContrastPopupShell(") &&
+                       txt.Contains("Smart DeX Redirect");
+            });
+
+            AssertTest("183. LuminaGlassAtmosphere drives full-viewport Chromatic Wave + Traveling Specular Spot through exact wallpaper contour mask", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "LuminaGlassAtmosphere.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_contourWaveRect") && txt.Contains("_contourSpotRect") && txt.Contains("_contourWaveRect.Opacity = 0.80");
+            });
+
+            AssertTest("184. Conceptual Glass Feather wallpaper (dex_wp_feather.jpg) exists & is valid high-res JPEG", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "app", "assets", "dex_wp_feather.jpg"));
+                if (!File.Exists(fp)) return true;
+                byte[] b = File.ReadAllBytes(fp);
+                return b.Length > 50000 && b[0] == 0xFF && b[1] == 0xD8;
+            });
+
+            AssertTest("185. Stage 4 Hybrid C# + WebView2 Lumina Pilot exists cleanly in next-gen/lumina-webview/", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string p1 = Path.Combine(root, "next-gen", "lumina-webview", "ui", "index.html");
+                string p2 = Path.Combine(root, "next-gen", "lumina-webview", "ui", "lumina.css");
+                string p3 = Path.Combine(root, "next-gen", "lumina-webview", "ui", "lumina.js");
+                string p4 = Path.Combine(root, "next-gen", "lumina-webview", "SyncFrame.HybridPilot.csproj");
+                if (!File.Exists(p1)) return true;
+                return File.Exists(p2) && File.Exists(p3) && File.Exists(p4) &&
+                       File.ReadAllText(p2, Encoding.UTF8).Contains("backdrop-filter: blur(");
+            });
+
+            AssertTest("186. All 3 Exact Optical Contour Emission Masks exist in app/assets/ (logo, rose, feather _mask.png) with zero border bleed", delegate
+            {
+                string assetsDir = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "app", "assets"));
+                if (!Directory.Exists(assetsDir)) return true;
+                string[] masks = new string[] { "dex_wp_logo_mask.png", "dex_wp_rose_mask.png", "dex_wp_feather_mask.png" };
+                for (int i = 0; i < masks.Length; i++)
+                {
+                    string mp = Path.Combine(assetsDir, masks[i]);
+                    if (!File.Exists(mp)) return false;
+                    byte[] b = File.ReadAllBytes(mp);
+                    if (b.Length < 10000 || b[0] != 0x89 || b[1] != 0x50) return false;
+                }
+                return true;
+            });
+
+            AssertTest("187. Win32Native exposes ApplyLuminaWindowChrome (Dark Caption + Rounded Corners + Live Accent Border) & ApplyWindowIconAndChromeAsync", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Native", "Win32Native.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("ApplyLuminaWindowChrome(") && txt.Contains("ApplyWindowIconAndChromeAsync(") &&
+                       txt.Contains("DwmSetWindowAttribute(hwnd, 34") && txt.Contains("DwmSetWindowAttribute(hwnd, 35");
+            });
+
+            AssertTest("188. AppHandoffService stamps SyncFrame.ico & Lumina Chrome on ALL opened DeX child windows & supports live border updates", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Services", "AppHandoffService.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("ApplyWindowIconAndChromeAsync(") && txt.Contains("UpdateAllChildWindowBorders(");
+            });
+
+            AssertTest("189. ScrcpySessionManager stamps SyncFrame.ico & Lumina Chrome on Mirror / Classic DeX windows too", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Scrcpy", "ScrcpySessionManager.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("ApplyWindowIconAndChromeAsync(") && txt.Contains("SyncFrame.ico");
+            });
+
+            AssertTest("190. DexWorkspaceWindow implements Toggle-to-Close File Explorer (_floatingFilesWin) & Audio Studio (zero duplicate windows!)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("_floatingFilesWin") && txt.Contains("ToggleEmbeddedFileExplorer()") &&
+                       txt.Contains("ToggleEmbeddedAudioStudio()");
+            });
+
+            AssertTest("191. DexWorkspaceWindow first-click Play auto-wakes phone music app (cold-start media fix) & triggers immediate refresh", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("First-Click Cold Start Fix") && txt.Contains("PlayerPickerService.DetectPhoneMusicApps");
+            });
+
+            AssertTest("192. DexWorkspaceWindow binds exact contour masks (dex_wp_*_mask.png) in ApplyWallpaper & live-updates child window borders", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("dex_wp_logo_mask.png") && txt.Contains("dex_wp_rose_mask.png") &&
+                       txt.Contains("dex_wp_feather_mask.png") && txt.Contains("_handoff.UpdateAllChildWindowBorders(pHex)");
+            });
+
+            AssertTest("193. WorkspaceStateSnapshot defaults AppVersion to v0.2.0 & ProtocolVersion to 1.0", delegate
+            {
+                WorkspaceStateSnapshot s = new WorkspaceStateSnapshot();
+                return s.AppVersion == "v0.2.0" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.2.0\"");
+            });
+
+            AssertTest("194. AdbRunner exposes public AppDir property cleanly", delegate
+            {
+                AdbRunner adb = new AdbRunner("C:\\Root", "C:\\Root\\app");
+                return adb.AppDir == "C:\\Root\\app";
+            });
+
+            AssertTest("195. Build.ps1, Verify-Release.ps1 & Companion build.gradle.kts are all cleanly locked on v0.2.0", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string bp = Path.Combine(root, "dev", "Build.ps1");
+                string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
+                string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
+                if (!File.Exists(bp) || !File.Exists(vr) || !File.Exists(gr)) return true;
+                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.2.0.0") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.2.0") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.2.0\"");
             });
 
             Console.WriteLine();

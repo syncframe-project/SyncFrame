@@ -118,6 +118,13 @@ namespace SyncFrame.UI.Windows
         private bool _pendingAutoPlay = false;
         private int _streamWatchTick = 0;
         private volatile bool _isClosed = false;
+        private readonly bool _embeddedInDex;
+        private volatile bool _streamStarting = false;
+        private float _pcStreamVol = 0.85f;
+        private Action<CompanionMediaState> _companionMediaHandler;
+        private Action<int, int> _companionVolHandler;
+        private Action<string> _companionDiscHandler;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private volatile bool _phonePollInFlight = false;
         private int _phonePollCounter = 0;
         private string _lastPhoneTitle = "";
@@ -157,7 +164,8 @@ namespace SyncFrame.UI.Windows
             ScrcpyCapabilities scCaps,
             SessionFsm fsm,
             AdbRunner adb,
-            ScrcpySessionManager sc)
+            ScrcpySessionManager sc,
+            bool embeddedInDex = false)
         {
             _appVersion = appVersion;
             _baseDir = baseDir;
@@ -169,6 +177,7 @@ namespace SyncFrame.UI.Windows
             _fsm = fsm;
             _adb = adb;
             _sc = sc;
+            _embeddedInDex = embeddedInDex;
             _fileSvc = new AdbFileSyncService(adb);
             _lib = new AudioLibraryService(adb, _fileSvc, baseDir);
             _qsSvc = new PhoneQuickControlService(adb);
@@ -555,6 +564,21 @@ namespace SyncFrame.UI.Windows
                 {
                     _player.Position = TimeSpan.FromSeconds(_sldSeek.Value);
                 }
+                else if (!_cfg.AudioPlayOnPc && _phoneDurSec > 1.0)
+                {
+                    double targetSec = Math.Max(0.0, Math.Min(_phoneDurSec, _sldSeek.Value));
+                    _phonePosSec = targetSec;
+                    _txtCurTime.Text = FormatTime(targetSec);
+                    CompanionBridgeService comp = CompanionBridgeService.Current;
+                    if (comp != null && comp.IsConnected)
+                    {
+                        comp.SeekMedia((long)(targetSec * 1000.0));
+                    }
+                    else
+                    {
+                        _txtLibStatus.Text = (_cfg.Lang == "FA") ? "برای جابه‌جایی سیک‌بار گوشی، SyncFrame Link را وصل کنید" : "Connect SyncFrame Link companion for live Phone SeekBar";
+                    }
+                }
             };
             col2.Children.Add(_sldSeek);
 
@@ -680,7 +704,35 @@ namespace SyncFrame.UI.Windows
                 {
                     ScanLibrary();
                 }
-                if (!_cfg.AudioPlayOnPc) StartPhoneAudioStream();
+                _companionMediaHandler = OnCompanionMediaState;
+                _companionVolHandler = OnCompanionPhoneVolumeChanged;
+                _companionDiscHandler = delegate(string reason)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_isClosed) return;
+                        NextAction = "Launcher";
+                        Close();
+                    }));
+                };
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                if (CompanionBridgeService.Current != null)
+                {
+                    CompanionBridgeService.Current.MediaStateReceived += _companionMediaHandler;
+                    CompanionBridgeService.Current.PhoneVolumeChanged += _companionVolHandler;
+                    if (!_embeddedInDex) CompanionBridgeService.Current.DisconnectRequested += _companionDiscHandler;
+                    if (!CompanionBridgeService.Current.IsConnected) CompanionBridgeService.Current.StartBridgeAndWakeCompanion();
+                    CompanionMediaState snap = CompanionBridgeService.Current.LastMediaState;
+                    if (snap != null && snap.Active) OnCompanionMediaState(snap);
+                }
+                _chromaticHandler = delegate(ChromaticPaletteEventArgs args)
+                {
+                    if (_isClosed || args == null || !_cfg.GlobalMusicColorSync) return;
+                    ApplyAccentColor(args.PrimaryHex);
+                };
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
+                KeyDown += OnAudioWindowKeyDown;
+                if (!_cfg.AudioPlayOnPc && !_embeddedInDex) StartPhoneAudioStream();
                 PollPhoneNowPlayingOnce();
                 // Pre-cache phone music apps asynchronously so ▶ Player ▾ opens in 0ms without freezing UI!
                 ThreadPool.QueueUserWorkItem(delegate
@@ -697,11 +749,17 @@ namespace SyncFrame.UI.Windows
             Closed += delegate
             {
                 _isClosed = true;
+                if (CompanionBridgeService.Current != null)
+                {
+                    if (_companionMediaHandler != null) CompanionBridgeService.Current.MediaStateReceived -= _companionMediaHandler;
+                    if (_companionVolHandler != null) CompanionBridgeService.Current.PhoneVolumeChanged -= _companionVolHandler;
+                    if (!_embeddedInDex && _companionDiscHandler != null) CompanionBridgeService.Current.DisconnectRequested -= _companionDiscHandler;
+                }
                 _tickTimer.Stop();
                 if (_searchDebounce != null) _searchDebounce.Stop();
                 CloseMiniWindows();
                 try { _player.Stop(); _player.Close(); } catch { }
-                if (!_cfg.AudioPlayOnPc) _sc.Stop(true);
+                if (!_cfg.AudioPlayOnPc && !_embeddedInDex) _sc.Stop(true);
                 RestorePhoneVolumeIfBoosted();
             };
         }
@@ -899,9 +957,66 @@ namespace SyncFrame.UI.Windows
             });
         }
 
+        private static string NormalizeTrackTitleKey(string title)
+        {
+            return string.IsNullOrWhiteSpace(title) ? "" : title.Trim().ToLowerInvariant();
+        }
+
+        private void OnAudioWindowKeyDown(object sender, KeyEventArgs e)
+        {
+            if (Keyboard.FocusedElement is TextBox) return;
+            if (e.Key == Key.Space)
+            {
+                e.Handled = true;
+                TogglePlayPause();
+            }
+            else if (e.Key == Key.Right || e.Key == Key.Left)
+            {
+                e.Handled = true;
+                double delta = (e.Key == Key.Right) ? 5.0 : -5.0;
+                if (_cfg.AudioPlayOnPc && _player.NaturalDuration.HasTimeSpan)
+                {
+                    double next = Math.Max(0.0, Math.Min(_player.NaturalDuration.TimeSpan.TotalSeconds, _player.Position.TotalSeconds + delta));
+                    _player.Position = TimeSpan.FromSeconds(next);
+                }
+                else if (!_cfg.AudioPlayOnPc && _phoneDurSec > 1.0)
+                {
+                    double next = Math.Max(0.0, Math.Min(_phoneDurSec, _phonePosSec + delta));
+                    SeekPhoneLiveToSeconds(next);
+                }
+            }
+        }
+
+        private void SeekPhoneLiveToSeconds(double targetSec)
+        {
+            double clamped = Math.Max(0.0, Math.Min(_phoneDurSec > 1.0 ? _phoneDurSec : targetSec + 10.0, targetSec));
+            _phonePosSec = clamped;
+            if (!_isSeeking && _sldSeek != null && clamped <= _sldSeek.Maximum) _sldSeek.Value = clamped;
+            _txtCurTime.Text = FormatTime(clamped);
+            _manualScrollPauseUntil = DateTime.MinValue;
+
+            CompanionBridgeService comp = CompanionBridgeService.Current;
+            if (comp != null && comp.IsConnected)
+            {
+                comp.SeekMedia((long)(clamped * 1000.0));
+            }
+            else
+            {
+                _txtLibStatus.Text = (_cfg.Lang == "FA") ? "برای جابه‌جایی سیک‌بار، SyncFrame Link را وصل کنید" : "Connect SyncFrame Link companion for live Phone SeekBar";
+            }
+        }
+
         private void PollPhoneNowPlayingOnce()
         {
             if (_phonePollInFlight || _isClosed) return;
+            // CRITICAL ANTI-FLICKER: When SyncFrame Link Companion is delivering live MediaSession data,
+            // it is the SINGLE source of truth — do NOT race with ADB dumpsys (which resets Cover & Lyrics)!
+            CompanionBridgeService comp = CompanionBridgeService.Current;
+            if (comp != null && comp.IsConnected && comp.HasMediaSessionAccess &&
+                (DateTime.UtcNow - comp.LastMediaReceivedUtc).TotalSeconds < 12.0)
+            {
+                return;
+            }
             _phonePollInFlight = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -910,7 +1025,7 @@ namespace SyncFrame.UI.Windows
                     PhoneNowPlaying np = _lib.ReadPhoneNowPlaying(_target);
                     if (!np.Active || string.IsNullOrWhiteSpace(np.Title)) return;
 
-                    bool trackChanged = !string.Equals(_lastPhoneTitle, np.Title, StringComparison.OrdinalIgnoreCase);
+                    bool trackChanged = !string.Equals(NormalizeTrackTitleKey(_lastPhoneTitle), NormalizeTrackTitleKey(np.Title), StringComparison.Ordinal);
                     AudioTrack matched = AudioLibraryService.MatchTrackByTitleArtist(_allTracks, np.Title, np.Artist);
                     string svcTag = string.IsNullOrEmpty(np.ServiceLabel) ? "PHONE LIVE" : (np.ServiceLabel + " • LIVE");
 
@@ -964,7 +1079,11 @@ namespace SyncFrame.UI.Windows
                                     }
                                     bool hasLrc = (resolved.Lyrics != null && resolved.Lyrics.Count > 0);
                                     _txtFormatBadge.Text = (resolved.SpecsBadge ?? svcTag) + (hasLrc ? " • LRC" : "");
-                                    if (resolved.CoverBytes != null && resolved.CoverBytes.Length > 256) ApplyCoverBytes(resolved.CoverBytes);
+                                    if (resolved.CoverBytes != null && resolved.CoverBytes.Length > 256)
+                                    {
+                                        ApplyCoverBytes(resolved.CoverBytes);
+                                        GlobalChromaticSyncService.ApplyCoverBytes(resolved.CoverBytes, np.Title, np.IsPlaying);
+                                    }
                                     if (_cfg.AudioDynamicCoverTheme && !string.IsNullOrEmpty(resolved.DominantAccentHex)) ApplyAccentColor(resolved.DominantAccentHex);
                                     if (hasLrc) BuildLyricsUi(resolved.Lyrics);
                                 }));
@@ -1424,7 +1543,7 @@ namespace SyncFrame.UI.Windows
                     string specStr = tag.BuildSpecsDisplay(tr.Format);
                     _txtFormatBadge.Text = specStr + (parsedLrc.Count > 0 ? " • LRC" : "");
 
-                    if (tag.CoverBytes != null && tag.CoverBytes.Length > 256) ApplyCoverBytes(tag.CoverBytes);
+                    if (tag.CoverBytes != null && tag.CoverBytes.Length > 256) { ApplyCoverBytes(tag.CoverBytes); GlobalChromaticSyncService.ApplyCoverBytes(tag.CoverBytes, tr.FullRemotePath, true); }
                     else SetFallbackCover();
 
                     if (_cfg.AudioDynamicCoverTheme && !string.IsNullOrEmpty(tag.DominantAccentHex))
@@ -1679,20 +1798,16 @@ namespace SyncFrame.UI.Windows
                             _player.Position = TimeSpan.FromSeconds(jumpSec);
                             _manualScrollPauseUntil = DateTime.MinValue;
                         }
-                        else if (!_cfg.AudioPlayOnPc && _activePhoneMatchedTrack != null)
+                        else if (!_cfg.AudioPlayOnPc)
                         {
-                            bool isFa = (_cfg.Lang == "FA");
-                            string timeTxt = FormatTime(jumpSec);
-                            string prompt = isFa
-                                ? string.Format("آیا می‌خواهید پخش این آهنگ به پلیر ویندوز منتقل شود و ادامه آهنگ از لحظه {0} روی سیستم کش و پخش شود؟", timeTxt)
-                                : string.Format("Switch playback to the Windows PC player and continue this song from {0} (cached locally)?", timeTxt);
-                            if (UiFactory.ShowConfirmDialog(this, _cfg, _t, isFa ? "انتقال پخش به ویندوز" : "Handoff to PC Player", prompt, isFa ? "انتقال و پخش روی سیستم" : "Cache & Play on PC", isFa ? "انصراف" : "Cancel"))
+                            // Direct Live Phone Lyric-Tap Seek via SyncFrame Link Companion (NO PC-Cache prompt!)
+                            SeekPhoneLiveToSeconds(jumpSec);
+                            int hitIdx = LrcParser.FindActiveIndex(_lyrics, jumpSec);
+                            if (hitIdx >= 0 && hitIdx != _activeLyricIdx)
                             {
-                                AudioTrack handoffTrack = _activePhoneMatchedTrack;
-                                _adb.RunShellAsync(_target, "input keyevent 127"); // Pause phone media cleanly
-                                _pendingSeekSec = jumpSec;
-                                _queue = new List<AudioTrack> { handoffTrack };
-                                PlayQueueIndex(0, true);
+                                HighlightLyricRow(_activeLyricIdx, false);
+                                _activeLyricIdx = hitIdx;
+                                HighlightLyricRow(_activeLyricIdx, true);
                             }
                         }
                     };
@@ -1731,8 +1846,8 @@ namespace SyncFrame.UI.Windows
             {
                 if ((_phonePollCounter % 10) == 0) PollPhoneNowPlayingOnce();
                 _streamWatchTick++;
-                // Auto-Watchdog: if scrcpy Phone Audio Stream dropped over Wi-Fi, automatically revive it!
-                if ((_streamWatchTick % 25) == 0 && !_sc.IsRunning)
+                // Auto-Watchdog: if scrcpy Phone Audio Stream dropped over Wi-Fi, revive it (only when not sharing DeX bridge!)
+                if (!_embeddedInDex && (_streamWatchTick % 30) == 0 && !_streamStarting && !_sc.IsRunning)
                 {
                     StartPhoneAudioStream();
                 }
@@ -1819,10 +1934,19 @@ namespace SyncFrame.UI.Windows
             int pct;
             if (!_cfg.AudioPlayOnPc)
             {
-                int stepV = delta > 0 ? 1 : -1;
-                _phoneVolCur = Math.Max(0, Math.Min(Math.Max(1, _phoneVolMax), _phoneVolCur + stepV));
-                _qsSvc.SetVolume(_target, _phoneVolCur);
-                pct = (int)Math.Round((_phoneVolCur * 100.0) / Math.Max(1, _phoneVolMax));
+                if (_cfg.AudioRoute == "PC" && _sc != null && _sc.ActiveProcessId > 0)
+                {
+                    _pcStreamVol = Math.Max(0.0f, Math.Min(1.0f, _pcStreamVol + (delta > 0 ? 0.06f : -0.06f)));
+                    WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, _pcStreamVol);
+                    pct = (int)Math.Round(_pcStreamVol * 100.0);
+                }
+                else
+                {
+                    int stepV = delta > 0 ? 1 : -1;
+                    _phoneVolCur = Math.Max(0, Math.Min(Math.Max(1, _phoneVolMax), _phoneVolCur + stepV));
+                    _qsSvc.SetVolume(_target, _phoneVolCur);
+                    pct = (int)Math.Round((_phoneVolCur * 100.0) / Math.Max(1, _phoneVolMax));
+                }
             }
             else
             {
@@ -1842,8 +1966,8 @@ namespace SyncFrame.UI.Windows
         {
             if (!_cfg.AudioPlayOnPc)
             {
-                // Ensure scrcpy Phone Audio Stream is alive on the VERY FIRST click!
-                if (!_sc.IsRunning) StartPhoneAudioStream();
+                // Ensure scrcpy Phone Audio Stream is alive (guarded against double launch!)
+                if (!_streamStarting && !_sc.IsRunning) StartPhoneAudioStream();
 
                 bool wantPlay = !_isPlaying;
                 _isPlaying = wantPlay;
@@ -1859,11 +1983,17 @@ namespace SyncFrame.UI.Windows
                             _adb.Shell(_target, "monkey -p " + _cfg.AudioPhonePlayerPkg + " -c android.intent.category.LAUNCHER 1 2>/dev/null", 1800);
                             Thread.Sleep(350);
                         }
-                        _adb.Shell(_target, "cmd media_session dispatch play 2>/dev/null || input keyevent 126", 1800);
+                        CompanionBridgeService comp = CompanionBridgeService.Current;
+                        bool sent = (comp != null && comp.IsConnected && comp.SendMediaControl("play"));
+                        if (!sent || !comp.HasMediaSessionAccess)
+                            _adb.Shell(_target, "cmd media_session dispatch play 2>/dev/null || input keyevent 126", 1800);
                     }
                     else
                     {
-                        _adb.Shell(_target, "cmd media_session dispatch pause 2>/dev/null || input keyevent 127", 1800);
+                        CompanionBridgeService comp = CompanionBridgeService.Current;
+                        bool sent = (comp != null && comp.IsConnected && comp.SendMediaControl("pause"));
+                        if (!sent || !comp.HasMediaSessionAccess)
+                            _adb.Shell(_target, "cmd media_session dispatch pause 2>/dev/null || input keyevent 127", 1800);
                     }
                     Thread.Sleep(450);
                     PollPhoneNowPlayingOnce();
@@ -1887,7 +2017,7 @@ namespace SyncFrame.UI.Windows
 
         private void PlayNext()
         {
-            if (!_cfg.AudioPlayOnPc) { _adb.RunShellAsync(_target, "input keyevent 87"); return; }
+            if (!_cfg.AudioPlayOnPc) { CompanionBridgeService c = CompanionBridgeService.Current; bool ok = (c != null && c.IsConnected && c.SendMediaControl("next")); if (!ok || !c.HasMediaSessionAccess) _adb.RunShellAsync(_target, "cmd media_session dispatch next 2>/dev/null || input keyevent 87"); return; }
             if (_queue.Count == 0) return;
             int next = _shuffle ? _rng.Next(0, _queue.Count) : (_queueIndex + 1);
             PlayQueueIndex(next);
@@ -1895,7 +2025,7 @@ namespace SyncFrame.UI.Windows
 
         private void PlayPrev()
         {
-            if (!_cfg.AudioPlayOnPc) { _adb.RunShellAsync(_target, "input keyevent 88"); return; }
+            if (!_cfg.AudioPlayOnPc) { CompanionBridgeService c = CompanionBridgeService.Current; bool ok = (c != null && c.IsConnected && c.SendMediaControl("prev")); if (!ok || !c.HasMediaSessionAccess) _adb.RunShellAsync(_target, "cmd media_session dispatch previous 2>/dev/null || input keyevent 88"); return; }
             if (_queue.Count == 0) return;
             PlayQueueIndex(_queueIndex - 1);
         }
@@ -1954,19 +2084,126 @@ namespace SyncFrame.UI.Windows
             }
         }
 
+        private void OnCompanionPhoneVolumeChanged(int cur, int max)
+        {
+            if (_isClosed || _cfg.AudioPlayOnPc || _cfg.AudioRoute != "PC" || _sc == null || _sc.ActiveProcessId <= 0 || max <= 0) return;
+            float lv = Math.Max(0.0f, Math.Min(1.0f, (float)cur / (float)max));
+            _pcStreamVol = lv;
+            WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, lv);
+            int pct = (int)Math.Round(lv * 100.0);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_isClosed) return;
+                _txtVolHud.Text = "🔊 " + pct + "%";
+                _volHud.Visibility = Visibility.Visible;
+                _volHudHideAt = DateTime.Now.AddSeconds(1.4);
+            }));
+        }
+
+        private void OnCompanionMediaState(CompanionMediaState ms)
+        {
+            if (_isClosed || ms == null || !ms.Active || string.IsNullOrWhiteSpace(ms.Title)) return;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_isClosed || (_cfg.AudioPlayOnPc && _isPlaying)) return;
+                bool trackChanged = !string.Equals(NormalizeTrackTitleKey(_lastPhoneTitle), NormalizeTrackTitleKey(ms.Title), StringComparison.Ordinal);
+                if (!_isSeeking) _phonePosSec = ms.PositionMs / 1000.0;
+                if (ms.DurationMs > 1000) _phoneDurSec = ms.DurationMs / 1000.0;
+                _isPlaying = ms.IsPlaying;
+                _btnPlayPause.Content = VectorIcons.Create(_isPlaying ? "Pause" : "Play", 20, _t.OnPrimary);
+
+                bool hasDirectArt = (ms.HasNewArt && ms.ArtBytes != null && ms.ArtBytes.Length > 128);
+                if (hasDirectArt)
+                {
+                    ApplyCoverBytes(ms.ArtBytes);
+                    GlobalChromaticSyncService.ApplyCoverBytes(ms.ArtBytes, (ms.PackageName ?? "") + "|" + (ms.Title ?? ""), ms.IsPlaying);
+                }
+                else
+                {
+                    GlobalChromaticSyncService.SetPlayingState(ms.IsPlaying);
+                }
+
+                if (trackChanged)
+                {
+                    _lastPhoneTitle = ms.Title;
+                    _isOnlineServiceTrack = IsOnlineStreamingService(ms.PackageName);
+                    _txtTrackTitle.Text = ms.Title;
+                    _txtTrackArtist.Text = string.IsNullOrEmpty(ms.Artist) ? "Phone Live" : ms.Artist;
+                    _txtFormatBadge.Text = "⚡ LINK • LIVE";
+                    _activePhoneMatchedTrack = AudioLibraryService.MatchTrackByTitleArtist(_allTracks, ms.Title, ms.Artist);
+                    RefreshHeartButton();
+                    if (!hasDirectArt) SetFallbackCover(_isOnlineServiceTrack);
+                    BuildLyricsUi(null);
+
+                    // Resolve synced Lyrics (and fallback Cover if Companion had no embedded art) ONCE per track change!
+                    PhoneNowPlaying synth = new PhoneNowPlaying
+                    {
+                        Active = true,
+                        IsPlaying = ms.IsPlaying,
+                        Title = ms.Title,
+                        Artist = ms.Artist ?? "",
+                        PositionMs = ms.PositionMs,
+                        DurationMs = ms.DurationMs,
+                        ServiceLabel = ms.PackageName ?? ""
+                    };
+                    int metaReq = Interlocked.Increment(ref _phoneMetaSeq);
+                    bool alreadyHadArt = hasDirectArt;
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            AudioLibraryService.StreamResolvedMedia resolved = _lib.ResolveStreamCoverAndLyrics(_target, synth, _allTracks);
+                            if (metaReq != _phoneMetaSeq || _isClosed) return;
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (metaReq != _phoneMetaSeq || _isClosed || (_cfg.AudioPlayOnPc && _isPlaying)) return;
+                                if (resolved.MatchedTrack != null)
+                                {
+                                    _activePhoneMatchedTrack = resolved.MatchedTrack;
+                                    _cfg.RememberRecentTrack(resolved.MatchedTrack.FullRemotePath);
+                                    if (_phoneDurSec < 1.0 && resolved.MatchedTrack.DurationMs > 1000) _phoneDurSec = resolved.MatchedTrack.DurationMs / 1000.0;
+                                    RefreshHeartButton();
+                                }
+                                bool hasLrc = (resolved.Lyrics != null && resolved.Lyrics.Count > 0);
+                                _txtFormatBadge.Text = "⚡ LINK • " + (resolved.SpecsBadge ?? "LIVE") + (hasLrc ? " • LRC" : "");
+                                if (!alreadyHadArt && resolved.CoverBytes != null && resolved.CoverBytes.Length > 256)
+                                {
+                                    ApplyCoverBytes(resolved.CoverBytes);
+                                    GlobalChromaticSyncService.ApplyCoverBytes(resolved.CoverBytes, ms.Title, ms.IsPlaying);
+                                }
+                                if (_cfg.AudioDynamicCoverTheme && !string.IsNullOrEmpty(resolved.DominantAccentHex))
+                                {
+                                    ApplyAccentColor(resolved.DominantAccentHex);
+                                    if (!alreadyHadArt && (resolved.CoverBytes == null || resolved.CoverBytes.Length <= 256))
+                                        GlobalChromaticSyncService.ApplyAccentHex(resolved.DominantAccentHex, null, ms.Title, ms.IsPlaying);
+                                }
+                                if (hasLrc) BuildLyricsUi(resolved.Lyrics);
+                            }));
+                        }
+                        catch { }
+                    });
+                }
+            }));
+        }
+
         private void StartPhoneAudioStream()
         {
-            if (_isClosed) return;
+            if (_isClosed || _streamStarting || _embeddedInDex) return;
+            _streamStarting = true;
             ScrcpyLaunchPlan plan = _sc.BuildAudioStreamPlan(_target, _cfg, "Audio");
             ThreadPool.QueueUserWorkItem(delegate
             {
-                BoostPhoneVolumeForStream();
-                bool ok = _sc.Launch(plan, true);
-                Dispatcher.BeginInvoke(new Action(delegate
+                try
                 {
-                    if (_isClosed || _cfg.AudioPlayOnPc) return;
-                    if (!ok) _txtFormatBadge.Text = "⚠ STREAM ERR — CLICK DAC -> RESTART STREAM";
-                }));
+                    BoostPhoneVolumeForStream();
+                    bool ok = _sc.Launch(plan, true);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_isClosed || _cfg.AudioPlayOnPc) return;
+                        if (!ok) _txtFormatBadge.Text = "⚠ STREAM ERR — CLICK DAC -> RESTART STREAM";
+                    }));
+                }
+                finally { _streamStarting = false; }
             });
         }
 

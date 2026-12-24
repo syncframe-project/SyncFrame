@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using SyncFrame.Audio;
 using SyncFrame.Core.Models;
 using SyncFrame.Core.Native;
@@ -21,6 +22,8 @@ namespace SyncFrame.UI.Dex
         public Action MediaPrev;
         public Action MediaPlayPause;
         public Action MediaNext;
+        public Action<long> MediaSeekMs;
+        public Action<int> StepVolume;
         public Action ToggleLyrics;
         public Action OpenAudioStudio;
         public Action TakeScreenshot;
@@ -35,12 +38,14 @@ namespace SyncFrame.UI.Dex
     }
 
     /// <summary>
-    /// Lumina Frame Omnipotent Smart Center Dynamic Island + In-Place Morphing Active App Circle/Capsule.
-    /// - Idle: shows a crisp 44x44 circle beside the Dynamic Bar displaying the last-used open Android app (+ count badge).
-    /// - Hover: the CIRCLE ITSELF smoothly morphs horizontally into a unified glass capsule displaying all open app icons
-    ///   with a smooth QuinticEase animation; left-click focuses any app, right-click closes it; mouse leave contracts cleanly back to circle!
+    /// Lumina Frame Omnipotent Smart Center Dynamic Island (v0.1.1 — Phase 5 Final Polish):
+    /// - LEFT DROPLET: Liquid water-droplet Cover Art circle that detaches smoothly to the LEFT when a notification
+    ///   arrives during active music playback (click it to open the Dynamic Command Hub!).
+    /// - CENTER CAPSULE: Ultra-thin 7-bar Lumina Gradient Spectrum Visualizer aligned on the RIGHT, Mouse-Wheel PC
+    ///   Stream Volume HUD, live Media Controls, and Click-to-Expand Command Hub with live SeekBar & Play/Pause sync.
+    /// - RIGHT BUBBLE: Active App Circle that morphs IN-PLACE horizontally into a glass capsule of all open apps on hover!
     /// </summary>
-    public class DexDynamicCenter
+    public class DexDynamicCenter : IDisposable
     {
         private readonly AppConfig _cfg;
         private readonly ThemeTokens _t;
@@ -49,12 +54,30 @@ namespace SyncFrame.UI.Dex
         private readonly DexDynamicHubCallbacks _cb;
 
         private readonly StackPanel _container;
+
+        // LEFT LIQUID WATER-DROPLET MUSIC COVER (separates smoothly on notification during music!)
+        private readonly Grid _musicDropletHost;
+        private readonly Border _musicDropletCircle;
+        private readonly Border _musicDropletDot;
+
         private readonly Border _pill;
         private readonly Grid _contentHost;
         private readonly Border _coverBox;
         private readonly Border _statusDot;
-        private readonly StackPanel _eqMini;
-        private readonly Border[] _eqBars = new Border[3];
+
+        // Ultra-thin 7-Bar Lumina Gradient Spectrum Visualizer (RIGHT-aligned!)
+        private readonly StackPanel _eqHost;
+        private readonly Border[] _eqBars = new Border[7];
+        private readonly DispatcherTimer _vizTimer;
+        private double _vizPhase = 0.0;
+        private double _vizBurst = 0.0;
+
+        // Inline Volume HUD Bar (Mouse-Wheel Scroll!)
+        private readonly StackPanel _volHudBox;
+        private readonly TextBlock _volHudPct;
+        private readonly Border _volHudFill;
+
+        private readonly StackPanel _textSp;
         private readonly TextBlock _txtMain;
         private readonly TextBlock _txtSub;
         private readonly StackPanel _mediaControls;
@@ -62,7 +85,10 @@ namespace SyncFrame.UI.Dex
         private readonly Button _btnLyrics;
         private readonly Button _btnOtpCopy;
 
-        // In-Place Morphing Active App Circle -> Capsule!
+        // Live reference to Expanded Hub Play/Pause button so icon ALWAYS stays synced!
+        private Button _hubPlayBtn;
+
+        // RIGHT: In-Place Morphing Active App Circle -> Capsule
         private readonly Grid _appBubbleHost;
         private readonly Border _appMorphCapsule;
         private readonly StackPanel _appIconsRow;
@@ -77,8 +103,8 @@ namespace SyncFrame.UI.Dex
         private string _activeOtp = "";
         private string _idleSubText = "";
         private string _latestOpenPkg = "";
-        private int _eqTick = 0;
         private DateTime _overrideUntil = DateTime.MinValue;
+        private DateTime _lastWheelUtc = DateTime.MinValue;
         private PhoneNowPlaying _lastMedia = new PhoneNowPlaying();
         private ImageSource _lastCover;
 
@@ -98,7 +124,7 @@ namespace SyncFrame.UI.Dex
             _iconSvc = iconSvc;
             _cb = callbacks ?? new DexDynamicHubCallbacks();
             bool fa = (cfg != null && cfg.Lang == "FA");
-            _idleSubText = fa ? "متصل • مرکز فرمان هوشمند" : "Connected • Smart Dynamic Hub";
+            _idleSubText = fa ? "متصل • مرکز فرمان هوشمند (اسکرول = صدا)" : "Connected • Smart Hub (Scroll = Volume)";
 
             _container = new StackPanel
             {
@@ -107,7 +133,52 @@ namespace SyncFrame.UI.Dex
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            // ========== MAIN SMART DYNAMIC CAPSULE ==========
+            // ========== 1. LEFT LIQUID WATER-DROPLET MUSIC COVER ==========
+            _musicDropletCircle = new Border
+            {
+                Width = 44,
+                Height = 44,
+                CornerRadius = new CornerRadius(22),
+                Background = ThemeTokens.BrushOf(_t.PrimaryCont),
+                BorderBrush = ThemeTokens.BrushOf(_t.Primary),
+                BorderThickness = new Thickness(1.6),
+                Cursor = Cursors.Hand,
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 3, Opacity = 0.48 },
+                ToolTip = fa ? "موزیک در حال پخش — کلیک برای باز کردن منوی داینامیک بار" : "Now Playing — Click to Open Dynamic Hub",
+                Child = VectorIcons.Create("Audio", 18, _t.OnPrimaryCont)
+            };
+            _musicDropletDot = new Border
+            {
+                Width = 10,
+                Height = 10,
+                CornerRadius = new CornerRadius(5),
+                Background = ThemeTokens.BrushOf(_t.OkGreen),
+                BorderBrush = ThemeTokens.BrushOf("#FF0A1122"),
+                BorderThickness = new Thickness(1.4),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                IsHitTestVisible = false
+            };
+            _musicDropletHost = new Grid
+            {
+                Width = 46,
+                Height = 46,
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            _musicDropletHost.Children.Add(_musicDropletCircle);
+            _musicDropletHost.Children.Add(_musicDropletDot);
+            LuminaMotion.AttachInteractiveSpring(_musicDropletHost, 1.09, 0.92);
+            _musicDropletHost.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                LuminaMotion.AnimateScalePop(_musicDropletCircle, 1.15, 170);
+                if (_cb.ToggleExpanded != null) _cb.ToggleExpanded();
+            };
+            _container.Children.Add(_musicDropletHost);
+
+            // ========== 2. MAIN SMART DYNAMIC CAPSULE ==========
             StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
             _statusDot = new Border
@@ -130,21 +201,29 @@ namespace SyncFrame.UI.Dex
             };
             row.Children.Add(_coverBox);
 
-            _eqMini = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = 16, Margin = new Thickness(0, 0, 7, 0), Visibility = Visibility.Collapsed };
-            for (int i = 0; i < 3; i++)
-            {
-                Border bar = new Border { Width = 3, Height = 6 + (i * 3), CornerRadius = new CornerRadius(1.5), Background = ThemeTokens.BrushOf(_t.Primary), Margin = new Thickness(1, 0, 1, 0), VerticalAlignment = VerticalAlignment.Bottom };
-                _eqBars[i] = bar;
-                _eqMini.Children.Add(bar);
-            }
-            row.Children.Add(_eqMini);
+            // Gradient brush shared by Volume HUD & Right-Side Thin 7-Bar Visualizer
+            LinearGradientBrush vizBrush = new LinearGradientBrush { StartPoint = new Point(0.5, 1.0), EndPoint = new Point(0.5, 0.0) };
+            vizBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0x38, 0xBD, 0xF8), 0.0));
+            vizBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0x81, 0x8C, 0xF8), 0.55));
+            vizBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0xC0, 0x84, 0xFC), 1.0));
+            vizBrush.Freeze();
 
-            StackPanel textSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 236, Margin = new Thickness(0, 0, 6, 0) };
+            // Live Inline Volume HUD (Mouse-Wheel Scroll!)
+            _volHudBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, Margin = new Thickness(2, 0, 6, 0) };
+            _volHudPct = new TextBlock { Text = "🔊 75%", Foreground = Brushes.White, FontSize = 10.6, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Width = 54 };
+            Grid volTrack = new Grid { Width = 128, Height = 7, Background = ThemeTokens.BrushOf("#2EFFFFFF"), VerticalAlignment = VerticalAlignment.Center };
+            _volHudFill = new Border { Width = 80, Height = 7, CornerRadius = new CornerRadius(3.5), HorizontalAlignment = HorizontalAlignment.Left, Background = vizBrush };
+            volTrack.Children.Add(_volHudFill);
+            _volHudBox.Children.Add(_volHudPct);
+            _volHudBox.Children.Add(new Border { CornerRadius = new CornerRadius(3.5), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center, Child = volTrack });
+            row.Children.Add(_volHudBox);
+
+            _textSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 224, Margin = new Thickness(0, 0, 6, 0) };
             _txtMain = new TextBlock { Text = _deviceLabel, Foreground = Brushes.White, FontSize = 10.8, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
             _txtSub = new TextBlock { Text = _idleSubText, Foreground = ThemeTokens.BrushOf("#B8CBD5E1"), FontSize = 8.4, TextTrimming = TextTrimming.CharacterEllipsis };
-            textSp.Children.Add(_txtMain);
-            textSp.Children.Add(_txtSub);
-            row.Children.Add(textSp);
+            _textSp.Children.Add(_txtMain);
+            _textSp.Children.Add(_txtSub);
+            row.Children.Add(_textSp);
 
             _btnOtpCopy = UiFactory.CreatePillButton("", _t.OkGreen, "#FF08101A", 24, 10, 8.8);
             _btnOtpCopy.Padding = new Thickness(8, 0, 8, 0);
@@ -163,12 +242,12 @@ namespace SyncFrame.UI.Dex
 
             _mediaControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
             Button bPrev = UiFactory.CreateIconButton("Prev", 10, "#FFF1F5F9", "Transparent", 24, fa ? "آهنگ قبلی" : "Previous");
-            bPrev.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; if (_cb.MediaPrev != null) _cb.MediaPrev(); };
+            bPrev.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; _vizBurst = 1.0; if (_cb.MediaPrev != null) _cb.MediaPrev(); };
             _btnPlay = UiFactory.CreateIconButton("Play", 11, _t.OnPrimary, _t.Primary, 27, fa ? "پخش / مکث" : "Play / Pause");
             _btnPlay.Margin = new Thickness(2, 0, 2, 0);
-            _btnPlay.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; if (_cb.MediaPlayPause != null) _cb.MediaPlayPause(); };
+            _btnPlay.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; _vizBurst = 1.0; if (_cb.MediaPlayPause != null) _cb.MediaPlayPause(); };
             Button bNext = UiFactory.CreateIconButton("Next", 10, "#FFF1F5F9", "Transparent", 24, fa ? "آهنگ بعدی" : "Next");
-            bNext.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; if (_cb.MediaNext != null) _cb.MediaNext(); };
+            bNext.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; _vizBurst = 1.0; if (_cb.MediaNext != null) _cb.MediaNext(); };
             _btnLyrics = UiFactory.CreatePillButton("💬", "Transparent", "#FFE2E8F0", 24, 8, 9.6);
             _btnLyrics.Width = 26; _btnLyrics.Padding = new Thickness(0); _btnLyrics.Margin = new Thickness(3, 0, 0, 0);
             _btnLyrics.ToolTip = fa ? "کپسول لایریکس شناور (همیشه نمایان)" : "Toggle Floating Live Lyrics Capsule";
@@ -176,12 +255,37 @@ namespace SyncFrame.UI.Dex
             _mediaControls.Children.Add(bPrev); _mediaControls.Children.Add(_btnPlay); _mediaControls.Children.Add(bNext); _mediaControls.Children.Add(_btnLyrics);
             row.Children.Add(_mediaControls);
 
+            // Ultra-thin 7-Bar Symmetric Lumina Gradient Spectrum Visualizer on the RIGHT!
+            _eqHost = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Height = 22,
+                Margin = new Thickness(8, 0, 2, 0),
+                Visibility = Visibility.Collapsed
+            };
+            for (int i = 0; i < 7; i++)
+            {
+                Border bar = new Border
+                {
+                    Width = 1.8,
+                    Height = 4.0,
+                    CornerRadius = new CornerRadius(0.9),
+                    Background = vizBrush,
+                    Margin = new Thickness(0.9, 0, 0.9, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                _eqBars[i] = bar;
+                _eqHost.Children.Add(bar);
+            }
+            row.Children.Add(_eqHost);
+
             _contentHost = new Grid();
             _contentHost.Children.Add(row);
 
             _pill = new Border
             {
-                MinWidth = 248,
+                MinWidth = 252,
                 Height = 46,
                 CornerRadius = new CornerRadius(23),
                 Padding = new Thickness(11, 3, 12, 3),
@@ -190,10 +294,20 @@ namespace SyncFrame.UI.Dex
                 BorderThickness = new Thickness(1.0),
                 Cursor = Cursors.Hand,
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 24, ShadowDepth = 4, Opacity = 0.48 },
-                ToolTip = fa ? "کلیک = باز و بسته کردن مرکز فرمان هوشمند داینامیک بار" : "Click to Expand / Collapse Smart Dynamic Command Hub",
+                ToolTip = fa ? "کلیک = مرکز فرمان هوشمند  |  اسکرول موس = تنظیم صدای پخش" : "Click = Smart Dynamic Hub  |  Mouse Wheel = Adjust Playback Volume",
                 Child = _contentHost
             };
             LuminaMotion.AttachInteractiveSpring(_pill, 1.022, 0.978);
+
+            _pill.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
+            {
+                e.Handled = true;
+                DateTime now = DateTime.UtcNow;
+                if ((now - _lastWheelUtc).TotalMilliseconds < 45.0) return;
+                _lastWheelUtc = now;
+                int step = e.Delta > 0 ? 1 : -1;
+                if (_cb.StepVolume != null) _cb.StepVolume(step);
+            };
 
             _pill.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
@@ -212,63 +326,122 @@ namespace SyncFrame.UI.Dex
             };
             _container.Children.Add(_pill);
 
-            // ========== IN-PLACE MORPHING ACTIVE APP CIRCLE -> CAPSULE! ==========
-            _appIconsRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
+            _vizTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+            _vizTimer.Tick += OnVisualizerTick;
 
+            // ========== 3. RIGHT IN-PLACE MORPHING ACTIVE APP CIRCLE -> CAPSULE ==========
+            _appIconsRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             _appMorphCapsule = new Border
             {
-                Width = 44,
-                Height = 44,
-                CornerRadius = new CornerRadius(22),
-                Padding = new Thickness(3),
+                Width = 44, Height = 44, CornerRadius = new CornerRadius(22), Padding = new Thickness(3),
                 Background = ThemeTokens.BrushOf("#D20A1122"),
-                BorderBrush = ThemeTokens.BrushOf(_t.Primary),
-                BorderThickness = new Thickness(1.4),
-                ClipToBounds = true,
-                Cursor = Cursors.Hand,
+                BorderBrush = ThemeTokens.BrushOf(_t.Primary), BorderThickness = new Thickness(1.4),
+                ClipToBounds = true, Cursor = Cursors.Hand,
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 3, Opacity = 0.46 },
                 Child = _appIconsRow
             };
-
             _appCountTxt = new TextBlock { Text = "1", Foreground = ThemeTokens.BrushOf(_t.OnPrimary), FontSize = 8.4, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             _appCountBadge = new Border
             {
                 MinWidth = 17, Height = 17, CornerRadius = new CornerRadius(8.5),
-                Background = ThemeTokens.BrushOf(_t.Primary),
-                BorderBrush = ThemeTokens.BrushOf("#FF0A1122"),
-                BorderThickness = new Thickness(1.2),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, -3, -3, 0),
-                Visibility = Visibility.Collapsed,
-                IsHitTestVisible = false,
-                Child = _appCountTxt
+                Background = ThemeTokens.BrushOf(_t.Primary), BorderBrush = ThemeTokens.BrushOf("#FF0A1122"), BorderThickness = new Thickness(1.2),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -3, 0),
+                Visibility = Visibility.Collapsed, IsHitTestVisible = false, Child = _appCountTxt
             };
-
-            _appBubbleHost = new Grid
-            {
-                Height = 46,
-                Margin = new Thickness(10, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed
-            };
+            _appBubbleHost = new Grid { Height = 46, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
             _appBubbleHost.Children.Add(_appMorphCapsule);
             _appBubbleHost.Children.Add(_appCountBadge);
-
-            _appBubbleHost.MouseEnter += delegate
-            {
-                if (_currentOpenApps.Count > 1) MorphAppBubble(true);
-            };
-            _appBubbleHost.MouseLeave += delegate
-            {
-                if (_bubbleExpanded) MorphAppBubble(false);
-            };
+            _appBubbleHost.MouseEnter += delegate { if (_currentOpenApps.Count > 1) MorphAppBubble(true); };
+            _appBubbleHost.MouseLeave += delegate { if (_bubbleExpanded) MorphAppBubble(false); };
             _container.Children.Add(_appBubbleHost);
+        }
+
+        private void ShowMusicDroplet(bool show)
+        {
+            if (show)
+            {
+                SyncDropletCover();
+                if (_musicDropletHost.Visibility != Visibility.Visible)
+                {
+                    _musicDropletHost.Visibility = Visibility.Visible;
+                    if (LuminaMotion.Enabled)
+                    {
+                        try
+                        {
+                            TransformGroup tg = new TransformGroup();
+                            ScaleTransform st = new ScaleTransform(0.42, 0.42);
+                            TranslateTransform tt = new TranslateTransform(26.0, 0.0);
+                            tg.Children.Add(st);
+                            tg.Children.Add(tt);
+                            _musicDropletHost.RenderTransformOrigin = new Point(0.5, 0.5);
+                            _musicDropletHost.RenderTransform = tg;
+                            BackEase back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.52 };
+                            Duration dur = TimeSpan.FromMilliseconds(310);
+                            _musicDropletHost.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180)));
+                            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.42, 1.0, dur) { EasingFunction = back });
+                            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.42, 1.0, dur) { EasingFunction = back });
+                            tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(26.0, 0.0, dur) { EasingFunction = back });
+                        }
+                        catch { }
+                    }
+                }
+            }
+            else if (_musicDropletHost.Visibility == Visibility.Visible)
+            {
+                _musicDropletHost.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void SyncDropletCover()
+        {
+            if (_lastCover != null)
+            {
+                _musicDropletCircle.Child = null;
+                _musicDropletCircle.Background = new ImageBrush { ImageSource = _lastCover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+            }
+            else
+            {
+                _musicDropletCircle.Background = ThemeTokens.BrushOf(_t.PrimaryCont);
+                _musicDropletCircle.Child = VectorIcons.Create("Audio", 18, _t.OnPrimaryCont);
+            }
+            _musicDropletDot.Background = ThemeTokens.BrushOf((_lastMedia != null && _lastMedia.IsPlaying) ? _t.OkGreen : _t.WarnAmber);
+        }
+
+        private void OnVisualizerTick(object sender, EventArgs e)
+        {
+            if (_eqHost.Visibility != Visibility.Visible || _lastMedia == null || !_lastMedia.IsPlaying)
+            {
+                for (int i = 0; i < _eqBars.Length; i++) _eqBars[i].Height = 3.5;
+                _vizTimer.Stop();
+                return;
+            }
+            _vizPhase += 0.36;
+            if (_vizBurst > 0.01) _vizBurst *= 0.84;
+            double[] weights = new double[] { 0.54, 0.78, 0.94, 1.0, 0.92, 0.76, 0.52 };
+            double[] freqs = new double[] { 1.38, 1.88, 1.18, 2.12, 1.56, 1.96, 1.28 };
+            for (int i = 0; i < 7; i++)
+            {
+                double wave = 0.5 + 0.5 * Math.Sin(_vizPhase * freqs[i] + i * 0.95) * Math.Cos(_vizPhase * 0.58 - i * 0.42);
+                double h = 3.5 + (16.5 * weights[i] * Math.Min(1.0, wave + (_vizBurst * 0.35)));
+                _eqBars[i].Height = Math.Max(3.0, Math.Min(21.0, h));
+            }
+        }
+
+        public void ShowVolumeHud(int pct)
+        {
+            pct = Math.Max(0, Math.Min(100, pct));
+            _activeMode = "Volume";
+            _overrideUntil = DateTime.Now.AddSeconds(1.8);
+            ShowMusicDroplet(false);
+            _statusDot.Visibility = Visibility.Collapsed;
+            _coverBox.Visibility = Visibility.Collapsed;
+            _eqHost.Visibility = Visibility.Collapsed;
+            _mediaControls.Visibility = Visibility.Collapsed;
+            _btnOtpCopy.Visibility = Visibility.Collapsed;
+            _textSp.Visibility = Visibility.Collapsed;
+            _volHudBox.Visibility = Visibility.Visible;
+            _volHudPct.Text = (pct == 0 ? "🔇 " : "🔊 ") + pct + "%";
+            _volHudFill.Width = Math.Max(4.0, (128.0 * pct) / 100.0);
         }
 
         private void MorphAppBubble(bool expand)
@@ -308,9 +481,7 @@ namespace SyncFrame.UI.Dex
                 double sz = _bubbleExpanded ? 34.0 : 36.0;
                 Border icoCircle = new Border
                 {
-                    Width = sz,
-                    Height = sz,
-                    CornerRadius = new CornerRadius(sz / 2.0),
+                    Width = sz, Height = sz, CornerRadius = new CornerRadius(sz / 2.0),
                     Margin = _bubbleExpanded ? new Thickness(3, 0, 3, 0) : new Thickness(0),
                     BorderBrush = ThemeTokens.BrushOf(isTop && _bubbleExpanded ? _t.Primary : "#38FFFFFF"),
                     BorderThickness = new Thickness(isTop && _bubbleExpanded ? 1.5 : 0.7),
@@ -338,9 +509,48 @@ namespace SyncFrame.UI.Dex
             }
         }
 
+        public void ApplyChromaticAccent(string primaryHex, string secondaryHex)
+        {
+            if (string.IsNullOrWhiteSpace(primaryHex)) return;
+            try
+            {
+                byte pr, pg, pb, sr, sg, sb;
+                ColorMath.ParseRgb(primaryHex, out pr, out pg, out pb);
+                ColorMath.ParseRgb(string.IsNullOrWhiteSpace(secondaryHex) ? ColorMath.ComplementaryHex(primaryHex, 42.0) : secondaryHex, out sr, out sg, out sb);
+
+                LinearGradientBrush viz = new LinearGradientBrush { StartPoint = new Point(0.5, 1.0), EndPoint = new Point(0.5, 0.0) };
+                viz.GradientStops.Add(new GradientStop(Color.FromRgb(pr, pg, pb), 0.0));
+                viz.GradientStops.Add(new GradientStop(Color.FromRgb(sr, sg, sb), 1.0));
+                viz.Freeze();
+
+                for (int i = 0; i < _eqBars.Length; i++)
+                {
+                    if (_eqBars[i] != null) _eqBars[i].Background = viz;
+                }
+                if (_volHudFill != null) _volHudFill.Background = viz;
+
+                SolidColorBrush priBrush = new SolidColorBrush(Color.FromRgb(pr, pg, pb));
+                priBrush.Freeze();
+                LinearGradientBrush rimBrush = new LinearGradientBrush(
+                    Color.FromArgb(0x9A, pr, pg, pb),
+                    Color.FromArgb(0x52, sr, sg, sb),
+                    new Point(0, 0), new Point(1, 1));
+                rimBrush.Freeze();
+
+                _pill.BorderBrush = rimBrush;
+                _btnPlay.Background = priBrush;
+                _appMorphCapsule.BorderBrush = priBrush;
+                _appCountBadge.Background = priBrush;
+                _musicDropletCircle.BorderBrush = priBrush;
+                if (_hubPlayBtn != null) _hubPlayBtn.Background = priBrush;
+            }
+            catch { }
+        }
+
         public void SetExpandedHighlight(bool expanded)
         {
             _pill.BorderBrush = ThemeTokens.BrushOf(expanded ? _t.Primary : (_t.LuminaRim ?? "#58FFFFFF"));
+            if (!expanded) _hubPlayBtn = null;
         }
 
         public void SetLyricsActive(bool open)
@@ -353,7 +563,7 @@ namespace SyncFrame.UI.Dex
         {
             if (bat == null) return;
             bool fa = (_cfg != null && _cfg.Lang == "FA");
-            _idleSubText = string.Format("{0}  •  {1}", bat.ShortChipText, fa ? "کلیک = مرکز فرمان هوشمند" : "Click = Smart Command Hub");
+            _idleSubText = string.Format("{0}  •  {1}", bat.ShortChipText, fa ? "اسکرول = صدا • کلیک = مرکز فرمان" : "Scroll = Vol • Click = Hub");
             if (_activeMode == "Idle") _txtSub.Text = _idleSubText;
         }
 
@@ -362,9 +572,7 @@ namespace SyncFrame.UI.Dex
             List<ChildAppWindowInfo> next = openApps ?? new List<ChildAppWindowInfo>();
             if (next.Count == 0)
             {
-                _currentOpenApps = next;
-                _latestOpenPkg = "";
-                _bubbleExpanded = false;
+                _currentOpenApps = next; _latestOpenPkg = ""; _bubbleExpanded = false;
                 if (_appBubbleHost.Visibility == Visibility.Visible)
                 {
                     _appBubbleHost.Visibility = Visibility.Collapsed;
@@ -375,8 +583,7 @@ namespace SyncFrame.UI.Dex
             }
 
             bool firstAppear = (_appBubbleHost.Visibility != Visibility.Visible);
-            bool listChanged = (next.Count != _currentOpenApps.Count) ||
-                               !string.Equals(_latestOpenPkg, next[0].PackageName, StringComparison.OrdinalIgnoreCase);
+            bool listChanged = (next.Count != _currentOpenApps.Count) || !string.Equals(_latestOpenPkg, next[0].PackageName, StringComparison.OrdinalIgnoreCase);
 
             _currentOpenApps = next;
             _latestOpenPkg = next[0].PackageName;
@@ -410,10 +617,7 @@ namespace SyncFrame.UI.Dex
             string accent = AppConfig.PickAppAccentHex(pkg);
             string fbKey = DexAppIconService.GetBrandedFallbackIconKey(pkg, label);
             circle.Background = ThemeTokens.GradientOf(accent, ColorMath.SetAlpha(accent, "CC"));
-            if (!string.IsNullOrEmpty(fbKey))
-            {
-                circle.Child = VectorIcons.Create(fbKey, 17, "#FFFFFFFF");
-            }
+            if (!string.IsNullOrEmpty(fbKey)) circle.Child = VectorIcons.Create(fbKey, 17, "#FFFFFFFF");
             else
             {
                 string init = string.IsNullOrWhiteSpace(label) ? "A" : (label.Trim().Length >= 2 ? label.Trim().Substring(0, 2).ToUpperInvariant() : label.Trim().ToUpperInvariant());
@@ -430,6 +634,12 @@ namespace SyncFrame.UI.Dex
                 _coverBox.Child = null;
                 _coverBox.Background = new ImageBrush { ImageSource = cover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
             }
+            // ALWAYS sync Play/Pause icons immediately (both compact pill & expanded Hub — zero stale state!)
+            bool playing = (_lastMedia.Active && _lastMedia.IsPlaying);
+            _btnPlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 11, _t.OnPrimary);
+            if (_hubPlayBtn != null) _hubPlayBtn.Content = VectorIcons.Create(playing ? "Pause" : "Play", 13, _t.OnPrimary);
+            if (_musicDropletHost.Visibility == Visibility.Visible) SyncDropletCover();
+
             if (DateTime.Now > _overrideUntil) RefreshState();
         }
 
@@ -441,12 +651,19 @@ namespace SyncFrame.UI.Dex
             _activeNotifPkg = n.PackageName ?? "";
             _activeNotifApp = n.AppName ?? "App";
             _activeOtp = n.OtpCode ?? "";
-            _overrideUntil = DateTime.Now.AddSeconds(string.IsNullOrEmpty(_activeOtp) ? 5.2 : 9.5);
+            _overrideUntil = DateTime.Now.AddSeconds(string.IsNullOrEmpty(_activeOtp) ? 5.6 : 9.5);
 
+            // Detach Music Cover Art as a liquid water-droplet to the LEFT while showing the notification!
+            bool hasMusic = (_lastMedia != null && _lastMedia.Active && !string.IsNullOrWhiteSpace(_lastMedia.Title));
+            ShowMusicDroplet(hasMusic);
+
+            _volHudBox.Visibility = Visibility.Collapsed;
+            _textSp.Visibility = Visibility.Visible;
             _statusDot.Visibility = Visibility.Visible;
             _statusDot.Background = ThemeTokens.BrushOf(string.IsNullOrEmpty(_activeOtp) ? _t.Primary : _t.OkGreen);
             _coverBox.Visibility = Visibility.Collapsed;
-            _eqMini.Visibility = Visibility.Collapsed;
+            _eqHost.Visibility = Visibility.Collapsed;
+            _vizTimer.Stop();
             _mediaControls.Visibility = Visibility.Collapsed;
 
             _txtMain.Text = _activeNotifApp + (string.IsNullOrEmpty(n.Title) ? "" : (" • " + n.Title));
@@ -467,10 +684,14 @@ namespace SyncFrame.UI.Dex
         {
             _activeMode = "Toast";
             _overrideUntil = DateTime.Now.AddSeconds(seconds);
+            ShowMusicDroplet(false);
+            _volHudBox.Visibility = Visibility.Collapsed;
+            _textSp.Visibility = Visibility.Visible;
             _statusDot.Visibility = Visibility.Visible;
             _statusDot.Background = ThemeTokens.BrushOf(_t.Primary);
             _coverBox.Visibility = Visibility.Collapsed;
-            _eqMini.Visibility = Visibility.Collapsed;
+            _eqHost.Visibility = Visibility.Collapsed;
+            _vizTimer.Stop();
             _mediaControls.Visibility = Visibility.Collapsed;
             _btnOtpCopy.Visibility = Visibility.Collapsed;
             _txtMain.Text = message ?? "";
@@ -481,27 +702,19 @@ namespace SyncFrame.UI.Dex
         public void TickRefresh(bool transferActive)
         {
             bool fa = (_cfg != null && _cfg.Lang == "FA");
-            if (_eqMini.Visibility == Visibility.Visible)
-            {
-                _eqTick++;
-                bool playing = (_lastMedia != null && _lastMedia.IsPlaying);
-                for (int i = 0; i < 3; i++)
-                {
-                    _eqBars[i].Height = playing
-                        ? (4.0 + 11.0 * Math.Abs(Math.Sin((_eqTick * 0.65) + (i * 1.15))))
-                        : 4.0;
-                }
-            }
-
             if (transferActive)
             {
                 if (_activeMode != "Transfer")
                 {
                     _activeMode = "Transfer";
+                    ShowMusicDroplet(false);
+                    _volHudBox.Visibility = Visibility.Collapsed;
+                    _textSp.Visibility = Visibility.Visible;
                     _statusDot.Visibility = Visibility.Visible;
                     _statusDot.Background = ThemeTokens.BrushOf(_t.WarnAmber);
                     _coverBox.Visibility = Visibility.Collapsed;
-                    _eqMini.Visibility = Visibility.Collapsed;
+                    _eqHost.Visibility = Visibility.Collapsed;
+                    _vizTimer.Stop();
                     _mediaControls.Visibility = Visibility.Collapsed;
                     _btnOtpCopy.Visibility = Visibility.Collapsed;
                     _txtMain.Text = fa ? "در حال انتقال فایل (سرعت کامل)" : "Transferring files (Full Speed)";
@@ -510,13 +723,16 @@ namespace SyncFrame.UI.Dex
                 }
                 return;
             }
-
             if (DateTime.Now > _overrideUntil) RefreshState();
         }
 
         private void RefreshState()
         {
             bool fa = (_cfg != null && _cfg.Lang == "FA");
+            ShowMusicDroplet(false);
+            _volHudBox.Visibility = Visibility.Collapsed;
+            _textSp.Visibility = Visibility.Visible;
+
             bool hasMedia = (_lastMedia != null && _lastMedia.Active && !string.IsNullOrWhiteSpace(_lastMedia.Title));
             if (hasMedia)
             {
@@ -524,13 +740,17 @@ namespace SyncFrame.UI.Dex
                 _activeMode = "Media";
                 _statusDot.Visibility = Visibility.Collapsed;
                 _coverBox.Visibility = Visibility.Visible;
-                _eqMini.Visibility = Visibility.Visible;
+                _eqHost.Visibility = Visibility.Visible;
                 _mediaControls.Visibility = Visibility.Visible;
                 _btnOtpCopy.Visibility = Visibility.Collapsed;
 
                 _txtMain.Text = _lastMedia.Title;
                 _txtSub.Text = string.IsNullOrWhiteSpace(_lastMedia.Artist) ? (fa ? "پخش زنده گوشی" : "Phone Audio") : _lastMedia.Artist;
                 _btnPlay.Content = VectorIcons.Create(_lastMedia.IsPlaying ? "Pause" : "Play", 11, _t.OnPrimary);
+
+                if (_lastMedia.IsPlaying) { if (!_vizTimer.IsEnabled) _vizTimer.Start(); }
+                else { _vizTimer.Stop(); for (int i = 0; i < _eqBars.Length; i++) _eqBars[i].Height = 3.5; }
+
                 if (changed) LuminaMotion.AnimateCrossFade(_contentHost, 220);
             }
             else
@@ -540,7 +760,8 @@ namespace SyncFrame.UI.Dex
                 _statusDot.Visibility = Visibility.Visible;
                 _statusDot.Background = ThemeTokens.BrushOf(_t.OkGreen);
                 _coverBox.Visibility = Visibility.Collapsed;
-                _eqMini.Visibility = Visibility.Collapsed;
+                _eqHost.Visibility = Visibility.Collapsed;
+                _vizTimer.Stop();
                 _mediaControls.Visibility = Visibility.Collapsed;
                 _btnOtpCopy.Visibility = Visibility.Collapsed;
 
@@ -565,25 +786,13 @@ namespace SyncFrame.UI.Dex
             hLeft.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = ThemeTokens.BrushOf(_t.OkGreen), Margin = new Thickness(2, 0, 7, 0) });
             hLeft.Children.Add(new TextBlock { Text = fa ? "مرکز فرمان هوشمند Lumina" : "Lumina Smart Dynamic Hub", Foreground = Brushes.White, FontSize = 12.6, FontWeight = FontWeights.Bold });
             hdr.Children.Add(hLeft);
-
-            hdr.Children.Add(new TextBlock
-            {
-                Text = (bat != null ? bat.ShortChipText : "--%") + "  •  " + _deviceLabel,
-                Foreground = ThemeTokens.BrushOf(_t.Primary),
-                FontSize = 9.4, FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
-            });
+            hdr.Children.Add(new TextBlock { Text = (bat != null ? bat.ShortChipText : "--%") + "  •  " + _deviceLabel, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.4, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
             root.Children.Add(hdr);
 
+            // Omni-Search
             string ph = fa ? "جستجوی فوری اپ گوشی، گوگل یا هوش مصنوعی..." : "Instant search: Phone Apps, Google or AI...";
-            TextBox omniBox = new TextBox
-            {
-                Text = ph, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Foreground = ThemeTokens.BrushOf("#99CBD5E1"), CaretBrush = Brushes.White,
-                FontSize = 11.4, VerticalContentAlignment = VerticalAlignment.Center
-            };
+            TextBox omniBox = new TextBox { Text = ph, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = ThemeTokens.BrushOf("#99CBD5E1"), CaretBrush = Brushes.White, FontSize = 11.4, VerticalContentAlignment = VerticalAlignment.Center };
             StackPanel searchResults = new StackPanel { Margin = new Thickness(0, 4, 0, 6), Visibility = Visibility.Collapsed };
-
             omniBox.GotFocus += delegate { if (omniBox.Text == ph) { omniBox.Text = ""; omniBox.Foreground = Brushes.White; } };
             omniBox.LostFocus += delegate { if (string.IsNullOrWhiteSpace(omniBox.Text)) { omniBox.Text = ph; omniBox.Foreground = ThemeTokens.BrushOf("#99CBD5E1"); } };
             omniBox.TextChanged += delegate
@@ -592,7 +801,6 @@ namespace SyncFrame.UI.Dex
                 string q = (omniBox.Text ?? "").Trim();
                 if (q.Length == 0 || q == ph) { searchResults.Visibility = Visibility.Collapsed; return; }
                 searchResults.Visibility = Visibility.Visible;
-
                 WrapPanel hits = new WrapPanel { Orientation = Orientation.Horizontal };
                 if (knownApps != null)
                 {
@@ -606,8 +814,7 @@ namespace SyncFrame.UI.Dex
                             Button ba = UiFactory.CreatePillButton("▶ " + cap.Name, _t.PrimaryCont, _t.OnPrimaryCont, 26, 9, 9.2);
                             ba.Padding = new Thickness(9, 0, 9, 0); ba.Margin = new Thickness(0, 2, 4, 2);
                             ba.Click += delegate { if (closeHub != null) closeHub(); if (_cb.LaunchApp != null) _cb.LaunchApp(cap.PackageName, cap.Name); };
-                            hits.Children.Add(ba);
-                            c++;
+                            hits.Children.Add(ba); c++;
                         }
                     }
                 }
@@ -615,7 +822,6 @@ namespace SyncFrame.UI.Dex
                 bG.Padding = new Thickness(9, 0, 9, 0); bG.Margin = new Thickness(0, 2, 4, 2);
                 bG.Click += delegate { try { Process.Start(new ProcessStartInfo("https://www.google.com/search?q=" + Uri.EscapeDataString(q)) { UseShellExecute = true }); } catch { } if (closeHub != null) closeHub(); };
                 hits.Children.Add(bG);
-
                 Button bAi = UiFactory.CreatePillButton("✦ " + _cfg.DexAiEngine, "#386750A4", "#FFFFFFFF", 26, 9, 9.0);
                 bAi.Padding = new Thickness(9, 0, 9, 0); bAi.Margin = new Thickness(0, 2, 0, 2);
                 bAi.Click += delegate
@@ -633,14 +839,9 @@ namespace SyncFrame.UI.Dex
                 if (e.Key == Key.Enter)
                 {
                     string q = (omniBox.Text ?? "").Trim();
-                    if (!string.IsNullOrEmpty(q) && q != ph)
-                    {
-                        try { Process.Start(new ProcessStartInfo("https://www.google.com/search?q=" + Uri.EscapeDataString(q)) { UseShellExecute = true }); } catch { }
-                        if (closeHub != null) closeHub();
-                    }
+                    if (!string.IsNullOrEmpty(q) && q != ph) { try { Process.Start(new ProcessStartInfo("https://www.google.com/search?q=" + Uri.EscapeDataString(q)) { UseShellExecute = true }); } catch { } if (closeHub != null) closeHub(); }
                 }
             };
-
             Grid omniRow = new Grid { Height = 36 };
             omniRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
             omniRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -650,6 +851,8 @@ namespace SyncFrame.UI.Dex
             root.Children.Add(new Border { Background = ThemeTokens.BrushOf("#2CFFFFFF"), BorderBrush = ThemeTokens.BrushOf("#3AFFFFFF"), BorderThickness = new Thickness(0.8), CornerRadius = new CornerRadius(12), Padding = new Thickness(4, 0, 8, 0), Margin = new Thickness(0, 0, 0, 6), Child = omniRow });
             root.Children.Add(searchResults);
 
+            // Live Media Mini-Studio + Always-Available SeekBar!
+            StackPanel medWrap = new StackPanel();
             Grid medGrid = new Grid();
             medGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
             medGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -668,27 +871,55 @@ namespace SyncFrame.UI.Dex
             StackPanel mBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             Button bmP = UiFactory.CreateIconButton("Prev", 11, "#FFFFFFFF", "#26FFFFFF", 28);
             bmP.Click += delegate { if (_cb.MediaPrev != null) _cb.MediaPrev(); };
+
             Button bmPl = UiFactory.CreateIconButton((_lastMedia != null && _lastMedia.IsPlaying) ? "Pause" : "Play", 13, _t.OnPrimary, _t.Primary, 32);
             bmPl.Margin = new Thickness(4, 0, 4, 0);
+            _hubPlayBtn = bmPl;
             bmPl.Click += delegate { if (_cb.MediaPlayPause != null) _cb.MediaPlayPause(); };
+
             Button bmN = UiFactory.CreateIconButton("Next", 11, "#FFFFFFFF", "#26FFFFFF", 28);
             bmN.Click += delegate { if (_cb.MediaNext != null) _cb.MediaNext(); };
             Button bmL = UiFactory.CreatePillButton("💬", lyricsOpen ? _t.PrimaryCont : "#26FFFFFF", lyricsOpen ? _t.OnPrimaryCont : "#FFFFFFFF", 28, 9, 10.0);
             bmL.Width = 28; bmL.Padding = new Thickness(0); bmL.Margin = new Thickness(5, 0, 3, 0);
             bmL.Click += delegate { if (_cb.ToggleLyrics != null) _cb.ToggleLyrics(); };
-            Button bmA = UiFactory.CreateIconButton("Audio", 12, _t.Primary, "#26FFFFFF", 28, fa ? "استودیوی صوتی" : "Open Audio Studio");
+            Button bmA = UiFactory.CreateIconButton("Audio", 12, _t.Primary, "#26FFFFFF", 28, fa ? "باز کردن پنجره استودیوی صوتی" : "Open Audio Studio Window");
             bmA.Click += delegate { if (closeHub != null) closeHub(); if (_cb.OpenAudioStudio != null) _cb.OpenAudioStudio(); };
             mBtns.Children.Add(bmP); mBtns.Children.Add(bmPl); mBtns.Children.Add(bmN); mBtns.Children.Add(bmL); mBtns.Children.Add(bmA);
             Grid.SetColumn(mBtns, 2); medGrid.Children.Add(mBtns);
+            medWrap.Children.Add(medGrid);
 
-            root.Children.Add(new Border { Background = ThemeTokens.BrushOf(_t.SurfaceCont), CornerRadius = new CornerRadius(14), Padding = new Thickness(9, 8, 9, 8), Margin = new Thickness(0, 2, 0, 8), Child = medGrid });
+            // Live SeekBar inside Expanded Dynamic Hub!
+            double durSec = (_lastMedia != null && _lastMedia.DurationMs > 1000) ? (_lastMedia.DurationMs / 1000.0) : 180.0;
+            double posSec = (_lastMedia != null && _lastMedia.PositionMs > 0) ? Math.Min(durSec, _lastMedia.PositionMs / 1000.0) : 0.0;
+            Slider sHubSeek = new Slider
+            {
+                Minimum = 0,
+                Maximum = durSec,
+                Value = posSec,
+                IsEnabled = (_lastMedia != null && _lastMedia.Active),
+                Style = UiFactory.BuildSlimSliderStyle(_t),
+                Margin = new Thickness(2, 7, 2, 1)
+            };
+            Grid tRow = new Grid { Margin = new Thickness(4, 0, 4, 0) };
+            TextBlock tCur = new TextBlock { Text = FormatMmSs(posSec), Foreground = ThemeTokens.BrushOf("#99CBD5E1"), FontSize = 8.4, HorizontalAlignment = HorizontalAlignment.Left };
+            TextBlock tTot = new TextBlock { Text = (_lastMedia != null && _lastMedia.DurationMs > 1000) ? FormatMmSs(durSec) : "--:--", Foreground = ThemeTokens.BrushOf("#99CBD5E1"), FontSize = 8.4, HorizontalAlignment = HorizontalAlignment.Right };
+            tRow.Children.Add(tCur); tRow.Children.Add(tTot);
+            sHubSeek.PreviewMouseLeftButtonUp += delegate
+            {
+                tCur.Text = FormatMmSs(sHubSeek.Value);
+                if (_cb.MediaSeekMs != null) _cb.MediaSeekMs((long)(sHubSeek.Value * 1000.0));
+            };
+            medWrap.Children.Add(sHubSeek);
+            medWrap.Children.Add(tRow);
 
+            root.Children.Add(new Border { Background = ThemeTokens.BrushOf(_t.SurfaceCont), CornerRadius = new CornerRadius(14), Padding = new Thickness(9, 8, 9, 7), Margin = new Thickness(0, 2, 0, 8), Child = medWrap });
+
+            // 6 Instant Power Actions
             Grid actGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             for (int c = 0; c < 3; c++) { actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 2) actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) }); }
             actGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             actGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
             actGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
             string[] labels = fa
                 ? new string[] { "📷 اسکرین‌شات", "📋 دریافت کلیپ", "📤 ارسال کلیپ", "📁 فایل‌منیجر", "🌙 صفحه گوشی", "🔕 سکوت (DND)" }
                 : new string[] { "📷 Screenshot", "📋 Pull Clip", "📤 Push Clip", "📁 Files", "🌙 Phone Screen", "🔕 Toggle DND" };
@@ -725,14 +956,25 @@ namespace SyncFrame.UI.Dex
                 }
                 StackPanel nTxt = new StackPanel();
                 nTxt.Children.Add(new TextBlock { Text = "🔔 " + n.AppName + (string.IsNullOrEmpty(n.Title) ? "" : (" • " + n.Title)), Foreground = Brushes.White, FontSize = 9.8, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis });
-                if (!string.IsNullOrEmpty(n.Text))
-                    nTxt.Children.Add(new TextBlock { Text = n.Text, Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, TextTrimming = TextTrimming.CharacterEllipsis });
+                if (!string.IsNullOrEmpty(n.Text)) nTxt.Children.Add(new TextBlock { Text = n.Text, Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, TextTrimming = TextTrimming.CharacterEllipsis });
                 nRow.Children.Add(nTxt);
                 Border nCard = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 6, 9, 6), Cursor = Cursors.Hand, Child = nRow };
                 nCard.MouseLeftButtonUp += delegate { if (closeHub != null) closeHub(); if (_cb.LaunchApp != null) _cb.LaunchApp(n.PackageName, n.AppName); };
                 root.Children.Add(nCard);
             }
             return root;
+        }
+
+        private static string FormatMmSs(double sec)
+        {
+            if (sec < 0) sec = 0;
+            int s = (int)sec;
+            return string.Format("{0:00}:{1:00}", s / 60, s % 60);
+        }
+
+        public void Dispose()
+        {
+            try { _vizTimer.Stop(); } catch { }
         }
     }
 }

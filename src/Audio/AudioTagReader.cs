@@ -382,6 +382,82 @@ namespace SyncFrame.Audio
             return buf;
         }
 
+        /// <summary>
+        /// Extracts a contrast-safe Primary + Secondary complementary chromatic palette from any album cover.
+        /// Guarantees readable UI contrast via ColorMath.ClampForUiContrast and separates Secondary by >= 28° hue.
+        /// </summary>
+        public static bool ExtractPaletteFromBytes(byte[] imageBytes, out string primaryHex, out string secondaryHex)
+        {
+            primaryHex = null;
+            secondaryHex = null;
+            if (imageBytes == null || imageBytes.Length < 128) return false;
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(imageBytes))
+                using (System.Drawing.Bitmap src = new System.Drawing.Bitmap(ms))
+                using (System.Drawing.Bitmap small = new System.Drawing.Bitmap(src, 28, 28))
+                {
+                    double bestScore1 = -1.0;
+                    double bestHue1 = -1.0;
+                    string raw1 = null;
+
+                    double bestScore2 = -1.0;
+                    string raw2 = null;
+
+                    // Pass 1: Strongest primary chromatic tone
+                    for (int y = 0; y < small.Height; y++)
+                    {
+                        for (int x = 0; x < small.Width; x++)
+                        {
+                            System.Drawing.Color c = small.GetPixel(x, y);
+                            string hx = string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
+                            double[] hsl = ColorMath.HexToHsl(hx);
+                            double sat = hsl[1], lum = hsl[2];
+                            if (lum < 0.14 || lum > 0.86 || sat < 0.22) continue;
+                            double score = sat * (1.0 - Math.Abs(lum - 0.52));
+                            if (score > bestScore1)
+                            {
+                                bestScore1 = score;
+                                bestHue1 = hsl[0];
+                                raw1 = hx;
+                            }
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(raw1)) return false;
+
+                    // Pass 2: Distinct secondary tone (>= 28° hue distance from Primary)
+                    for (int y = 0; y < small.Height; y++)
+                    {
+                        for (int x = 0; x < small.Width; x++)
+                        {
+                            System.Drawing.Color c = small.GetPixel(x, y);
+                            string hx = string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
+                            double[] hsl = ColorMath.HexToHsl(hx);
+                            double sat = hsl[1], lum = hsl[2];
+                            if (lum < 0.14 || lum > 0.86 || sat < 0.24) continue;
+                            double dh = Math.Abs(hsl[0] - bestHue1);
+                            if (dh > 180.0) dh = 360.0 - dh;
+                            if (dh < 28.0) continue;
+                            double score = sat * (1.0 - Math.Abs(lum - 0.52)) * Math.Min(1.25, dh / 60.0);
+                            if (score > bestScore2)
+                            {
+                                bestScore2 = score;
+                                raw2 = hx;
+                            }
+                        }
+                    }
+
+                    primaryHex = ColorMath.ClampForUiContrast(raw1);
+                    secondaryHex = !string.IsNullOrEmpty(raw2)
+                        ? ColorMath.ClampForUiContrast(raw2)
+                        : ColorMath.ComplementaryHex(primaryHex, 42.0);
+                    return true;
+                }
+            }
+            catch { return false; }
+        }
+
         public static string ExtractDominantAccentHex(byte[] imageBytes)
         {
             if (imageBytes == null || imageBytes.Length < 128) return null;

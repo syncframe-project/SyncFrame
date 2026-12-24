@@ -54,11 +54,25 @@ namespace SyncFrame.UI.Windows
         private readonly AudioLibraryService _audSvc;
         private readonly DexAppIconService _iconSvc;
         private readonly CompanionBridgeService _companion;
-        private readonly ThemeTokens _t;
+        private readonly bool _ownsCompanion;
+        private Action<bool> _compConnHandler;
+        private Action<string> _compDiscHandler;
+        private Action<List<CompanionAppIconEntry>> _compIconHandler;
+        private Action<List<CompanionPhoneWidgetInfo>> _compWidListHandler;
+        private Action<CompanionWidgetFrame> _compWidFrameHandler;
+        private Action<CompanionMediaState> _compMediaHandler;
+        private Action<int, int> _compVolHandler;
+        private Action<string> _compWidStatusHandler;
+        private AudioStudioWindow _floatingAudioWin;
+        private FileExplorerWindow _floatingFilesWin;
+        private float _pcStreamVol = 0.88f;
+        private ThemeTokens _t;
 
         private readonly Grid _rootGrid;
         private readonly Border _wallpaperLayer;
+        private readonly LuminaGlassAtmosphere _glassAtmosphere;
         private readonly Border _wallpaperDimLayer;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private readonly Canvas _desktopCanvas;
 
         // 3 Separate Floating Glass Capsules (Top or Bottom!)
@@ -77,10 +91,13 @@ namespace SyncFrame.UI.Windows
         private readonly DexDynamicCenter _dynamicCenter;
         private readonly DexWidgetHost _widgetHost;
 
-        // Live Real Phone Widget Image Hosts keyed by WidgetId
+        // Live Real Phone Widget Image Hosts + Persistent Frame Cache (never wiped on RebuildDesktopCanvas!)
         private readonly Dictionary<int, Border> _phoneWidgetVisuals = new Dictionary<int, Border>();
+        private readonly Dictionary<int, ImageSource> _phoneWidgetFramesCache = new Dictionary<int, ImageSource>();
 
-        // Right Capsule Controls
+        // Left & Right Capsule Controls
+        private readonly Button _tbBtnAllApps;
+        private readonly StackPanel _tbAllAppsSp;
         private readonly Button _tbBtnScreen;
         private readonly TextBlock _tbNotifBadgeTxt;
         private readonly Border _tbNotifBadge;
@@ -155,7 +172,8 @@ namespace SyncFrame.UI.Windows
             _fileSvc = new AdbFileSyncService(adb);
             _audSvc = new AudioLibraryService(adb, _fileSvc, baseDir);
             _iconSvc = new DexAppIconService(adb, _fileSvc, baseDir);
-            _companion = new CompanionBridgeService(adb, target, baseDir);
+            if (CompanionBridgeService.Current != null) { _companion = CompanionBridgeService.Current; _ownsCompanion = false; }
+            else { _companion = new CompanionBridgeService(adb, target, baseDir, true); _ownsCompanion = true; }
             _t = ThemeTokens.FromConfig(cfg);
             NextAction = "Launcher";
 
@@ -197,10 +215,15 @@ namespace SyncFrame.UI.Windows
 
             _rootGrid = new Grid();
 
-            // Layer 0: Wallpaper + subtle readability dimmer
+            // Layer 0: Glassmorphic Wallpaper + Live GPU-Cached Chromatic Caustics + Readability Dimmer
             _wallpaperLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+            _glassAtmosphere = new LuminaGlassAtmosphere(
+                GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
+                GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
+                _cfg.DexGlassLightMotion);
             _wallpaperDimLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Background = Brushes.Black, Opacity = _cfg.DexWallpaperDim, IsHitTestVisible = false };
             _rootGrid.Children.Add(_wallpaperLayer);
+            _rootGrid.Children.Add(_glassAtmosphere.View);
             _rootGrid.Children.Add(_wallpaperDimLayer);
 
             // Layer 1: Interactive Lumina Desktop Canvas (14 Lumina Widgets + Real Phone Widgets + Draggable Real-Icon Apps)
@@ -238,11 +261,12 @@ namespace SyncFrame.UI.Windows
                 FontSize = 10.6, FontWeight = FontWeights.Bold,
                 Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
             });
-            Button bAllApps = UiFactory.CreatePillButton("", _t.Primary, _t.OnPrimary, 34, 17, 10.4);
-            bAllApps.Content = appsBtnSp; bAllApps.Padding = new Thickness(12, 0, 12, 0); bAllApps.Margin = new Thickness(0, 0, 6, 0);
-            bAllApps.ToolTip = fa ? "باز / بسته کردن کشوی برنامه‌های گوشی" : "Toggle Android App Drawer";
-            bAllApps.Click += delegate { ToggleSheet("Apps"); };
-            leftRow.Children.Add(bAllApps);
+            _tbAllAppsSp = appsBtnSp;
+            _tbBtnAllApps = UiFactory.CreatePillButton("", _t.Primary, _t.OnPrimary, 34, 17, 10.4);
+            _tbBtnAllApps.Content = _tbAllAppsSp; _tbBtnAllApps.Padding = new Thickness(12, 0, 12, 0); _tbBtnAllApps.Margin = new Thickness(0, 0, 6, 0);
+            _tbBtnAllApps.ToolTip = fa ? "باز / بسته کردن کشوی برنامه‌های گوشی" : "Toggle Android App Drawer";
+            _tbBtnAllApps.Click += delegate { ToggleSheet("Apps"); };
+            leftRow.Children.Add(_tbBtnAllApps);
 
             Button bWid = UiFactory.CreateIconButton("Widgets", 15, "#FFF1F5F9", "Transparent", 34, fa ? "گالری ویجت‌ها + ویجت‌های گوشی" : "Toggle Widget Gallery (+ Phone Widgets)");
             bWid.Margin = new Thickness(0, 0, 2, 0);
@@ -254,13 +278,13 @@ namespace SyncFrame.UI.Windows
             bWall.Click += delegate { ToggleSheet("Wallpaper"); };
             leftRow.Children.Add(bWall);
 
-            Button bFiles = UiFactory.CreateIconButton("Folder", 15, "#FFF1F5F9", "Transparent", 34, fa ? "فایل‌منیجر دوطرفه" : "Two-Way File Explorer");
+            Button bFiles = UiFactory.CreateIconButton("Folder", 15, "#FFF1F5F9", "Transparent", 34, fa ? "باز / بسته کردن فایل‌منیجر دوطرفه" : "Toggle Two-Way File Explorer");
             bFiles.Margin = new Thickness(0, 0, 2, 0);
-            bFiles.Click += delegate { CloseActiveSheet(); new FileExplorerWindow(_cfg, _target, _fileSvc).Show(); };
+            bFiles.Click += delegate { ToggleEmbeddedFileExplorer(); };
             leftRow.Children.Add(bFiles);
 
-            Button bAudio = UiFactory.CreateIconButton("Audio", 15, "#FFF1F5F9", "Transparent", 34, fa ? "استودیوی صوتی" : "Pro Audio Studio");
-            bAudio.Click += delegate { NextAction = "Audio"; Close(); };
+            Button bAudio = UiFactory.CreateIconButton("Audio", 15, "#FFF1F5F9", "Transparent", 34, fa ? "باز / بسته کردن پنجره استودیوی صوتی" : "Toggle Audio Studio Window (inside DeX)");
+            bAudio.Click += delegate { ToggleEmbeddedAudioStudio(); };
             leftRow.Children.Add(bAudio);
 
             _leftCapsule = new Border
@@ -280,15 +304,17 @@ namespace SyncFrame.UI.Windows
                 new DexDynamicHubCallbacks
                 {
                     ToggleExpanded = delegate { ToggleSheet("DynamicHub"); },
-                    MediaPrev = delegate { _adb.RunShellAsync(_target, "input keyevent 88"); },
+                    MediaPrev = delegate { bool ok = (_companion.IsConnected && _companion.SendMediaControl("prev")); if (!ok || !_companion.HasMediaSessionAccess) _adb.RunShellAsync(_target, "cmd media_session dispatch previous 2>/dev/null || input keyevent 88"); },
                     MediaPlayPause = TogglePhoneMediaPlayPause,
-                    MediaNext = delegate { _adb.RunShellAsync(_target, "input keyevent 87"); },
+                    MediaNext = delegate { bool ok = (_companion.IsConnected && _companion.SendMediaControl("next")); if (!ok || !_companion.HasMediaSessionAccess) _adb.RunShellAsync(_target, "cmd media_session dispatch next 2>/dev/null || input keyevent 87"); },
+                    MediaSeekMs = SeekPhoneMediaMs,
+                    StepVolume = StepPhoneVolumeFromDynamicBar,
                     ToggleLyrics = ToggleLyricsCapsule,
-                    OpenAudioStudio = delegate { NextAction = "Audio"; Close(); },
+                    OpenAudioStudio = ToggleEmbeddedAudioStudio,
                     TakeScreenshot = CaptureScreenshotToClipboard,
                     PullClipboard = PullPhoneClipboardQuick,
                     PushClipboard = PushPcClipboardQuick,
-                    OpenFiles = delegate { new FileExplorerWindow(_cfg, _target, _fileSvc).Show(); },
+                    OpenFiles = ToggleEmbeddedFileExplorer,
                     ToggleScreenOff = TogglePhoneScreenPower,
                     ToggleDnd = delegate { _lastQs.DndOn = !_lastQs.DndOn; _qsSvc.SetDnd(_target, _lastQs.DndOn); PushSnapshotToWidgets(); ShowToast(_lastQs.DndOn ? "🔕 DND ON" : "🔔 DND OFF", 1.8); },
                     LaunchApp = OnWindowsNotificationClicked,
@@ -408,10 +434,27 @@ namespace SyncFrame.UI.Windows
                 LuminaMotion.AnimateEntrance(_centerGroup, entY, 0.94, 280);
                 LuminaMotion.AnimateEntrance(_rightCapsule, entY, 0.94, 250);
 
+                _chromaticHandler = OnGlobalChromaticPaletteChanged;
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
+                ApplyLiveChromaticMood(
+                    GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
+                    GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
+                    GlobalChromaticSyncService.IsMusicPlaying);
                 WindowsNotificationBridge.SetClickHandler(OnWindowsNotificationClicked);
                 if (GlobalClipboardSyncManager.Current != null) GlobalClipboardSyncManager.Current.OnClipboardEvent += _clipEvtHandler;
                 StartWorkspaceAudioBridge();
-                _companion.StartBridgeAndWakeCompanion();
+                if (_ownsCompanion) _companion.StartBridgeAndWakeCompanion();
+                else if (_companion.IsConnected)
+                {
+                    if (_cfg.DexPhoneWidgets != null)
+                    {
+                        for (int i = 0; i < _cfg.DexPhoneWidgets.Count; i++)
+                        {
+                            DexPhoneWidgetPin p = _cfg.DexPhoneWidgets[i];
+                            _companion.RequestWidgetBind(p.WidgetId, p.Provider, (int)p.W, (int)p.H);
+                        }
+                    }
+                }
                 PollPhoneAsync();
                 BackgroundPrewarmAppsAndIcons();
                 _uiTimer.Start();
@@ -419,6 +462,10 @@ namespace SyncFrame.UI.Windows
                 ShowToast(fa ? "میزکار Lumina DeX آماده است" : "Lumina DeX Workspace Ready", 2.6);
             };
 
+            StateChanged += delegate
+            {
+                if (_glassAtmosphere != null) _glassAtmosphere.SetPaused(WindowState == WindowState.Minimized);
+            };
             SizeChanged += delegate { RebuildDesktopCanvas(false); };
             KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -434,7 +481,13 @@ namespace SyncFrame.UI.Windows
                 _pollTimer.Stop();
                 CloseContextPopup();
                 CloseLyricsCapsule();
-                _companion.Dispose();
+                if (_floatingAudioWin != null) { try { _floatingAudioWin.Close(); } catch { } _floatingAudioWin = null; }
+                if (_floatingFilesWin != null) { try { _floatingFilesWin.Close(); } catch { } _floatingFilesWin = null; }
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                if (_glassAtmosphere != null) _glassAtmosphere.Dispose();
+                UnwireCompanionEvents();
+                _dynamicCenter.Dispose();
+                if (_ownsCompanion) _companion.Dispose();
                 _handoff.CloseAllChildWindows();
                 _sc.Stop(true);
             };
@@ -450,12 +503,57 @@ namespace SyncFrame.UI.Windows
             _dockOverlay.Margin = isTop ? new Thickness(14, 10, 14, 0) : new Thickness(14, 0, 14, 10);
             if (animate)
             {
+                ReflowDesktopForDockPosition(isTop);
+                RebuildDesktopCanvas(false);
                 double sy = isTop ? -18.0 : 18.0;
                 LuminaMotion.AnimateEntrance(_leftCapsule, sy, 0.96, 220);
                 LuminaMotion.AnimateEntrance(_centerGroup, sy, 0.96, 240);
                 LuminaMotion.AnimateEntrance(_rightCapsule, sy, 0.96, 220);
             }
             RepositionLyricsCapsule();
+        }
+
+        /// <summary>
+        /// Automatically shifts & clamps ALL Desktop Icons, Lumina Widgets & Real Phone Widgets
+        /// so the 3 floating dock capsules NEVER cover any widget or icon when moving Top <-> Bottom!
+        /// </summary>
+        private void ReflowDesktopForDockPosition(bool isTop)
+        {
+            double ch = ActualHeight > 200 ? ActualHeight : Height;
+            double safeTop = isTop ? 74.0 : 16.0;
+            double safeBot = isTop ? (ch - 18.0) : (ch - 76.0);
+            double shift = isTop ? 56.0 : -56.0;
+
+            if (_cfg.DexWidgets != null)
+            {
+                for (int i = 0; i < _cfg.DexWidgets.Count; i++)
+                {
+                    DexWidgetConfig wc = _cfg.DexWidgets[i];
+                    if (wc == null) continue;
+                    double curY = wc.Y < 0 ? (ch + wc.Y) : wc.Y;
+                    double nextY = Math.Max(safeTop, Math.Min(safeBot - 110.0, curY + shift));
+                    wc.Y = (wc.Y < 0) ? (nextY - ch) : nextY;
+                }
+            }
+            if (_cfg.DexDesktopItems != null)
+            {
+                for (int i = 0; i < _cfg.DexDesktopItems.Count; i++)
+                {
+                    DexDesktopItem it = _cfg.DexDesktopItems[i];
+                    if (it == null) continue;
+                    it.Y = Math.Max(safeTop, Math.Min(safeBot - 96.0, it.Y + shift));
+                }
+            }
+            if (_cfg.DexPhoneWidgets != null)
+            {
+                for (int i = 0; i < _cfg.DexPhoneWidgets.Count; i++)
+                {
+                    DexPhoneWidgetPin pw = _cfg.DexPhoneWidgets[i];
+                    if (pw == null) continue;
+                    pw.Y = Math.Max(safeTop, Math.Min(safeBot - Math.Max(100.0, pw.H), pw.Y + shift));
+                }
+            }
+            ConfigStore.SaveAtomic(_cfgPath, _cfg);
         }
 
         private void RepositionLyricsCapsule()
@@ -472,7 +570,7 @@ namespace SyncFrame.UI.Windows
         // =========================================================================
         private void WireCompanionEvents()
         {
-            _companion.ConnectionChanged += delegate(bool connected)
+            _compConnHandler = delegate(bool connected)
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -481,7 +579,6 @@ namespace SyncFrame.UI.Windows
                     if (connected)
                     {
                         ShowToast(fa ? "⚡ سرویس همراه SyncFrame Link متصل شد" : "⚡ SyncFrame Link Companion Connected", 2.8);
-                        // Re-bind all pinned real phone widgets!
                         if (_cfg.DexPhoneWidgets != null)
                         {
                             for (int i = 0; i < _cfg.DexPhoneWidgets.Count; i++)
@@ -491,16 +588,49 @@ namespace SyncFrame.UI.Windows
                             }
                         }
                     }
+                    if (_openSheetTag == "Widgets") _morphSheet.Child = BuildFullWidgetGallerySheet();
                 }));
             };
 
-            _companion.AppIconsReceived += delegate(List<CompanionAppIconEntry> icons)
+            _compDiscHandler = delegate(string reason)
             {
-                // Save 100% exact Android PackageManager icons into permanent PNG disk cache!
-                for (int i = 0; i < icons.Count; i++)
+                Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    _iconSvc.SaveCachedIconBytes(icons[i].PackageName, icons[i].IconPngBytes);
-                }
+                    if (_isClosed) return;
+                    // Real Safe Disconnect from Phone: close all child windows, stop audio, and exit DeX cleanly back to Launcher!
+                    _handoff.CloseAllChildWindows();
+                    _sc.Stop(true);
+                    NextAction = "Launcher";
+                    Close();
+                }));
+            };
+
+            _compVolHandler = delegate(int cur, int max)
+            {
+                if (_isClosed || _cfg.AudioRoute != "PC" || _sc == null || _sc.ActiveProcessId <= 0 || max <= 0) return;
+                float lv = Math.Max(0.0f, Math.Min(1.0f, (float)cur / (float)max));
+                _pcStreamVol = lv;
+                WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, lv);
+                int pct = (int)Math.Round(lv * 100.0);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!_isClosed) _dynamicCenter.ShowVolumeHud(pct);
+                }));
+            };
+
+            _compWidStatusHandler = delegate(string msg)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    if (!string.IsNullOrEmpty(msg)) ShowToast(msg, 3.2);
+                    if (_openSheetTag == "Widgets") _morphSheet.Child = BuildFullWidgetGallerySheet();
+                }));
+            };
+
+            _compIconHandler = delegate(List<CompanionAppIconEntry> icons)
+            {
+                for (int i = 0; i < icons.Count; i++) _iconSvc.SaveCachedIconBytes(icons[i].PackageName, icons[i].IconPngBytes);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (_isClosed) return;
@@ -510,7 +640,7 @@ namespace SyncFrame.UI.Windows
                 }));
             };
 
-            _companion.PhoneWidgetsCatalogReceived += delegate(List<CompanionPhoneWidgetInfo> list)
+            _compWidListHandler = delegate(List<CompanionPhoneWidgetInfo> list)
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -519,7 +649,7 @@ namespace SyncFrame.UI.Windows
                 }));
             };
 
-            _companion.WidgetFrameReceived += delegate(CompanionWidgetFrame frame)
+            _compWidFrameHandler = delegate(CompanionWidgetFrame frame)
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -533,6 +663,7 @@ namespace SyncFrame.UI.Windows
                             {
                                 BitmapImage bi = new BitmapImage();
                                 bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = ms; bi.EndInit(); bi.Freeze();
+                                _phoneWidgetFramesCache[frame.WidgetId] = bi;
                                 host.Child = null;
                                 host.Background = new ImageBrush { ImageSource = bi, Stretch = Stretch.Uniform };
                             }
@@ -541,6 +672,64 @@ namespace SyncFrame.UI.Windows
                     }
                 }));
             };
+
+            _compMediaHandler = delegate(CompanionMediaState ms)
+            {
+                if (_isClosed || ms == null || !ms.Active || string.IsNullOrWhiteSpace(ms.Title)) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    _lastMedia = new PhoneNowPlaying
+                    {
+                        Active = true,
+                        IsPlaying = ms.IsPlaying,
+                        Title = ms.Title,
+                        Artist = ms.Artist ?? "",
+                        PositionMs = ms.PositionMs,
+                        DurationMs = ms.DurationMs
+                    };
+                    _mediaPosSec = ms.PositionMs / 1000.0;
+                    _lastMediaStep = DateTime.UtcNow;
+                    if (ms.HasNewArt && ms.ArtBytes != null && ms.ArtBytes.Length > 128)
+                    {
+                        try
+                        {
+                            GlobalChromaticSyncService.ApplyCoverBytes(ms.ArtBytes, (ms.PackageName ?? "") + "|" + (ms.Title ?? ""), ms.IsPlaying);
+                            using (MemoryStream ams = new MemoryStream(ms.ArtBytes))
+                            {
+                                BitmapImage bi = new BitmapImage();
+                                bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 220; bi.StreamSource = ams; bi.EndInit(); bi.Freeze();
+                                _lastCoverImg = bi;
+                            }
+                        }
+                        catch { }
+                    }
+                    _dynamicCenter.UpdateMedia(_lastMedia, _lastCoverImg);
+                    _widgetHost.UpdateMedia(_lastMedia, _lastCoverImg, GetCurrentLyricTop());
+                }));
+            };
+
+            _companion.ConnectionChanged += _compConnHandler;
+            _companion.DisconnectRequested += _compDiscHandler;
+            _companion.AppIconsReceived += _compIconHandler;
+            _companion.PhoneWidgetsCatalogReceived += _compWidListHandler;
+            _companion.WidgetFrameReceived += _compWidFrameHandler;
+            _companion.MediaStateReceived += _compMediaHandler;
+            _companion.PhoneVolumeChanged += _compVolHandler;
+            _companion.WidgetStatusChanged += _compWidStatusHandler;
+        }
+
+        private void UnwireCompanionEvents()
+        {
+            if (_companion == null) return;
+            if (_compConnHandler != null) _companion.ConnectionChanged -= _compConnHandler;
+            if (_compDiscHandler != null) _companion.DisconnectRequested -= _compDiscHandler;
+            if (_compIconHandler != null) _companion.AppIconsReceived -= _compIconHandler;
+            if (_compWidListHandler != null) _companion.PhoneWidgetsCatalogReceived -= _compWidListHandler;
+            if (_compWidFrameHandler != null) _companion.WidgetFrameReceived -= _compWidFrameHandler;
+            if (_compMediaHandler != null) _companion.MediaStateReceived -= _compMediaHandler;
+            if (_compVolHandler != null) _companion.PhoneVolumeChanged -= _compVolHandler;
+            if (_compWidStatusHandler != null) _companion.WidgetStatusChanged -= _compWidStatusHandler;
         }
 
         // =========================================================================
@@ -555,11 +744,48 @@ namespace SyncFrame.UI.Windows
             {
                 try
                 {
-                    _sc.Launch(plan, true);
+                    // Brief stagger prevents race with GlobalClipboardSyncManager's scrcpy-server on DeX boot!
+                    Thread.Sleep(450);
+                    if (_isClosed || _cfg.AudioRoute == "Phone") return;
+                    if (_sc.Launch(plan, true) && _cfg.AudioRoute == "PC" && _sc.ActiveProcessId > 0)
+                    {
+                        Thread.Sleep(300);
+                        WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, _pcStreamVol);
+                    }
                 }
                 catch { }
                 finally { _audioStarting = false; }
             });
+        }
+
+        private void ToggleEmbeddedAudioStudio()
+        {
+            CloseActiveSheet();
+            if (_floatingAudioWin != null)
+            {
+                AudioStudioWindow w = _floatingAudioWin;
+                _floatingAudioWin = null;
+                try { w.Close(); } catch { }
+                return;
+            }
+            _floatingAudioWin = new AudioStudioWindow(_appVersion, _baseDir, _cfgPath, _cfg, _target, _dev, _scCaps, _fsm, _adb, _sc, true);
+            _floatingAudioWin.Closed += delegate { _floatingAudioWin = null; };
+            _floatingAudioWin.Show();
+        }
+
+        private void ToggleEmbeddedFileExplorer()
+        {
+            CloseActiveSheet();
+            if (_floatingFilesWin != null)
+            {
+                FileExplorerWindow w = _floatingFilesWin;
+                _floatingFilesWin = null;
+                try { w.Close(); } catch { }
+                return;
+            }
+            _floatingFilesWin = new FileExplorerWindow(_cfg, _target, _fileSvc);
+            _floatingFilesWin.Closed += delegate { _floatingFilesWin = null; };
+            _floatingFilesWin.Show();
         }
 
         private void BackgroundPrewarmAppsAndIcons()
@@ -675,48 +901,151 @@ namespace SyncFrame.UI.Windows
 
             if (!compOn)
             {
+                bool isInstalled = _companion.IsCompanionInstalled;
                 string apk = _companion.FindLocalApkPath();
-                string infoTxt = !string.IsNullOrEmpty(apk)
-                    ? (fa ? "فایل SyncFrameLink.apk پیدا شد! برای نصب اختیاری و دریافت ویجت‌های واقعی و آیکون‌های ۱۰۰٪ دقیق گوشی کلیک کن." : "SyncFrameLink.apk found! Click to install for Real Phone Widgets & 100% exact native app icons.")
-                    : (fa ? "برای آوردن ویجت‌های واقعی گوشی و آیکون ۱۰۰٪ دقیق، فایل SyncFrameLink.apk را از GitHub Actions بیلد کرده و در پوشه app/bin/ بگذار." : "Build SyncFrameLink.apk via GitHub Actions and place it in app/bin/ to enable Real Phone Widgets & 100% exact app icons.");
-                sp.Children.Add(new TextBlock { Text = infoTxt, Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 7) });
 
-                if (!string.IsNullOrEmpty(apk))
+                if (isInstalled)
                 {
-                    Button bInst = UiFactory.CreatePillButton(fa ? "⚡ نصب و اتصال SyncFrame Link روی گوشی" : "⚡ Install & Connect SyncFrame Link APK", _t.Primary, _t.OnPrimary, 32, 10, 9.6);
-                    bInst.Click += delegate
+                    string recTxt = fa
+                        ? "برنامه SyncFrame Link روی گوشی نصب است اما فعلاً متصل نیست. برای اتصال مجدد کلیک کن."
+                        : "SyncFrame Link is already installed on your phone, currently disconnected. Click to reconnect.";
+                    sp.Children.Add(new TextBlock { Text = recTxt, Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 7) });
+
+                    StackPanel btnRow = new StackPanel { Orientation = Orientation.Horizontal };
+                    Button bRec = UiFactory.CreatePillButton(fa ? "🔄 اتصال مجدد به SyncFrame Link" : "🔄 Reconnect SyncFrame Link", _t.Primary, _t.OnPrimary, 31, 10, 9.4);
+                    bRec.Padding = new Thickness(12, 0, 12, 0);
+                    bRec.Click += delegate
                     {
-                        bInst.IsEnabled = false;
-                        bInst.Content = fa ? "در حال نصب..." : "Installing...";
-                        ThreadPool.QueueUserWorkItem(delegate
-                        {
-                            string msg;
-                            bool ok = _companion.InstallAndStartCompanion(out msg);
-                            Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ShowToast(msg, 3.2); }));
-                        });
+                        bRec.IsEnabled = false;
+                        bRec.Content = fa ? "در حال اتصال..." : "Connecting...";
+                        _companion.StartBridgeAndWakeCompanion();
                     };
-                    sp.Children.Add(bInst);
+                    btnRow.Children.Add(bRec);
+
+                    if (!string.IsNullOrEmpty(apk))
+                    {
+                        Button bUpd = UiFactory.CreatePillButton(fa ? "⬆ آپدیت APK" : "⬆ Update APK", _t.SurfaceHigh, _t.OnSurface, 31, 10, 9.0);
+                        bUpd.Padding = new Thickness(10, 0, 10, 0);
+                        bUpd.Margin = new Thickness(6, 0, 0, 0);
+                        bUpd.Click += delegate
+                        {
+                            bUpd.IsEnabled = false;
+                            bUpd.Content = fa ? "در حال آپدیت..." : "Updating...";
+                            ThreadPool.QueueUserWorkItem(delegate
+                            {
+                                string msg;
+                                _companion.InstallAndStartCompanion(out msg);
+                                Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ShowToast(msg, 3.2); }));
+                            });
+                        };
+                        btnRow.Children.Add(bUpd);
+                    }
+                    sp.Children.Add(btnRow);
+                }
+                else
+                {
+                    string infoTxt = !string.IsNullOrEmpty(apk)
+                        ? (fa ? "فایل SyncFrameLink.apk پیدا شد! برای نصب اختیاری و دریافت ویجت‌های واقعی و آیکون‌های ۱۰۰٪ دقیق گوشی کلیک کن." : "SyncFrameLink.apk found! Click to install for Real Phone Widgets & 100% exact native app icons.")
+                        : (fa ? "برای آوردن ویجت‌های واقعی گوشی و آیکون ۱۰۰٪ دقیق، فایل SyncFrameLink.apk را از GitHub Actions بیلد کرده و در پوشه app/bin/ بگذار." : "Build SyncFrameLink.apk via GitHub Actions and place it in app/bin/ to enable Real Phone Widgets & 100% exact app icons.");
+                    sp.Children.Add(new TextBlock { Text = infoTxt, Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 7) });
+
+                    if (!string.IsNullOrEmpty(apk))
+                    {
+                        Button bInst = UiFactory.CreatePillButton(fa ? "⚡ نصب و اتصال SyncFrame Link روی گوشی" : "⚡ Install & Connect SyncFrame Link APK", _t.Primary, _t.OnPrimary, 32, 10, 9.6);
+                        bInst.Click += delegate
+                        {
+                            bInst.IsEnabled = false;
+                            bInst.Content = fa ? "در حال نصب..." : "Installing...";
+                            ThreadPool.QueueUserWorkItem(delegate
+                            {
+                                string msg;
+                                _companion.InstallAndStartCompanion(out msg);
+                                Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ShowToast(msg, 3.2); }));
+                            });
+                        };
+                        sp.Children.Add(bInst);
+                    }
                 }
             }
             else
             {
+                if (!string.IsNullOrEmpty(_companion.WidgetStatusHint) || !_companion.HasOverlayPermission)
+                {
+                    StackPanel permBanner = new StackPanel { Margin = new Thickness(2, 0, 2, 6) };
+                    string hintText = !string.IsNullOrEmpty(_companion.WidgetStatusHint)
+                        ? _companion.WidgetStatusHint
+                        : (fa ? "برای نمایش زنده ویجت‌های گوشی، مجوز Display Over Other Apps را در SyncFrame Link گوشی فعال کن (یا دکمه زیر را بزن)." : "Enable 'Display Over Other Apps' in SyncFrame Link on phone for live phone widgets (or click Auto-Grant below).");
+                    permBanner.Children.Add(new TextBlock { Text = "⚠ " + hintText, Foreground = ThemeTokens.BrushOf(_t.WarnAmber), FontSize = 8.9, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+                    Button bGrant = UiFactory.CreatePillButton(fa ? "⚡ اعطای خودکار مجوز ویجت‌ها (ADB)" : "⚡ Auto-Grant Widget & Overlay Permissions", _t.PrimaryCont, _t.OnPrimaryCont, 25, 8, 8.6);
+                    bGrant.HorizontalAlignment = HorizontalAlignment.Left;
+                    bGrant.Padding = new Thickness(10, 0, 10, 0);
+                    bGrant.Click += delegate
+                    {
+                        _companion.GrantCompanionPrivilegesAsync();
+                        ShowToast(fa ? "✓ مجوز ویجت‌ها و Overlay از ADB ارسال شد" : "✓ Granted Widget & Overlay permissions via ADB", 2.6);
+                    };
+                    permBanner.Children.Add(bGrant);
+                    sp.Children.Add(permBanner);
+                }
                 List<CompanionPhoneWidgetInfo> wids = _companion.AvailablePhoneWidgets;
                 if (wids.Count == 0)
                 {
-                    sp.Children.Add(new TextBlock { Text = fa ? "در حال دریافت لیست ویجت‌های گوشی..." : "Loading installed phone widgets...", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, Margin = new Thickness(4) });
+                    StackPanel waitRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4) };
+                    waitRow.Children.Add(new TextBlock { Text = fa ? "در حال دریافت لیست ویجت‌های گوشی..." : "Loading installed phone widgets...", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+                    Button bRetryW = UiFactory.CreatePillButton(fa ? "🔄 دریافت مجدد" : "🔄 Retry", _t.PrimaryCont, _t.OnPrimaryCont, 24, 8, 8.6);
+                    bRetryW.Padding = new Thickness(9, 0, 9, 0);
+                    bRetryW.Click += delegate { _companion.RequestRefreshWidgetsCatalog(); };
+                    waitRow.Children.Add(bRetryW);
+                    sp.Children.Add(waitRow);
                 }
                 else
                 {
-                    WrapPanel pwGrid = new WrapPanel { Orientation = Orientation.Horizontal };
-                    for (int i = 0; i < wids.Count && i < 24; i++)
+                    WrapPanel pwGrid = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                    for (int i = 0; i < wids.Count; i++)
                     {
                         CompanionPhoneWidgetInfo wi = wids[i];
-                        Button bAddW = UiFactory.CreatePillButton("📱 + " + wi.Label, _t.SurfaceCont, "#FFF1F5F9", 28, 10, 9.0);
-                        bAddW.Padding = new Thickness(9, 0, 9, 0); bAddW.Margin = new Thickness(3);
-                        bAddW.Click += delegate { PinRealPhoneWidget(wi); CloseActiveSheet(); };
-                        pwGrid.Children.Add(bAddW);
+                        StackPanel pwSp = new StackPanel();
+                        Border prevBox = new Border
+                        {
+                            Height = 62,
+                            CornerRadius = new CornerRadius(10),
+                            Background = ThemeTokens.BrushOf("#2A080E1C"),
+                            BorderBrush = ThemeTokens.BrushOf("#22FFFFFF"),
+                            BorderThickness = new Thickness(0.8),
+                            Margin = new Thickness(0, 0, 0, 5),
+                            ClipToBounds = true,
+                            Child = VectorIcons.Create("Widgets", 22, _t.Primary)
+                        };
+                        if (wi.PreviewPngBytes != null && wi.PreviewPngBytes.Length > 64)
+                        {
+                            try
+                            {
+                                using (MemoryStream ms = new MemoryStream(wi.PreviewPngBytes))
+                                {
+                                    BitmapImage pbi = new BitmapImage();
+                                    pbi.BeginInit(); pbi.CacheOption = BitmapCacheOption.OnLoad; pbi.DecodePixelWidth = 170; pbi.StreamSource = ms; pbi.EndInit(); pbi.Freeze();
+                                    prevBox.Child = new Image { Source = pbi, Stretch = Stretch.Uniform, Margin = new Thickness(3) };
+                                }
+                            }
+                            catch { }
+                        }
+                        pwSp.Children.Add(prevBox);
+                        pwSp.Children.Add(new TextBlock { Text = wi.Label, Foreground = Brushes.White, FontSize = 9.2, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                        string subLbl = !string.IsNullOrEmpty(wi.AppName) ? wi.AppName : (wi.MinWidthDp + "×" + wi.MinHeightDp + "dp");
+                        pwSp.Children.Add(new TextBlock { Text = subLbl, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 7.8, TextTrimming = TextTrimming.CharacterEllipsis });
+
+                        Border pwCard = new Border
+                        {
+                            Width = 170, Margin = new Thickness(4), Padding = new Thickness(6),
+                            CornerRadius = new CornerRadius(13), Background = ThemeTokens.BrushOf(_t.SurfaceCont),
+                            BorderBrush = ThemeTokens.BrushOf("#30FFFFFF"), BorderThickness = new Thickness(0.9),
+                            Cursor = Cursors.Hand, Child = pwSp
+                        };
+                        LuminaMotion.AttachInteractiveSpring(pwCard, 1.03, 0.96);
+                        pwCard.MouseLeftButtonUp += delegate { PinRealPhoneWidget(wi); CloseActiveSheet(); };
+                        pwGrid.Children.Add(pwCard);
                     }
-                    sp.Children.Add(new ScrollViewer { MaxHeight = 118, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = pwGrid });
+                    sp.Children.Add(new ScrollViewer { MaxHeight = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = pwGrid });
                 }
             }
 
@@ -786,8 +1115,10 @@ namespace SyncFrame.UI.Windows
             Button bA = UiFactory.CreatePillButton(fa ? "همه (+سیستمی)" : "All (+System)", "Transparent", _t.OnSurfaceVar, 26, 9, 9.4);
             Grid.SetColumn(bU, 0); Grid.SetColumn(bP, 2); Grid.SetColumn(bA, 4);
             tabGrid.Children.Add(bU); tabGrid.Children.Add(bP); tabGrid.Children.Add(bA);
-            Grid.SetRow(tabGrid, 2);
-            root.Children.Add(new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(11), Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 8), Child = tabGrid });
+            // FIX: Set Grid.Row on the outer Border (not tabGrid!) so Filter Tabs never overlap the Header!
+            Border tabBorder = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(11), Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 8), Child = tabGrid };
+            Grid.SetRow(tabBorder, 2);
+            root.Children.Add(tabBorder);
 
             WrapPanel gridPanel = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = gridPanel };
@@ -842,6 +1173,32 @@ namespace SyncFrame.UI.Windows
                         if (GlassWindowHelper.IsInteractiveSource(e.OriginalSource as DependencyObject)) return;
                         CloseActiveSheet();
                         OnWindowsNotificationClicked(capApp.PackageName, capApp.Name);
+                    };
+                    tile.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+                    {
+                        e.Handled = true;
+                        StackPanel appCtx = new StackPanel { Width = 228 };
+                        AddCtxBtn(appCtx, fa ? "🖥 باز کردن در حالت دسکتاپ عریض" : "🖥 Open in Desktop Wide Window", delegate
+                        {
+                            _cfg.DexAppWindowModes[capApp.PackageName] = "Desktop";
+                            ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                            CloseActiveSheet();
+                            OnWindowsNotificationClicked(capApp.PackageName, capApp.Name);
+                        });
+                        AddCtxBtn(appCtx, fa ? "📱 باز کردن در حالت گوشی عمودی" : "📱 Open in Portrait Phone Window", delegate
+                        {
+                            _cfg.DexAppWindowModes[capApp.PackageName] = "Portrait";
+                            ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                            CloseActiveSheet();
+                            OnWindowsNotificationClicked(capApp.PackageName, capApp.Name);
+                        });
+                        AddCtxBtn(appCtx, fa ? "📌 افزودن به صفحه دسکتاپ" : "📌 Add Shortcut to Desktop", delegate
+                        {
+                            _cfg.PinAppToDexDesktop(capApp.PackageName, capApp.Name);
+                            ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                            RebuildDesktopCanvas(false);
+                        });
+                        ShowContextPopupAt(appCtx, e.GetPosition(this));
                     };
                     gridPanel.Children.Add(tile);
                 }
@@ -929,13 +1286,148 @@ namespace SyncFrame.UI.Windows
         // =========================================================================
         // WALLPAPER, QUICK SETTINGS (TOP/BOTTOM DOCK + DPI + AUDIO ROUTE) & NOTIFS
         // =========================================================================
+        private void OnGlobalChromaticPaletteChanged(ChromaticPaletteEventArgs args)
+        {
+            if (_isClosed || args == null) return;
+            ApplyLiveChromaticMood(args.PrimaryHex, args.SecondaryHex, args.IsPlaying);
+        }
+
+        private void ApplyLiveChromaticMood(string primaryHex, string secondaryHex, bool isPlaying)
+        {
+            if (_isClosed) return;
+            string pHex = _cfg.GlobalMusicColorSync ? primaryHex : ColorMath.ClampForUiContrast(_cfg.SeedHex);
+            string sHex = _cfg.GlobalMusicColorSync ? secondaryHex : ColorMath.ComplementaryHex(pHex, 42.0);
+
+            // Update live ThemeTokens so ALL buttons, widgets & morphing sheets follow the album cover!
+            _t = ThemeTokens.FromConfig(_cfg, pHex);
+            if (_glassAtmosphere != null) _glassAtmosphere.SetPalette(pHex, sHex, isPlaying);
+            if (_dynamicCenter != null) _dynamicCenter.ApplyChromaticAccent(pHex, sHex);
+            if (_widgetHost != null) _widgetHost.ApplyChromaticAccent(pHex, sHex, _t);
+            if (_handoff != null) _handoff.UpdateAllChildWindowBorders(pHex);
+
+            try
+            {
+                byte pr, pg, pb, sr, sg, sb;
+                ColorMath.ParseRgb(pHex, out pr, out pg, out pb);
+                ColorMath.ParseRgb(sHex, out sr, out sg, out sb);
+                LinearGradientBrush capRim = new LinearGradientBrush(
+                    Color.FromArgb(0x96, pr, pg, pb),
+                    Color.FromArgb(0x4C, sr, sg, sb),
+                    new Point(0, 0), new Point(1, 1));
+                capRim.Freeze();
+                _leftCapsule.BorderBrush = capRim;
+                _rightCapsule.BorderBrush = capRim;
+                _morphSheet.BorderBrush = capRim;
+
+                // Recolor Left "Apps" primary pill & Right "ScreenOff" pill live!
+                if (_tbBtnAllApps != null)
+                {
+                    _tbBtnAllApps.Background = ThemeTokens.BrushOf(_t.Primary);
+                    _tbBtnAllApps.Foreground = ThemeTokens.BrushOf(_t.OnPrimary);
+                    if (_tbAllAppsSp != null && _tbAllAppsSp.Children.Count >= 2)
+                    {
+                        _tbAllAppsSp.Children[0] = VectorIcons.Create("Apps", 14, _t.OnPrimary);
+                        TextBlock lbl = _tbAllAppsSp.Children[1] as TextBlock;
+                        if (lbl != null) lbl.Foreground = ThemeTokens.BrushOf(_t.OnPrimary);
+                    }
+                }
+                if (_tbBtnScreen != null && _phoneScreenOff)
+                {
+                    _tbBtnScreen.Background = ThemeTokens.BrushOf(_t.Primary);
+                    _tbBtnScreen.Content = VectorIcons.Create("ScreenOff", 14, _t.OnPrimary);
+                }
+
+                // Refresh currently open morphing sheet (except Apps while user is typing in search)
+                if (!string.IsNullOrEmpty(_openSheetTag) && _openSheetTag != "Apps")
+                {
+                    if (_openSheetTag == "QuickSettings") _morphSheet.Child = BuildQuickSettingsSheet();
+                    else if (_openSheetTag == "Notifications") _morphSheet.Child = BuildNotificationsAndCalendarSheet();
+                    else if (_openSheetTag == "Wallpaper") _morphSheet.Child = BuildWallpaperSheet();
+                    else if (_openSheetTag == "Widgets") _morphSheet.Child = BuildFullWidgetGallerySheet();
+                }
+            }
+            catch { }
+
+            if (string.Equals(_cfg.DexWallpaper, "MONET", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyWallpaper();
+            }
+        }
+
         private UIElement BuildWallpaperSheet()
         {
             bool fa = (_cfg.Lang == "FA");
-            StackPanel sp = new StackPanel { Width = 376 };
-            sp.Children.Add(new TextBlock { Text = fa ? "🖼 استودیوی پس‌زمینه Lumina DeX" : "🖼 Lumina Wallpaper Studio", Foreground = Brushes.White, FontSize = 13.4, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 10) });
+            StackPanel sp = new StackPanel { Width = 446 };
+            sp.Children.Add(new TextBlock { Text = fa ? "🖼 استودیوی پس‌زمینه و نورپردازی شیشه‌ای Lumina" : "🖼 Lumina Glass Wallpaper & Chromatic Studio", Foreground = Brushes.White, FontSize = 13.4, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 3) });
+            sp.Children.Add(new TextBlock { Text = fa ? "۳ پس‌زمینه شیشه‌ای اختصاصی با واکنش زنده به رنگ کاور موزیک" : "3 Bespoke Dark-Glass Wallpapers engineered for live cover-art light refraction", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, Margin = new Thickness(0, 0, 0, 9) });
 
-            Grid presets = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            // 3 Flagship Glassmorphic Wallpapers with Real Visual Thumbnails!
+            Grid flagship = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            for (int c = 0; c < 3; c++) { flagship.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 2) flagship.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) }); }
+
+            string[,] heroWps = new string[,]
+            {
+                { "DEFAULT",       "dex_wp_logo.png",    fa ? "لوگوی شیشه‌ای" : "SyncFrame Glass" },
+                { "GLASS_ROSE",    "dex_wp_rose.jpg",    fa ? "برگ گل رز" : "Crystal Rose" },
+                { "GLASS_FEATHER", "dex_wp_feather.jpg", fa ? "پر پرنده" : "Glass Feather" }
+            };
+            for (int i = 0; i < 3; i++)
+            {
+                string key = heroWps[i, 0];
+                string file = heroWps[i, 1];
+                string lbl = heroWps[i, 2];
+                bool act = string.Equals(_cfg.DexWallpaper, key, StringComparison.OrdinalIgnoreCase) ||
+                           (key == "DEFAULT" && string.Equals(_cfg.DexWallpaper, "SYNCFRAME_LOGO", StringComparison.OrdinalIgnoreCase));
+
+                StackPanel cardSp = new StackPanel();
+                Border thumb = new Border
+                {
+                    Height = 76,
+                    CornerRadius = new CornerRadius(11),
+                    Background = ThemeTokens.BrushOf("#FF080D1A"),
+                    ClipToBounds = true,
+                    Margin = new Thickness(0, 0, 0, 5)
+                };
+                string fp = Path.Combine(_baseDir, "assets", file);
+                if (File.Exists(fp))
+                {
+                    try
+                    {
+                        BitmapImage bi = new BitmapImage();
+                        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 220;
+                        bi.UriSource = new Uri(fp, UriKind.Absolute); bi.EndInit(); bi.Freeze();
+                        thumb.Background = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                    }
+                    catch { }
+                }
+                cardSp.Children.Add(thumb);
+                cardSp.Children.Add(new TextBlock { Text = (act ? "✓ " : "") + lbl, Foreground = Brushes.White, FontSize = 9.4, FontWeight = act ? FontWeights.Bold : FontWeights.SemiBold, TextAlignment = TextAlignment.Center });
+
+                Border card = new Border
+                {
+                    Padding = new Thickness(5, 5, 5, 6),
+                    CornerRadius = new CornerRadius(14),
+                    Background = ThemeTokens.BrushOf(act ? "#442563EB" : _t.SurfaceCont),
+                    BorderBrush = ThemeTokens.BrushOf(act ? _t.Primary : "#34FFFFFF"),
+                    BorderThickness = new Thickness(act ? 1.4 : 0.9),
+                    Cursor = Cursors.Hand,
+                    Child = cardSp
+                };
+                LuminaMotion.AttachInteractiveSpring(card, 1.03, 0.96);
+                card.MouseLeftButtonUp += delegate
+                {
+                    _cfg.DexWallpaper = key;
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ApplyWallpaper();
+                    _morphSheet.Child = BuildWallpaperSheet();
+                };
+                Grid.SetColumn(card, i * 2);
+                flagship.Children.Add(card);
+            }
+            sp.Children.Add(flagship);
+
+            // Studio Gradients + Classic Azure Bloom
+            Grid presets = new Grid { Margin = new Thickness(0, 0, 0, 9) };
             for (int c = 0; c < 3; c++) { presets.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 2) presets.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) }); }
             presets.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             presets.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
@@ -943,26 +1435,26 @@ namespace SyncFrame.UI.Windows
 
             string[,] pList = new string[,]
             {
-                { "DEFAULT",  fa ? "گل آبی (پیش‌فرض)" : "Azure Bloom" },
-                { "AURORA",   fa ? "شفق لومینا" : "Lumina Aurora" },
-                { "EMERALD",  fa ? "ابریشم زمردی" : "Emerald Silk" },
-                { "SUNSET",   fa ? "افق غروب" : "Sunset Horizon" },
-                { "OBSIDIAN", fa ? "شیشه تیره" : "Obsidian Glass" },
-                { "MONET",    fa ? "هم‌رنگ تم" : "Theme Monet" }
+                { "AZURE_BLOOM", fa ? "گل آبی کلاسیک" : "Azure Bloom" },
+                { "AURORA",      fa ? "شفق لومینا" : "Lumina Aurora" },
+                { "EMERALD",     fa ? "ابریشم زمردی" : "Emerald Silk" },
+                { "SUNSET",      fa ? "افق غروب" : "Sunset Horizon" },
+                { "OBSIDIAN",    fa ? "شیشه تیره" : "Obsidian Glass" },
+                { "MONET",       fa ? "هم‌رنگ موزیک/تم" : "Live Music Monet" }
             };
             for (int i = 0; i < 6; i++)
             {
                 string key = pList[i, 0];
                 bool act = string.Equals(_cfg.DexWallpaper, key, StringComparison.OrdinalIgnoreCase);
-                Button b = UiFactory.CreatePillButton(pList[i, 1], act ? _t.Primary : _t.SurfaceHigh, act ? _t.OnPrimary : _t.OnSurface, 32, 10, 9.6);
-                b.Click += delegate { _cfg.DexWallpaper = key; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplyWallpaper(); CloseActiveSheet(); };
+                Button b = UiFactory.CreatePillButton(pList[i, 1], act ? _t.Primary : _t.SurfaceHigh, act ? _t.OnPrimary : _t.OnSurface, 29, 10, 9.2);
+                b.Click += delegate { _cfg.DexWallpaper = key; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplyWallpaper(); _morphSheet.Child = BuildWallpaperSheet(); };
                 Grid.SetRow(b, (i / 3) * 2); Grid.SetColumn(b, (i % 3) * 2);
                 presets.Children.Add(b);
             }
             sp.Children.Add(presets);
 
-            Button bCustom = UiFactory.CreatePillButton(fa ? "📁 انتخاب عکس دلخواه از کامپیوتر..." : "📁 Choose Custom Image from PC...", _t.PrimaryCont, _t.OnPrimaryCont, 34, 11, 10.2);
-            bCustom.Margin = new Thickness(0, 0, 0, 12);
+            Button bCustom = UiFactory.CreatePillButton(fa ? "📁 انتخاب عکس دلخواه از کامپیوتر..." : "📁 Choose Custom Image from PC...", _t.PrimaryCont, _t.OnPrimaryCont, 32, 11, 9.8);
+            bCustom.Margin = new Thickness(0, 0, 0, 10);
             bCustom.Click += delegate
             {
                 OpenFileDialog ofd = new OpenFileDialog { Filter = "Images (*.jpg;*.jpeg;*.png;*.bmp;*.webp)|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All Files (*.*)|*.*" };
@@ -976,7 +1468,29 @@ namespace SyncFrame.UI.Windows
             };
             sp.Children.Add(bCustom);
 
-            sp.Children.Add(new TextBlock { Text = fa ? "تیرگی ملایم پس‌زمینه (خوانایی بیشتر آیکون‌ها)" : "Wallpaper Dimmer", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.8, Margin = new Thickness(2, 0, 0, 4) });
+            // Stage 2 Chromatic & Glass Light Motion Toggles!
+            CheckBox chkMusicSync = UiFactory.CreateToggleSwitch(_t, fa ? "🎵 هماهنگی رنگ کل برنامه با کاور موزیک" : "🎵 Sync Entire App Colors with Music Cover", _cfg.GlobalMusicColorSync, true);
+            chkMusicSync.Margin = new Thickness(0, 0, 0, 4);
+            chkMusicSync.Click += delegate
+            {
+                _cfg.GlobalMusicColorSync = (chkMusicSync.IsChecked == true);
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                if (!_cfg.GlobalMusicColorSync) GlobalChromaticSyncService.ResetToThemeSeed(_cfg);
+                else ApplyLiveChromaticMood(GlobalChromaticSyncService.EffectiveSeedHex(_cfg), GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg), GlobalChromaticSyncService.IsMusicPlaying);
+            };
+            sp.Children.Add(chkMusicSync);
+
+            CheckBox chkLightMotion = UiFactory.CreateToggleSwitch(_t, fa ? "✨ حرکت آرام نور شیشه‌ای روی پس‌زمینه" : "✨ Animated Glass Light Caustics on Wallpaper", _cfg.DexGlassLightMotion, true);
+            chkLightMotion.Margin = new Thickness(0, 0, 0, 8);
+            chkLightMotion.Click += delegate
+            {
+                _cfg.DexGlassLightMotion = (chkLightMotion.IsChecked == true);
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                if (_glassAtmosphere != null) _glassAtmosphere.SetMotionEnabled(_cfg.DexGlassLightMotion);
+            };
+            sp.Children.Add(chkLightMotion);
+
+            sp.Children.Add(new TextBlock { Text = fa ? "تیرگی ملایم پس‌زمینه (خوانایی بیشتر آیکون‌ها)" : "Wallpaper Dimmer", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, Margin = new Thickness(2, 0, 0, 3) });
             Slider sDim = new Slider { Minimum = 0.0, Maximum = 0.65, Value = _cfg.DexWallpaperDim, Style = UiFactory.BuildSlimSliderStyle(_t) };
             sDim.ValueChanged += delegate { _cfg.DexWallpaperDim = Math.Round(sDim.Value, 2); _wallpaperDimLayer.Opacity = _cfg.DexWallpaperDim; ConfigStore.SaveAtomic(_cfgPath, _cfg); };
             sp.Children.Add(sDim);
@@ -1022,9 +1536,9 @@ namespace SyncFrame.UI.Windows
             // 3. App Window Desktop Density (DPI) — fixes Telegram showing 5 vs 12+ chat rows!
             sp.Children.Add(new TextBlock { Text = fa ? "🖥 تراکم نمایش اپ‌ها (DPI کمتر = ردیف‌های بیشتر مثل دسکتاپ)" : "🖥 App Window Density (Lower DPI = More Rows like Desktop)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, Margin = new Thickness(0, 0, 0, 4) });
             Grid dpiGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            int[] dpis = new int[] { 110, 120, 140, 160 };
-            for (int c = 0; c < 4; c++) { dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 3) dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) }); }
-            for (int i = 0; i < 4; i++)
+            int[] dpis = new int[] { 120, 140, 160, 200, 240 };
+            for (int c = 0; c < 5; c++) { dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 4) dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) }); }
+            for (int i = 0; i < 5; i++)
             {
                 int val = dpis[i];
                 bool act = (_cfg.DexAppDpi == val);
@@ -1142,20 +1656,56 @@ namespace SyncFrame.UI.Windows
         {
             _wallpaperDimLayer.Opacity = Math.Max(0.0, Math.Min(0.70, _cfg.DexWallpaperDim));
             string wp = _cfg.DexWallpaper ?? "DEFAULT";
-            if (string.Equals(wp, "DEFAULT", StringComparison.OrdinalIgnoreCase))
+
+            if (string.Equals(wp, "DEFAULT", StringComparison.OrdinalIgnoreCase) || string.Equals(wp, "SYNCFRAME_LOGO", StringComparison.OrdinalIgnoreCase))
             {
-                string defImg = Path.Combine(_baseDir, "assets", "dex_wallpaper.jpg");
-                if (File.Exists(defImg) && TryApplyImageWallpaper(defImg)) return;
-                _wallpaperLayer.Background = MakePresetBrush("#FF0F172A", "#FF0E7490", "#FF2563EB");
+                string logoWp = Path.Combine(_baseDir, "assets", "dex_wp_logo.png");
+                if (File.Exists(logoWp) && TryApplyImageWallpaper(logoWp))
+                {
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_logo_mask.png"));
+                    return;
+                }
+            }
+            if (string.Equals(wp, "GLASS_ROSE", StringComparison.OrdinalIgnoreCase))
+            {
+                string roseWp = Path.Combine(_baseDir, "assets", "dex_wp_rose.jpg");
+                if (File.Exists(roseWp) && TryApplyImageWallpaper(roseWp))
+                {
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_rose_mask.png"));
+                    return;
+                }
+            }
+            if (string.Equals(wp, "GLASS_FEATHER", StringComparison.OrdinalIgnoreCase))
+            {
+                string feathWp = Path.Combine(_baseDir, "assets", "dex_wp_feather.jpg");
+                if (File.Exists(feathWp) && TryApplyImageWallpaper(feathWp))
+                {
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_feather_mask.png"));
+                    return;
+                }
+            }
+
+            // Other presets / custom images use seamless full-viewport ambient spill (no contour mask)
+            if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(null);
+
+            if (string.Equals(wp, "AZURE_BLOOM", StringComparison.OrdinalIgnoreCase))
+            {
+                string bloomWp = Path.Combine(_baseDir, "assets", "dex_wallpaper.jpg");
+                if (File.Exists(bloomWp) && TryApplyImageWallpaper(bloomWp)) return;
+            }
+            if (string.Equals(wp, "AURORA", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF050814", "#FF1E1B4B", "#FF06B6D4"); return; }
+            if (string.Equals(wp, "EMERALD", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF030D0D", "#FF0F766E", "#FF10B981"); return; }
+            if (string.Equals(wp, "SUNSET", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF12081D", "#FF831843", "#FFF59E0B"); return; }
+            if (string.Equals(wp, "OBSIDIAN", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF030509", "#FF0C1220", "#FF182235"); return; }
+            if (string.Equals(wp, "MONET", StringComparison.OrdinalIgnoreCase))
+            {
+                string pHex = GlobalChromaticSyncService.EffectiveSeedHex(_cfg);
+                string sHex = GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg);
+                _wallpaperLayer.Background = MakePresetBrush("#FF040710", ColorMath.SetAlpha(pHex, "CC"), ColorMath.SetAlpha(sHex, "AA"));
                 return;
             }
-            if (string.Equals(wp, "AURORA", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF0B1026", "#FF312E81", "#FF06B6D4"); return; }
-            if (string.Equals(wp, "EMERALD", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF041C1A", "#FF0F766E", "#FF10B981"); return; }
-            if (string.Equals(wp, "SUNSET", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF1E102E", "#FF9D174D", "#FFF59E0B"); return; }
-            if (string.Equals(wp, "OBSIDIAN", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush("#FF090D16", "#FF1E293B", "#FF334155"); return; }
-            if (string.Equals(wp, "MONET", StringComparison.OrdinalIgnoreCase)) { _wallpaperLayer.Background = MakePresetBrush(_t.WinBg2, _t.PrimaryCont, _t.Primary); return; }
             if (File.Exists(wp) && TryApplyImageWallpaper(wp)) return;
-            _wallpaperLayer.Background = MakePresetBrush("#FF0F172A", "#FF1D4ED8", "#FF06B6D4");
+            _wallpaperLayer.Background = MakePresetBrush("#FF03050B", "#FF0F172A", "#FF1E293B");
         }
 
         private bool TryApplyImageWallpaper(string filePath)
@@ -1206,7 +1756,17 @@ namespace SyncFrame.UI.Windows
                 if (wc == null || !wc.Visible) continue;
                 FrameworkElement el = _widgetHost.BuildWidget(wc);
                 if (el == null) continue;
-                double px = wc.X < 0 ? Math.Max(16, cw + wc.X) : wc.X;
+                double px;
+                if (Math.Abs(wc.X - AppConfig.DexCenterAnchorX) < 1.0)
+                {
+                    el.Measure(new Size(cw, ch));
+                    double estW = (el.DesiredSize.Width > 80) ? el.DesiredSize.Width : 458.0;
+                    px = Math.Max(16.0, (cw - estW) / 2.0);
+                }
+                else
+                {
+                    px = wc.X < 0 ? Math.Max(16, cw + wc.X) : wc.X;
+                }
                 double py = wc.Y < 0 ? Math.Max(topSafe, ch + wc.Y) : Math.Max(topSafe, wc.Y);
                 Canvas.SetLeft(el, Math.Max(10, Math.Min(cw - 140, px)));
                 Canvas.SetTop(el, Math.Max(topSafe, Math.Min(ch - 110, py)));
@@ -1241,6 +1801,7 @@ namespace SyncFrame.UI.Windows
 
             UpdateClockVisuals();
             PushSnapshotToWidgets();
+            _widgetHost.ApplyChromaticAccent(GlobalChromaticSyncService.EffectiveSeedHex(_cfg), GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg));
         }
 
         private Border BuildRealPhoneWidgetElement(DexPhoneWidgetPin pin)
@@ -1256,6 +1817,12 @@ namespace SyncFrame.UI.Windows
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 20, ShadowDepth = 4, Opacity = 0.40 },
                 Child = new TextBlock { Text = "📱 " + pin.Label, Foreground = Brushes.White, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             };
+            ImageSource cachedImg;
+            if (_phoneWidgetFramesCache.TryGetValue(pin.WidgetId, out cachedImg) && cachedImg != null)
+            {
+                imgHost.Child = null;
+                imgHost.Background = new ImageBrush { ImageSource = cachedImg, Stretch = Stretch.Uniform };
+            }
             _phoneWidgetVisuals[pin.WidgetId] = imgHost;
 
             bool dragging = false, moved = false;
@@ -1287,15 +1854,60 @@ namespace SyncFrame.UI.Windows
                 {
                     Point p = e.GetPosition(imgHost);
                     _companion.SendWidgetTap(pin.WidgetId, p.X / Math.Max(1, imgHost.ActualWidth), p.Y / Math.Max(1, imgHost.ActualHeight));
+                    // Smart DeX Redirect: if tapping the widget launched its app on Phone Display 0, pull it seamlessly into a DeX window!
+                    string wPkg = (!string.IsNullOrEmpty(pin.Provider) && pin.Provider.Contains("/")) ? pin.Provider.Substring(0, pin.Provider.IndexOf('/')) : "";
+                    string wLbl = pin.Label;
+                    if (!string.IsNullOrEmpty(wPkg))
+                    {
+                        ThreadPool.QueueUserWorkItem(delegate
+                        {
+                            try
+                            {
+                                Thread.Sleep(550);
+                                if (_isClosed) return;
+                                AdbResult res = _adb.Shell(_target, "dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity' | head -n 1", 1500);
+                                if (res.Success && !string.IsNullOrEmpty(res.Output) && res.Output.IndexOf(wPkg, StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    // Return phone screen cleanly to Home and spawn the app inside a DeX window!
+                                    _adb.RunShellAsync(_target, "input keyevent 3");
+                                    Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) OnWindowsNotificationClicked(wPkg, wLbl); }));
+                                }
+                            }
+                            catch { }
+                        });
+                    }
                 }
             };
             imgHost.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
                 e.Handled = true;
-                StackPanel sp = new StackPanel { Width = 200 };
-                AddCtxBtn(sp, _cfg.Lang == "FA" ? "🗑 حذف ویجت گوشی" : "🗑 Remove Phone Widget", delegate
+                bool fa = (_cfg.Lang == "FA");
+                StackPanel sp = new StackPanel { Width = 216 };
+                string wPkgCtx = (!string.IsNullOrEmpty(pin.Provider) && pin.Provider.Contains("/")) ? pin.Provider.Substring(0, pin.Provider.IndexOf('/')) : "";
+                if (!string.IsNullOrEmpty(wPkgCtx))
+                {
+                    AddCtxBtn(sp, fa ? "❐ باز کردن برنامه در پنجره DeX" : "❐ Open App in DeX Window", delegate
+                    {
+                        OnWindowsNotificationClicked(wPkgCtx, pin.Label);
+                    });
+                }
+                AddCtxBtn(sp, fa ? "🔄 تازه‌سازی ویجت" : "🔄 Refresh Widget", delegate
+                {
+                    _companion.RequestWidgetBind(pin.WidgetId, pin.Provider, (int)pin.W, (int)pin.H);
+                });
+                AddCtxBtn(sp, fa ? "⤢ تغییر اندازه (بزرگ‌تر / کوچک‌تر)" : "⤢ Cycle Size (Compact / Medium / Large)", delegate
+                {
+                    if (pin.W < 260) { pin.W = 300; pin.H = 180; }
+                    else if (pin.W < 340) { pin.W = 380; pin.H = 240; }
+                    else { pin.W = 220; pin.H = 130; }
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    RebuildDesktopCanvas(false);
+                    _companion.RequestWidgetBind(pin.WidgetId, pin.Provider, (int)pin.W, (int)pin.H);
+                });
+                AddCtxBtn(sp, fa ? "🗑 حذف ویجت گوشی" : "🗑 Remove Phone Widget", delegate
                 {
                     _companion.RequestWidgetUnbind(pin.WidgetId);
+                    _phoneWidgetFramesCache.Remove(pin.WidgetId);
                     _cfg.DexPhoneWidgets.Remove(pin);
                     ConfigStore.SaveAtomic(_cfgPath, _cfg);
                     RebuildDesktopCanvas(false);
@@ -1374,8 +1986,8 @@ namespace SyncFrame.UI.Windows
                     double nx = Canvas.GetLeft(tile), ny = Canvas.GetTop(tile);
                     if (_cfg.DexGridSnap)
                     {
-                        nx = AppConfig.SnapToDexGrid(nx, 94.0, 28.0);
-                        ny = AppConfig.SnapToDexGrid(ny, 104.0, 174.0);
+                        nx = AppConfig.SnapToDexGrid(nx, 94.0, 32.0);
+                        ny = AppConfig.SnapToDexGrid(ny, 104.0, 28.0);
                         LuminaMotion.AnimateSnapPosition(tile, nx, ny, 190);
                     }
                     item.X = nx; item.Y = ny;
@@ -1446,11 +2058,40 @@ namespace SyncFrame.UI.Windows
 
         private void StepPhoneVolume(int delta)
         {
+            // When audio is routed exclusively to PC, adjust ONLY scrcpy.exe's Windows PC volume (NEVER raise phone speaker!)
+            if (_cfg.AudioRoute == "PC" && _sc != null && _sc.ActiveProcessId > 0)
+            {
+                _pcStreamVol = Math.Max(0.0f, Math.Min(1.0f, _pcStreamVol + (delta > 0 ? 0.06f : -0.06f)));
+                WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, _pcStreamVol);
+                int pcPct = (int)Math.Round(_pcStreamVol * 100.0);
+                _dynamicCenter.ShowVolumeHud(pcPct);
+                return;
+            }
             int next = Math.Max(0, Math.Min(Math.Max(1, _lastQs.VolumeMax), _lastQs.VolumeCur + delta));
             _lastQs.VolumeCur = next;
-            _qsSvc.SetVolume(_target, next);
+            if (!_companion.SetPhoneVolume(next)) _qsSvc.SetVolume(_target, next);
             int pct = (int)Math.Round((next * 100.0) / Math.Max(1, _lastQs.VolumeMax));
-            ShowToast("🔊 " + pct + "%", 1.5);
+            _dynamicCenter.ShowVolumeHud(pct);
+        }
+
+        private void StepPhoneVolumeFromDynamicBar(int delta)
+        {
+            StepPhoneVolume(delta);
+        }
+
+        private void SeekPhoneMediaMs(long posMs)
+        {
+            if (_companion != null && _companion.IsConnected)
+            {
+                _companion.SeekMedia(posMs);
+                _mediaPosSec = posMs / 1000.0;
+                _lastMediaStep = DateTime.UtcNow;
+                UpdateLyricsText();
+            }
+            else
+            {
+                ShowToast(_cfg.Lang == "FA" ? "برای سیک‌بار گوشی، SyncFrame Link را وصل کنید" : "Connect SyncFrame Link for live SeekBar", 2.4);
+            }
         }
 
         private void CaptureScreenshotToClipboard()
@@ -1521,9 +2162,9 @@ namespace SyncFrame.UI.Windows
             if (item.Kind == "System")
             {
                 if (item.PackageName == "SYNCFRAME:Mirror") { NextAction = "Mirror"; Close(); return; }
-                if (item.PackageName == "SYNCFRAME:Audio") { NextAction = "Audio"; Close(); return; }
+                if (item.PackageName == "SYNCFRAME:Audio") { ToggleEmbeddedAudioStudio(); return; }
                 if (item.PackageName == "SYNCFRAME:Webcam") { NextAction = "Webcam"; Close(); return; }
-                if (item.PackageName == "SYNCFRAME:Files") { new FileExplorerWindow(_cfg, _target, _fileSvc).Show(); return; }
+                if (item.PackageName == "SYNCFRAME:Files") { ToggleEmbeddedFileExplorer(); return; }
                 if (item.PackageName == "SYNCFRAME:Settings")
                 {
                     SettingsWindow sw = new SettingsWindow(_cfg, _cfgPath, new DeviceProfiler(_adb), _target);
@@ -1552,7 +2193,7 @@ namespace SyncFrame.UI.Windows
                 if (r.Success && !string.IsNullOrWhiteSpace(r.Output)) { int sl = r.Output.Trim().IndexOf('/'); if (sl > 2) pkg = r.Output.Trim().Substring(0, sl).Trim(); }
                 if (string.IsNullOrEmpty(pkg))
                     pkg = (kind == "dialer") ? "com.google.android.dialer" : ((kind == "contacts") ? "com.google.android.contacts" : "com.google.android.apps.messaging");
-                if (!_handoff.SpawnIndependentAppWindow(_target, pkg, label, _cfg, _dev, _scCaps))
+                if (!_handoff.SpawnIndependentAppWindow(_target, pkg, label, _cfg, _dev, _scCaps, null, UiFactory.AppIconPath, _t.Primary))
                     _adb.RunShellAsync(_target, "am start -a " + intentFallback + " 2>/dev/null || true");
                 Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) _dynamicCenter.UpdateOpenAppsBubble(_handoff.GetOpenAppWindows()); }));
             });
@@ -1581,7 +2222,7 @@ namespace SyncFrame.UI.Windows
             });
             AddCtxBtn(sp, fa ? "↺ بازنشانی چیدمان پیش‌فرض" : "↺ Reset Default Layout", delegate
             {
-                _cfg.DexDesktopItems.Clear(); _cfg.DexWidgets.Clear(); _cfg.EnsureDefaultDexLayout();
+                _cfg.ApplyHarmoniousLuminaLayout(false);
                 ConfigStore.SaveAtomic(_cfgPath, _cfg); RebuildDesktopCanvas(true);
             });
             AddCtxBtn(sp, fa ? "⚡ سوییچ به نوار کلاسیک DeX" : "⚡ Switch to Classic DeX Bar", delegate
@@ -1599,6 +2240,15 @@ namespace SyncFrame.UI.Windows
             AddCtxBtn(sp, fa ? "▶ باز کردن" : "▶ Open " + item.Title, delegate { LaunchDesktopItem(item); });
             if (item.Kind == "App")
             {
+                string curMode = _cfg.ResolveAppWindowMode(item.PackageName);
+                string nextMode = (curMode == "Portrait") ? "Desktop" : "Portrait";
+                AddCtxBtn(sp, nextMode == "Portrait" ? (fa ? "📱 باز کردن در حالت گوشی عمودی (Portrait)" : "📱 Open as Phone Portrait Window") : (fa ? "🖥 باز کردن در حالت دسکتاپ عریض (Flex)" : "🖥 Open as Desktop Wide Window"), delegate
+                {
+                    _cfg.DexAppWindowModes[item.PackageName] = nextMode;
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ShowToast(item.Title + " → " + nextMode, 2.0);
+                    OnWindowsNotificationClicked(item.PackageName, item.Title);
+                });
                 AddCtxBtn(sp, fa ? "🗑 حذف از دسکتاپ" : "🗑 Remove from Desktop", delegate
                 {
                     _cfg.RemoveDexDesktopItem(item.Id); ConfigStore.SaveAtomic(_cfgPath, _cfg); RebuildDesktopCanvas(false);
@@ -1626,7 +2276,7 @@ namespace SyncFrame.UI.Windows
                 Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
                 FontFamily = new FontFamily("Segoe UI, Tahoma")
             };
-            pop.Content = UiFactory.CreateGlassShell(_t, new Thickness(12, 10, 12, 10), content, 18.0, true);
+            pop.Content = UiFactory.CreateHighContrastPopupShell(_t, new Thickness(12, 10, 12, 10), content, 18.0);
             GlassWindowHelper.AttachGlass(pop, _cfg, 18.0);
             pop.Left = Math.Max(Left + 8, Math.Min(Left + ActualWidth - 288, Left + localPt.X));
             pop.Top = Math.Max(Top + 8, Math.Min(Top + ActualHeight - 280, Top + localPt.Y));
@@ -1643,13 +2293,47 @@ namespace SyncFrame.UI.Windows
 
         private void TogglePhoneMediaPlayPause()
         {
+            bool hasActive = (_lastMedia != null && _lastMedia.Active && !string.IsNullOrWhiteSpace(_lastMedia.Title));
             bool wantPlay = !(_lastMedia != null && _lastMedia.IsPlaying);
             if (_lastMedia != null) _lastMedia.IsPlaying = wantPlay;
             _dynamicCenter.UpdateMedia(_lastMedia, _lastCoverImg);
             _widgetHost.UpdateMedia(_lastMedia, _lastCoverImg, GetCurrentLyricTop());
+
             ThreadPool.QueueUserWorkItem(delegate
             {
-                _adb.Shell(_target, wantPlay ? "cmd media_session dispatch play 2>/dev/null || input keyevent 126" : "cmd media_session dispatch pause 2>/dev/null || input keyevent 127", 1500);
+                // First-Click Cold Start Fix: if NO media session is active yet on the phone, wake the preferred
+                // (or first installed) phone music app first so Android registers a MediaSession and starts playing!
+                if (wantPlay && !hasActive)
+                {
+                    string playerPkg = _cfg.AudioPhonePlayerPkg;
+                    if (string.IsNullOrWhiteSpace(playerPkg))
+                    {
+                        try
+                        {
+                            List<AudioPlayerChoice> apps = PlayerPickerService.DetectPhoneMusicApps(_adb, _target);
+                            if (apps != null && apps.Count > 0) playerPkg = apps[0].PathOrPackage;
+                        }
+                        catch { }
+                    }
+                    if (!string.IsNullOrWhiteSpace(playerPkg))
+                    {
+                        _adb.Shell(_target, "monkey -p " + playerPkg + " -c android.intent.category.LAUNCHER 1 2>/dev/null", 1800);
+                        Thread.Sleep(550);
+                    }
+                }
+
+                bool ok = (_companion.IsConnected && _companion.SendMediaControl(wantPlay ? "play" : "pause"));
+                if (!ok || !_companion.HasMediaSessionAccess || !hasActive)
+                {
+                    _adb.Shell(_target, wantPlay ? "cmd media_session dispatch play 2>/dev/null || input keyevent 126" : "cmd media_session dispatch pause 2>/dev/null || input keyevent 127", 1500);
+                }
+
+                if (wantPlay && !hasActive)
+                {
+                    Thread.Sleep(450);
+                    if (_companion.IsConnected) _companion.SendCommand("get_media", null);
+                    Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) PollPhoneAsync(); }));
+                }
             });
         }
 
@@ -1660,7 +2344,7 @@ namespace SyncFrame.UI.Windows
             ShowToast("▶ " + lbl + "...", 2.2);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                bool ok = _handoff.SpawnIndependentAppWindow(_target, pkg, lbl, _cfg, _dev, _scCaps);
+                bool ok = _handoff.SpawnIndependentAppWindow(_target, pkg, lbl, _cfg, _dev, _scCaps, null, UiFactory.AppIconPath, _t.Primary);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (_isClosed) return;
@@ -1813,6 +2497,7 @@ namespace SyncFrame.UI.Windows
                         {
                             try
                             {
+                                GlobalChromaticSyncService.ApplyCoverBytes(r.CoverBytes, np.Title, np.IsPlaying);
                                 using (MemoryStream ms = new MemoryStream(r.CoverBytes))
                                 {
                                     BitmapImage bi = new BitmapImage();

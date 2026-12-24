@@ -25,6 +25,7 @@ namespace SyncFrame.UI.Theme
         public string LuminaRim { get; private set; }
         public string Primary { get; private set; }
         public string PrimaryBeam { get; private set; }
+        public string SecondaryAccent { get; private set; }
         public string OnPrimary { get; private set; }
         public string PrimaryCont { get; private set; }
         public string OnPrimaryCont { get; private set; }
@@ -39,7 +40,7 @@ namespace SyncFrame.UI.Theme
 
         public static ThemeTokens FromConfig(AppConfig cfg, string overrideSeedHex = null)
         {
-            string seed = !string.IsNullOrEmpty(overrideSeedHex) ? overrideSeedHex : ((cfg != null && !string.IsNullOrEmpty(cfg.SeedHex)) ? cfg.SeedHex : "#6750A4");
+            string seed = !string.IsNullOrEmpty(overrideSeedHex) ? overrideSeedHex : GlobalChromaticSyncService.EffectiveSeedHex(cfg);
             bool isGlass = (cfg == null || cfg.Theme != "Material");
             double[] hsl = ColorMath.HexToHsl(seed);
             double h = hsl[0];
@@ -67,6 +68,7 @@ namespace SyncFrame.UI.Theme
                 t.LuminaRim = "#52FFFFFF";
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");
+                t.SecondaryAccent = ColorMath.HslToHex((h + 42.0) % 360.0, Math.Min(0.95, s + 0.10), 0.74, "FF");
                 t.OnPrimary = "#FF050812";
                 t.PrimaryCont = ColorMath.HslToHex(h, Math.Min(0.92, s + 0.08), 0.36, "B4");
                 t.OnPrimaryCont = "#FFFFFFFF";
@@ -98,6 +100,7 @@ namespace SyncFrame.UI.Theme
                 t.LuminaRim = ColorMath.HslToHex(h, 0.36, 0.36, "FF");
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.96, s + 0.16), 0.78, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(0.95, s + 0.12), 0.72, "2A");
+                t.SecondaryAccent = ColorMath.HslToHex((h + 48.0) % 360.0, Math.Min(0.90, s + 0.08), 0.72, "FF");
                 t.OnPrimary = ColorMath.HslToHex(h, 0.70, 0.10, "FF");
                 t.PrimaryCont = ColorMath.HslToHex(h, Math.Min(0.75, s), 0.30, "FF");
                 t.OnPrimaryCont = ColorMath.HslToHex(h, 0.90, 0.92, "FF");

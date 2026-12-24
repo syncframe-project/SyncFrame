@@ -1,22 +1,26 @@
 # Changelog
 
-## v0.1.1 (2026-12-23) — Phase 4 Complete: SyncFrame Link Companion (Real Phone Widgets & 100% Exact Icons), Liquid Frosty Glass, Top/Bottom Dock, 120 DPI Flex Fullscreen & Resilient Audio
-### Critical Fixes & Phase 4 Upgrades
-- **Fixed AppWindow Resize, Blurriness & Telegram 5-Row Density (`ScrcpySessionManager.cs`, `EncoderProfiles.cs`):**
-  - Root cause found in logs: `scrcpy 5.2` exited with code 1 because `--window-width`/`--window-height` cannot be combined with `--flex-display`, forcing fallback to blurry 720p Rescue mode!
-  - Removed `--window-width`/`--window-height` when `--flex-display` is active, set sharp desktop density (**`120 DPI` default**, switchable between **`110 / 120 / 140 / 160 DPI`** in DeX Quick Settings so Telegram shows 12+ chat rows like desktop!), and boosted High desktop bitrate to **`16 Mbps`**.
-- **Fixed Missing Audio on PC (`ScrcpySessionManager.cs`, `DexWorkspaceWindow.cs`, `AudioStudioWindow.cs`):**
-  - Replaced brittle `--audio-source=output --audio-bit-rate=...` with unified 3-tier **`BuildAudioStreamPlan`** (`native default -> playback+dup -> raw PCM`), raised Wi-Fi probe to `1800ms`, and wired automatic audio Watchdog recovery in DeX!
-- **Fixed Audio Studio Auto-Switching to PC Mode (`AudioStudioWindow.cs`):**
-  - In `Phone Live` mode, clicking any track/Play NEVER silently switches to PC Mode — it prompts via themed dialog first and stays on Phone Live unless explicitly confirmed!
-- **True Liquid Frosty Glass (`UiFactory.cs`, `ThemeTokens.cs`):**
-  - Removed the diagonal gradient streak & dark band behind Frosty Glass windows, replacing it with a clean, uniform frost tint and delicate top-rim specular highlight.
-- **Top / Bottom 3-Capsule Dock Position (`DexWorkspaceWindow.cs`):**
-  - Switch all 3 floating DeX capsules between **Bottom** and **Top** in Quick Settings or Right-Click menu (morphing sheets & Lyrics Capsule adapt automatically!).
-- **In-Place Morphing Active App Circle → Capsule (`DexDynamicCenter.cs`):**
-  - Hovering over the Active App Circle beside the Dynamic Bar smoothly expands **the circle itself** horizontally into a unified glass capsule displaying all open app icons (left-click to focus, right-click to close) and contracts seamlessly back on leave!
-- **Phase 4 — Optional Android Companion App (`companion/`) + GitHub Actions Auto-APK Workflow (`.github/workflows/build-companion-apk.yml`) + Windows Bridge (`CompanionBridgeService.cs`):**
-  - Complete Kotlin Android project (`com.syncframe.link`) built automatically on GitHub Actions into `SyncFrameLink.apk` (zero Android Studio required!).
-  - Delivers **100% exact native Android `PackageManager` app icons** + **Real Android Phone Widgets (`AppWidgetHost`)** rendered live on the DeX Desktop with click forwarding!
-  - Tightened zero-APK fallback icon filter so random obfuscated drawables are never shown as wrong app icons.
-- **130 Compiled C# Unit Tests Passing (`130 Passed, 0 Failed`).**
+## v0.2.0 (2026-12-24) — Lumina Frame Stable Release: True Contour Glass Lighting, Branded Lumina App Windows, 3-Feather Glass Wallpaper & Hybrid Next-Gen Architecture (195 Unit Tests)
+### Major Highlights & Fixes in `v0.2.0`
+- **True Optical Contour-Emission Glass Lighting (`LuminaGlassAtmosphere.cs`, `app/assets/dex_wp_*_mask.png`):**
+  - Completely redesigned wallpaper lighting from the ground up — removed all rotated/fixed rectangles that caused diagonal edge cutoff artifacts.
+  - Added exact **zero-border-bleed glass-line emission alpha masks** (`dex_wp_logo_mask.png`, `dex_wp_rose_mask.png`, `dex_wp_feather_mask.png`) so moving Primary + Complementary album-cover colors & a traveling specular catchlight **genuinely radiate out of the exact glass contours** of each wallpaper, fading seamlessly to pure obsidian at every border!
+- **Minimalist 3-Feather Blown-Glass Wallpaper Redesign (`app/assets/dex_wp_feather.jpg`):**
+  - Replaced with a studio-grade sculptural composition of 3 floating blown-glass feathers (foreground hero plume + 2 depth-of-field bokeh companion feathers) harmonizing with the SyncFrame Glass Logo and Crystal Rose wallpapers.
+- **SyncFrame Icon & Lumina Dark Window Chrome on ALL Android App Windows (`Win32Native.cs`, `AppHandoffService.cs`, `ScrcpySessionManager.cs`):**
+  - Every opened DeX app window and Mirror window now automatically replaces the generic green Android SDL icon with **`SyncFrame.ico`** and applies **Windows 11/10 Lumina Dark Obsidian Titlebar + Rounded Corners + Live Music-Synced Accent Border**!
+- **Toggle-to-Close File Explorer & Audio Studio (`DexWorkspaceWindow.cs`):**
+  - Clicking File Explorer or Audio Studio in DeX opens the floating window once and clicking again cleanly closes it (zero duplicate windows).
+- **First-Click Cold-Start Play Fix in DeX (`DexWorkspaceWindow.cs`):**
+  - Clicking Play in DeX when no media session is active yet now auto-wakes the user's preferred (or first installed) phone music app and starts playback on the very first click.
+- **Lean, Themed Android AppWidget Bridge (`WidgetHostBridge.kt`):**
+  - Removed redundant code, wrapped `AppWidgetHostView` inflation in a `ContextThemeWrapper` (prevents `InflateException` on Material3 widgets inside a Service), routed all outgoing frames via FIFO `sendExecutor`, and reports explicit bind/overlay diagnostics.
+- **Stage 3 Core Protocol (`WorkspaceStateSnapshot.cs`, `SyncFrameCoreBridge.cs`) & Stage 4 Hybrid C# + WebView2 Pilot (`next-gen/lumina-webview/`):**
+  - Clean UI-agnostic JSON protocol + 60 FPS GPU `backdrop-filter` WebView2 pilot ready alongside the production native WPF app.
+- **195 Compiled C# Unit Tests Passing (`195 Passed, 0 Failed`).**
+
+## v0.1.1 (2026-12-23) — Lumina Frame DeX, SyncFrame Link Companion & Chromatic Sync
+- 3-Capsule Floating DeX Dock, 14 Built-in Widgets, Android-Style Grid App Drawer, Live Phone SeekBar & Direct Lyric-Tap Seek, WASAPI PC Volume Scroll, Safe Disconnect & 0% Idle Battery Auto-Sleep, Node 24 GitHub Actions APK builder.
+
+## v0.1.0 (2026-12-23) — Initial Public Release
+- Native C# WPF Zero-VS Core, Instant Zero-Battery Two-Way Clipboard Tunnel, Mirror, Webcam, Sync & Pro Audio Studio.

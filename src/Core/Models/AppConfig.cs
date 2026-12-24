@@ -117,6 +117,8 @@ namespace SyncFrame.Core.Models
 
     public class AppConfig
     {
+        public const double DexCenterAnchorX = -9999.0;
+
         public int ConfigVersion { get; set; }
         public string Lang { get; set; }
         public string Theme { get; set; }
@@ -144,6 +146,8 @@ namespace SyncFrame.Core.Models
         public double DexWallpaperDim { get; set; }
         public bool DexGridSnap { get; set; }
         public bool DexTaskbarAutoHide { get; set; }
+        public bool GlobalMusicColorSync { get; set; }
+        public bool DexGlassLightMotion { get; set; }
         public string DexWorkspaceDockPos { get; set; } // "Bottom" | "Top"
         public int DexAppDpi { get; set; }              // 110 | 120 | 140 | 160
         public string DexAiEngine { get; set; }        // "Gemini" | "Perplexity" | "ChatGPT"
@@ -174,12 +178,13 @@ namespace SyncFrame.Core.Models
         public List<DexWidgetConfig> DexWidgets { get; set; }
         public List<DexTodoItem> DexTodoItems { get; set; }
         public List<DexPhoneWidgetPin> DexPhoneWidgets { get; set; }
+        public Dictionary<string, string> DexAppWindowModes { get; set; } // pkg -> "Desktop" | "Portrait"
         public Dictionary<string, DeviceProfileEntry> DeviceProfiles { get; set; }
         public Dictionary<string, SavedWindowPos> WinPositions { get; set; }
 
         public AppConfig()
         {
-            ConfigVersion = 8;
+            ConfigVersion = 11;
             Lang = "EN";
             Theme = "Glass";
             SeedHex = "#6750A4";
@@ -203,11 +208,13 @@ namespace SyncFrame.Core.Models
             DeskBarAutoHide = true;
             DeskModeStyle = "Workspace";
             DexWallpaper = "DEFAULT";
-            DexWallpaperDim = 0.16;
+            DexWallpaperDim = 0.08;
             DexGridSnap = true;
             DexTaskbarAutoHide = false;
+            GlobalMusicColorSync = true;
+            DexGlassLightMotion = true;
             DexWorkspaceDockPos = "Bottom";
-            DexAppDpi = 120;
+            DexAppDpi = 160;
             DexAiEngine = "Gemini";
             DexNoteText = "";
             DexPhotoFramePath = "";
@@ -218,7 +225,7 @@ namespace SyncFrame.Core.Models
             WebcamBorderless = false;
             WebcamObsAuto = false;
             AudioMusicRoot = "AUTO";
-            AudioPlayOnPc = true;
+            AudioPlayOnPc = false;
             AudioDynamicCoverTheme = true;
             AudioVolume = 0.78;
             AudioLibOpen = true;
@@ -236,6 +243,7 @@ namespace SyncFrame.Core.Models
             DexWidgets = new List<DexWidgetConfig>();
             DexTodoItems = new List<DexTodoItem>();
             DexPhoneWidgets = new List<DexPhoneWidgetPin>();
+            DexAppWindowModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             DeviceProfiles = new Dictionary<string, DeviceProfileEntry>(StringComparer.OrdinalIgnoreCase);
             WinPositions = new Dictionary<string, SavedWindowPos>(StringComparer.OrdinalIgnoreCase);
         }
@@ -275,6 +283,24 @@ namespace SyncFrame.Core.Models
                 if (string.IsNullOrWhiteSpace(DexAiEngine)) DexAiEngine = "Gemini";
                 ConfigVersion = 8;
             }
+            if (ConfigVersion < 9)
+            {
+                AudioPlayOnPc = false; // Always default to Phone Live streaming; user confirms explicitly to cache on PC!
+                ConfigVersion = 9;
+            }
+            if (ConfigVersion < 10)
+            {
+                GlobalMusicColorSync = true;
+                DexGlassLightMotion = true;
+                DexWallpaper = "DEFAULT";
+                DexWallpaperDim = 0.08;
+                ConfigVersion = 10;
+            }
+            if (ConfigVersion < 11)
+            {
+                ApplyHarmoniousLuminaLayout(true);
+                ConfigVersion = 11;
+            }
             if (Lang != "FA" && Lang != "EN") Lang = "EN";
             if (Theme != "Glass" && Theme != "Material") Theme = "Glass";
             if (string.IsNullOrEmpty(SeedHex) || !SeedHex.StartsWith("#") || SeedHex.Length != 7) SeedHex = "#6750A4";
@@ -290,8 +316,9 @@ namespace SyncFrame.Core.Models
             if (DexNoteText == null) DexNoteText = "";
             if (DexPhotoFramePath == null) DexPhotoFramePath = "";
             if (DexWorkspaceDockPos != "Top" && DexWorkspaceDockPos != "Bottom") DexWorkspaceDockPos = "Bottom";
-            if (DexAppDpi < 100 || DexAppDpi > 240) DexAppDpi = 120;
+            if (DexAppDpi < 100 || DexAppDpi > 280) DexAppDpi = 160;
             if (DexPhoneWidgets == null) DexPhoneWidgets = new List<DexPhoneWidgetPin>();
+            if (DexAppWindowModes == null) DexAppWindowModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (WebcamFacing != "front" && WebcamFacing != "back") WebcamFacing = "back";
             if (string.IsNullOrEmpty(WebcamSize)) WebcamSize = "1920x1080";
             if (WebcamFps != 24 && WebcamFps != 30 && WebcamFps != 60) WebcamFps = 30;
@@ -320,38 +347,81 @@ namespace SyncFrame.Core.Models
             return offset + (idx * cell);
         }
 
+        public void ApplyHarmoniousLuminaLayout(bool preservePinnedUserApps)
+        {
+            if (DexDesktopItems == null) DexDesktopItems = new List<DexDesktopItem>();
+            List<DexDesktopItem> keptApps = new List<DexDesktopItem>();
+            if (preservePinnedUserApps)
+            {
+                for (int i = 0; i < DexDesktopItems.Count; i++)
+                {
+                    if (DexDesktopItems[i] != null && DexDesktopItems[i].Kind == "App") keptApps.Add(DexDesktopItems[i]);
+                }
+            }
+            DexDesktopItems.Clear();
+
+            // Sleek 2-Column x 4-Row Vertical Rail on the Left Flank (leaves lower-center Glass Logo/Rose/Feather 100% open!)
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_mirror",   Kind = "System", Title = "Mirror",   PackageName = "SYNCFRAME:Mirror",   IconKey = "Mirror",   AccentHex = "#FF2563EB", X = 32,  Y = 28 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_audio",    Kind = "System", Title = "Audio",    PackageName = "SYNCFRAME:Audio",    IconKey = "Audio",    AccentHex = "#FF7C3AED", X = 126, Y = 28 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_files",    Kind = "System", Title = "Files",    PackageName = "SYNCFRAME:Files",    IconKey = "Folder",   AccentHex = "#FF0EA5E9", X = 32,  Y = 132 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_webcam",   Kind = "System", Title = "Webcam",   PackageName = "SYNCFRAME:Webcam",   IconKey = "Camera",   AccentHex = "#FF10B981", X = 126, Y = 132 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_calls",    Kind = "System", Title = "Phone",    PackageName = "SYNCFRAME:Calls",    IconKey = "Phone",    AccentHex = "#FF0284C7", X = 32,  Y = 236 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_contacts", Kind = "System", Title = "Contacts", PackageName = "SYNCFRAME:Contacts", IconKey = "Contacts", AccentHex = "#FF3B82F6", X = 126, Y = 236 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_sms",      Kind = "System", Title = "Messages", PackageName = "SYNCFRAME:Sms",      IconKey = "Sms",      AccentHex = "#FF06B6D4", X = 32,  Y = 340 });
+            DexDesktopItems.Add(new DexDesktopItem { Id = "sys_settings", Kind = "System", Title = "Settings", PackageName = "SYNCFRAME:Settings", IconKey = "Settings", AccentHex = "#FF64748B", X = 126, Y = 340 });
+
+            for (int i = 0; i < keptApps.Count; i++)
+            {
+                DexDesktopItem a = keptApps[i];
+                int slot = 8 + i;
+                int col = (slot < 12) ? (slot % 2) : (2 + ((slot - 12) / 6));
+                int row = (slot < 12) ? (slot / 2) : ((slot - 12) % 6);
+                a.X = 32 + (col * 94);
+                a.Y = 28 + (row * 104);
+                DexDesktopItems.Add(a);
+            }
+
+            if (DexWidgets == null) DexWidgets = new List<DexWidgetConfig>();
+            DexWidgets.Clear();
+            EnsureDefaultDexLayout();
+        }
+
         public void EnsureDefaultDexLayout()
         {
             if (DexDesktopItems == null) DexDesktopItems = new List<DexDesktopItem>();
             if (DexDesktopItems.Count == 0)
             {
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_mirror",   Kind = "System", Title = "Mirror",   PackageName = "SYNCFRAME:Mirror",   IconKey = "Mirror",   AccentHex = "#FF2563EB", X = 28,  Y = 174 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_audio",    Kind = "System", Title = "Audio",    PackageName = "SYNCFRAME:Audio",    IconKey = "Audio",    AccentHex = "#FF7C3AED", X = 122, Y = 174 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_files",    Kind = "System", Title = "Files",    PackageName = "SYNCFRAME:Files",    IconKey = "Folder",   AccentHex = "#FF0EA5E9", X = 216, Y = 174 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_webcam",   Kind = "System", Title = "Webcam",   PackageName = "SYNCFRAME:Webcam",   IconKey = "Camera",   AccentHex = "#FF10B981", X = 310, Y = 174 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_calls",    Kind = "System", Title = "Phone",    PackageName = "SYNCFRAME:Calls",    IconKey = "Phone",    AccentHex = "#FF0284C7", X = 28,  Y = 278 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_contacts", Kind = "System", Title = "Contacts", PackageName = "SYNCFRAME:Contacts", IconKey = "Contacts", AccentHex = "#FF3B82F6", X = 122, Y = 278 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_sms",      Kind = "System", Title = "Messages", PackageName = "SYNCFRAME:Sms",      IconKey = "Sms",      AccentHex = "#FF06B6D4", X = 216, Y = 278 });
-                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_settings", Kind = "System", Title = "Settings", PackageName = "SYNCFRAME:Settings", IconKey = "Settings", AccentHex = "#FF64748B", X = 310, Y = 278 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_mirror",   Kind = "System", Title = "Mirror",   PackageName = "SYNCFRAME:Mirror",   IconKey = "Mirror",   AccentHex = "#FF2563EB", X = 32,  Y = 28 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_audio",    Kind = "System", Title = "Audio",    PackageName = "SYNCFRAME:Audio",    IconKey = "Audio",    AccentHex = "#FF7C3AED", X = 126, Y = 28 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_files",    Kind = "System", Title = "Files",    PackageName = "SYNCFRAME:Files",    IconKey = "Folder",   AccentHex = "#FF0EA5E9", X = 32,  Y = 132 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_webcam",   Kind = "System", Title = "Webcam",   PackageName = "SYNCFRAME:Webcam",   IconKey = "Camera",   AccentHex = "#FF10B981", X = 126, Y = 132 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_calls",    Kind = "System", Title = "Phone",    PackageName = "SYNCFRAME:Calls",    IconKey = "Phone",    AccentHex = "#FF0284C7", X = 32,  Y = 236 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_contacts", Kind = "System", Title = "Contacts", PackageName = "SYNCFRAME:Contacts", IconKey = "Contacts", AccentHex = "#FF3B82F6", X = 126, Y = 236 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_sms",      Kind = "System", Title = "Messages", PackageName = "SYNCFRAME:Sms",      IconKey = "Sms",      AccentHex = "#FF06B6D4", X = 32,  Y = 340 });
+                DexDesktopItems.Add(new DexDesktopItem { Id = "sys_settings", Kind = "System", Title = "Settings", PackageName = "SYNCFRAME:Settings", IconKey = "Settings", AccentHex = "#FF64748B", X = 126, Y = 340 });
             }
 
             if (DexWidgets == null) DexWidgets = new List<DexWidgetConfig>();
             if (DexTodoItems == null) DexTodoItems = new List<DexTodoItem>();
-            // 14 Diverse Lumina Frame Widgets across Circle, Pill, Square, Wide & Tall forms!
-            EnsureWidget("SearchGoogle",     true,    28,   24);
-            EnsureWidget("SearchAI",         true,    28,   78);
-            EnsureWidget("AnalogClock",      true,  -216,   24);
-            EnsureWidget("BatteryRing",      true,  -216,  222);
-            EnsureWidget("DigitalStatus",    false, -276,  222);
-            EnsureWidget("Calendar",         false, -288,  222);
-            EnsureWidget("QuickToggles",     false,  438,   24);
-            EnsureWidget("DeviceStorage",    false,  438,  124);
-            EnsureWidget("QuickNotes",       false, -296, -310);
-            EnsureWidget("TodoList",         false, -296, -320);
-            EnsureWidget("ClipboardHistory", false,  438, -264);
-            EnsureWidget("MusicCard",        false,   28, -224);
-            EnsureWidget("MusicSquare",      false,  438, -286);
-            EnsureWidget("PhotoFrame",       false, -236, -298);
+            // Harmonious Lumina Gallery Layout (frames the lower-center Glass Wallpaper cleanly!):
+            // - Top-Center:  Unified Lumina Search Pill (Google + AI Switcher)
+            // - Top-Right:   Analog Clock (Circle)
+            // - Mid-Right:   Battery & Temp Ring (aligned directly under Clock)
+            // - Lower-Right: Wide Music & Lyrics Card (syncs live with cover caustics!)
+            EnsureWidget("SearchGoogle",     true,  DexCenterAnchorX,   26);
+            EnsureWidget("AnalogClock",      true,  -204,   26);
+            EnsureWidget("BatteryRing",      true,  -192,  214);
+            EnsureWidget("MusicCard",        true,  -342, -210);
+            EnsureWidget("SearchAI",         false, DexCenterAnchorX,   82);
+            EnsureWidget("DigitalStatus",    false, -268,  214);
+            EnsureWidget("Calendar",         false, -278,  214);
+            EnsureWidget("QuickToggles",     false,   32, -168);
+            EnsureWidget("DeviceStorage",    false,   32, -268);
+            EnsureWidget("QuickNotes",       false, -280, -340);
+            EnsureWidget("TodoList",         false, -280, -360);
+            EnsureWidget("ClipboardHistory", false,   32, -286);
+            EnsureWidget("MusicSquare",      false, -206, -266);
+            EnsureWidget("PhotoFrame",       false,  234,   28);
         }
 
         private void EnsureWidget(string id, bool defaultVisible, double defaultX, double defaultY)
@@ -382,13 +452,14 @@ namespace SyncFrame.Core.Models
                 if (string.Equals(DexDesktopItems[i].PackageName, packageName, StringComparison.OrdinalIgnoreCase))
                     return DexDesktopItems[i];
             }
-            double sx = 28, sy = 382;
+            double sx = 32, sy = 444;
             for (int slot = 0; slot < 48; slot++)
             {
-                int col = slot % 4;
-                int row = slot / 4;
-                double cx = 28 + (col * 94);
-                double cy = 174 + (row * 104);
+                // Fill clean 2-column left rail first (rows 0..5), then expand rightward — keeps center glass art unobstructed!
+                int col = (slot < 12) ? (slot % 2) : (2 + ((slot - 12) / 6));
+                int row = (slot < 12) ? (slot / 2) : ((slot - 12) % 6);
+                double cx = 32 + (col * 94);
+                double cy = 28 + (row * 104);
                 bool occupied = false;
                 for (int j = 0; j < DexDesktopItems.Count; j++)
                 {
@@ -420,6 +491,26 @@ namespace SyncFrame.Core.Models
             if (DexDesktopItems == null || string.IsNullOrWhiteSpace(id)) return false;
             int removed = DexDesktopItems.RemoveAll(delegate(DexDesktopItem it) { return string.Equals(it.Id, id, StringComparison.OrdinalIgnoreCase); });
             return removed > 0;
+        }
+
+        public string ResolveAppWindowMode(string packageName)
+        {
+            if (string.IsNullOrWhiteSpace(packageName)) return "Desktop";
+            if (DexAppWindowModes != null)
+            {
+                string saved;
+                if (DexAppWindowModes.TryGetValue(packageName, out saved) && (saved == "Portrait" || saved == "Desktop"))
+                    return saved;
+            }
+            string low = packageName.ToLowerInvariant();
+            // Common portrait-locked mobile apps (prevent broken oversized text wrapping like "Lib-ert" in landscape!)
+            if (low.Contains("soundcore") || low.Contains("anker") || low.Contains("instagram") ||
+                low.Contains("snapchat") || low.Contains("tiktok") || low.Contains("authenticator") ||
+                low.Contains("baam") || low.Contains("blubank") || low.Contains("bank") || low.Contains("wallet"))
+            {
+                return "Portrait";
+            }
+            return "Desktop";
         }
 
         public static string PickAppAccentHex(string pkg)

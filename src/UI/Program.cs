@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.1.1";
+        public const string AppVersion = "v0.2.0";
 
         [STAThread]
         public static void Main()
@@ -45,7 +45,8 @@ namespace SyncFrame.UI
                 Application app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 UiFactory.LoadAppIcon(icoPath);
-                UiFactory.ApplyGlobalThemeStyles(app, ThemeTokens.FromConfig(cfg));
+                GlobalChromaticSyncService.Configure(cfg, app.Dispatcher);
+            UiFactory.ApplyGlobalThemeStyles(app, ThemeTokens.FromConfig(cfg));
                 app.DispatcherUnhandledException += delegate(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
                 {
                     AppLogger.Exception("Dispatcher", e.Exception);
@@ -137,7 +138,22 @@ namespace SyncFrame.UI
 
                         // Global Automatic Two-Way Clipboard Sync across ALL modes (DeX, Mirror, Webcam, Sync, Audio)!
                         using (SyncFrame.Services.GlobalClipboardSyncManager clipMgr = new SyncFrame.Services.GlobalClipboardSyncManager(adb, cfg, target, scCaps != null ? scCaps.Version : "3.1", app.Dispatcher))
+                        using (SyncFrame.Services.CompanionBridgeService compBridge = new SyncFrame.Services.CompanionBridgeService(adb, target, appDir, true))
                         {
+                            compBridge.MediaStateReceived += delegate(SyncFrame.Services.CompanionMediaState ms)
+                            {
+                                if (ms == null) return;
+                                if (!ms.Active) { GlobalChromaticSyncService.SetPlayingState(false); return; }
+                                if (ms.HasNewArt && ms.ArtBytes != null && ms.ArtBytes.Length > 128)
+                                {
+                                    GlobalChromaticSyncService.ApplyCoverBytes(ms.ArtBytes, (ms.PackageName ?? "") + "|" + (ms.Title ?? ""), ms.IsPlaying);
+                                }
+                                else
+                                {
+                                    GlobalChromaticSyncService.SetPlayingState(ms.IsPlaying);
+                                }
+                            };
+                            compBridge.StartBridgeAndWakeCompanion();
                         if (mode == "Desktop")
                         {
                             SyncFrame.Services.WindowsNotificationBridge.ResetSession();

@@ -50,7 +50,7 @@ namespace SyncFrame.UI.Dex
     public class DexWidgetHost
     {
         private readonly AppConfig _cfg;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
         private readonly DeviceCapabilities _dev;
         private readonly DexWidgetCallbacks _cb;
 
@@ -91,10 +91,13 @@ namespace SyncFrame.UI.Dex
         private Button _musSqPlay;
 
         private ImageSource _lastCoverRef;
+        private readonly List<Border> _liveWidgetBorders = new List<Border>();
+        private string _activePrimaryHex = "#FF38BDF8";
+        private string _activeSecondaryHex = "#FF8B5CF6";
 
         public static readonly DexWidgetCatalogItem[] Catalog = new DexWidgetCatalogItem[]
         {
-            new DexWidgetCatalogItem { Id = "SearchGoogle",     TitleEn = "Google Search Bar",      TitleFa = "نوار جستجوی گوگل",           ShapeTag = "Pill",   IconKey = "Scan" },
+            new DexWidgetCatalogItem { Id = "SearchGoogle",     TitleEn = "Lumina Omni-Search Bar", TitleFa = "نوار جستجوی یکپارچه (گوگل + AI)", ShapeTag = "Pill", IconKey = "Scan" },
             new DexWidgetCatalogItem { Id = "SearchAI",         TitleEn = "Ask AI Capsule",         TitleFa = "کپسول هوش مصنوعی",           ShapeTag = "Pill",   IconKey = "Wizard" },
             new DexWidgetCatalogItem { Id = "AnalogClock",      TitleEn = "Analog Clock",           TitleFa = "ساعت آنالوگ گرد",            ShapeTag = "Circle", IconKey = "Clock" },
             new DexWidgetCatalogItem { Id = "BatteryRing",      TitleEn = "Battery & Temp Ring",    TitleFa = "حلقه باتری و دما",           ShapeTag = "Square", IconKey = "Battery" },
@@ -129,6 +132,40 @@ namespace SyncFrame.UI.Dex
             _musWideCov = null; _musWideTitle = null; _musWideArtist = null; _musWideLyr = null; _musWidePlay = null;
             _musSqCov = null; _musSqTitle = null; _musSqPlay = null;
             _lastCoverRef = null;
+            _liveWidgetBorders.Clear();
+        }
+
+        public void ApplyChromaticAccent(string primaryHex, string secondaryHex, ThemeTokens updatedTokens = null)
+        {
+            if (string.IsNullOrWhiteSpace(primaryHex)) return;
+            if (updatedTokens != null) _t = updatedTokens;
+            else _t = ThemeTokens.FromConfig(_cfg, primaryHex);
+            _activePrimaryHex = primaryHex;
+            _activeSecondaryHex = string.IsNullOrWhiteSpace(secondaryHex) ? ColorMath.ComplementaryHex(primaryHex, 42.0) : secondaryHex;
+            try
+            {
+                byte pr, pg, pb, sr, sg, sb;
+                ColorMath.ParseRgb(_activePrimaryHex, out pr, out pg, out pb);
+                ColorMath.ParseRgb(_activeSecondaryHex, out sr, out sg, out sb);
+                LinearGradientBrush rim = new LinearGradientBrush(
+                    Color.FromArgb(0x88, pr, pg, pb),
+                    Color.FromArgb(0x40, sr, sg, sb),
+                    new Point(0, 0), new Point(1, 1));
+                rim.Freeze();
+                SolidColorBrush priBrush = ThemeTokens.BrushOf(_t.Primary);
+
+                for (int i = 0; i < _liveWidgetBorders.Count; i++)
+                {
+                    if (_liveWidgetBorders[i] != null) _liveWidgetBorders[i].BorderBrush = rim;
+                }
+                if (_handSec != null) _handSec.Stroke = priBrush;
+                if (_batSrc != null) _batSrc.Foreground = priBrush;
+                if (_storFill != null) _storFill.Background = priBrush;
+                if (_musWideLyr != null) _musWideLyr.Foreground = priBrush;
+                if (_musWidePlay != null) _musWidePlay.Background = priBrush;
+                if (_musSqPlay != null) _musSqPlay.Background = priBrush;
+            }
+            catch { }
         }
 
         public FrameworkElement BuildWidget(DexWidgetConfig wc)
@@ -289,39 +326,68 @@ namespace SyncFrame.UI.Dex
         // ---------------------------------------------------------------------
         private Border WrapLuminaWidget(UIElement child, double outerRadius, Thickness pad)
         {
-            return new Border
+            Border bd = new Border
             {
                 CornerRadius = new CornerRadius(outerRadius),
                 Padding = pad,
-                Background = ThemeTokens.BrushOf(_t.SurfaceElevated ?? "#940D1426"),
-                BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#52FFFFFF"),
+                Background = ThemeTokens.BrushOf(_t.SurfaceElevated ?? "#880B1222"),
+                BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#4CFFFFFF"),
                 BorderThickness = new Thickness(1.0),
                 Cursor = Cursors.SizeAll,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 4, Opacity = 0.40 },
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 4, Opacity = 0.42 },
                 Child = child
             };
+            _liveWidgetBorders.Add(bd);
+            return bd;
         }
 
         private FrameworkElement BuildGoogleSearchWidget(bool fa)
         {
-            Grid g = new Grid { Width = 368, Height = 40 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            // Unified Lumina Omni-Search Pill (Top-Center Hero!): 1-click toggle between Google & AI (Gemini / Perplexity / ChatGPT)!
+            Grid g = new Grid { Width = 448, Height = 44 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
 
-            TextBlock gLogo = new TextBlock { Text = "G", Foreground = ThemeTokens.BrushOf("#FF60A5FA"), FontSize = 17, FontWeight = FontWeights.ExtraBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(gLogo, 0); g.Children.Add(gLogo);
+            string activeEngine = "Google"; // "Google" | "Gemini" | "Perplexity" | "ChatGPT"
+            Button engPill = UiFactory.CreatePillButton("G  Google", "#30FFFFFF", "#FFFFFFFF", 28, 14, 9.2);
+            engPill.Padding = new Thickness(10, 0, 10, 0);
+            engPill.Margin = new Thickness(4, 0, 8, 0);
+            engPill.ToolTip = fa ? "کلیک برای تغییر موتور جستجو (Google / Gemini / Perplexity / ChatGPT)" : "Click to switch search engine (Google / Gemini / Perplexity / ChatGPT)";
 
-            string ph = fa ? "جستجو در گوگل..." : "Search Google...";
+            string ph = fa ? "جستجو در گوگل یا پرسش از هوش مصنوعی..." : "Search Google or ask AI...";
             TextBox tb = CreatePlaceholderBox(ph);
-            tb.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) LaunchSearchUrl("https://www.google.com/search?q=", tb, ph); };
+
+            Action runOmni = delegate
+            {
+                string q = (tb.Text ?? "").Trim();
+                if (string.IsNullOrEmpty(q) || q == ph) return;
+                string url;
+                if (activeEngine == "Gemini") url = "https://gemini.google.com/app?q=" + Uri.EscapeDataString(q);
+                else if (activeEngine == "Perplexity") url = "https://www.perplexity.ai/search?q=" + Uri.EscapeDataString(q);
+                else if (activeEngine == "ChatGPT") url = "https://chatgpt.com/?q=" + Uri.EscapeDataString(q);
+                else url = "https://www.google.com/search?q=" + Uri.EscapeDataString(q);
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                tb.Text = ph; tb.Foreground = ThemeTokens.BrushOf("#B0E2E8F0");
+            };
+
+            engPill.Click += delegate
+            {
+                if (activeEngine == "Google") { activeEngine = "Gemini"; engPill.Content = "✦ Gemini"; engPill.Background = ThemeTokens.BrushOf("#446750A4"); }
+                else if (activeEngine == "Gemini") { activeEngine = "Perplexity"; engPill.Content = "✦ Perplexity"; engPill.Background = ThemeTokens.BrushOf("#440EA5E9"); }
+                else if (activeEngine == "Perplexity") { activeEngine = "ChatGPT"; engPill.Content = "✦ ChatGPT"; engPill.Background = ThemeTokens.BrushOf("#4410B981"); }
+                else { activeEngine = "Google"; engPill.Content = "G  Google"; engPill.Background = ThemeTokens.BrushOf("#30FFFFFF"); }
+            };
+
+            tb.KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter) runOmni(); };
+            Grid.SetColumn(engPill, 0); g.Children.Add(engPill);
             Grid.SetColumn(tb, 1); g.Children.Add(tb);
 
-            Button bGo = UiFactory.CreateIconButton("Scan", 12, "#FFE2E8F0", "Transparent", 26, fa ? "جستجو" : "Search");
-            bGo.Click += delegate { LaunchSearchUrl("https://www.google.com/search?q=", tb, ph); };
+            Button bGo = UiFactory.CreateIconButton("Scan", 13, "#FFE2E8F0", "#22FFFFFF", 28, fa ? "جستجو" : "Search");
+            bGo.Click += delegate { runOmni(); };
             Grid.SetColumn(bGo, 2); g.Children.Add(bGo);
 
-            return WrapLuminaWidget(g, 20.0, new Thickness(4, 0, 4, 0));
+            return WrapLuminaWidget(g, 22.0, new Thickness(4, 0, 5, 0));
         }
 
         private FrameworkElement BuildAiSearchWidget(bool fa)
@@ -822,21 +888,21 @@ namespace SyncFrame.UI.Dex
         public UIElement BuildWidgetGalleryContent()
         {
             bool fa = (_cfg.Lang == "FA");
-            StackPanel root = new StackPanel { Width = 548 };
+            StackPanel root = new StackPanel { Width = 560 };
             root.Children.Add(new TextBlock
             {
-                Text = fa ? "🧩 گالری ویجت‌های Lumina Frame (۱۴ ویجت متنوع و قابل جابه‌جایی)" : "🧩 Lumina Frame Widget Gallery (14 Draggable Widgets)",
+                Text = fa ? "🧩 گالری ویجت‌های Lumina Frame (پیش‌نمایش زنده ۱۴ ویجت)" : "🧩 Lumina Frame Widget Gallery (14 Visual Previews)",
                 Foreground = Brushes.White,
-                FontSize = 13.6,
+                FontSize = 13.4,
                 FontWeight = FontWeights.Bold,
-                Margin = new Thickness(2, 0, 2, 4)
+                Margin = new Thickness(2, 0, 2, 3)
             });
             root.Children.Add(new TextBlock
             {
-                Text = fa ? "هر ویجت را فعال کن و با کشیدن روی دسکتاپ در جای دلخواه قرار بده." : "Toggle any widget on and drag it freely anywhere on your DeX workspace.",
+                Text = fa ? "روی هر پیش‌نمایش کلیک کن تا روی دسکتاپ اضافه یا حذف شود." : "Click any widget preview to toggle it onto your DeX workspace.",
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
-                FontSize = 9.8,
-                Margin = new Thickness(2, 0, 2, 10)
+                FontSize = 9.4,
+                Margin = new Thickness(2, 0, 2, 8)
             });
 
             WrapPanel grid = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
@@ -846,59 +912,61 @@ namespace SyncFrame.UI.Dex
                 DexWidgetConfig wc = _cfg.GetWidgetConfig(item.Id);
                 bool active = (wc != null && wc.Visible);
 
-                Grid cardGrid = new Grid();
-                cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
-                cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                Border ico = new Border
+                StackPanel cardSp = new StackPanel();
+                Border previewStage = new Border
                 {
-                    Width = 30, Height = 30, CornerRadius = new CornerRadius(10),
-                    Background = ThemeTokens.BrushOf(active ? _t.Primary : _t.SurfaceHigh),
-                    Child = VectorIcons.Create(item.IconKey, 15, active ? _t.OnPrimary : _t.OnSurface)
+                    Height = 64,
+                    CornerRadius = new CornerRadius(11),
+                    Background = ThemeTokens.GradientOf("#28080D1A", "#38121D36"),
+                    BorderBrush = ThemeTokens.BrushOf("#24FFFFFF"),
+                    BorderThickness = new Thickness(0.8),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    ClipToBounds = true,
+                    Child = BuildMiniWidgetPreview(item.Id)
                 };
-                Grid.SetColumn(ico, 0); cardGrid.Children.Add(ico);
+                cardSp.Children.Add(previewStage);
 
-                StackPanel txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 4, 0) };
-                txt.Children.Add(new TextBlock { Text = fa ? item.TitleFa : item.TitleEn, Foreground = Brushes.White, FontSize = 10.2, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-                txt.Children.Add(new TextBlock { Text = item.ShapeTag, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.4, Opacity = 0.85 });
-                Grid.SetColumn(txt, 1); cardGrid.Children.Add(txt);
-
+                DockPanel foot = new DockPanel();
                 TextBlock stateBadge = new TextBlock
                 {
                     Text = active ? "✓" : "+",
                     Foreground = ThemeTokens.BrushOf(active ? _t.OnPrimary : _t.OnSurfaceVar),
-                    FontSize = 11.5, FontWeight = FontWeights.Bold,
+                    FontSize = 10.5, FontWeight = FontWeights.Bold,
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                 };
                 Border pill = new Border
                 {
-                    Width = 24, Height = 24, CornerRadius = new CornerRadius(12),
+                    Width = 21, Height = 21, CornerRadius = new CornerRadius(10.5),
                     Background = ThemeTokens.BrushOf(active ? _t.OkGreen : "#28FFFFFF"),
                     Child = stateBadge
                 };
-                Grid.SetColumn(pill, 2); cardGrid.Children.Add(pill);
+                DockPanel.SetDock(pill, Dock.Right);
+                foot.Children.Add(pill);
+
+                StackPanel lbls = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(1, 0, 4, 0) };
+                lbls.Children.Add(new TextBlock { Text = fa ? item.TitleFa : item.TitleEn, Foreground = Brushes.White, FontSize = 9.6, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                lbls.Children.Add(new TextBlock { Text = item.ShapeTag, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 7.8, Opacity = 0.85 });
+                foot.Children.Add(lbls);
+                cardSp.Children.Add(foot);
 
                 Border card = new Border
                 {
-                    Width = 258,
+                    Width = 172,
                     Margin = new Thickness(4),
-                    Padding = new Thickness(9, 8, 9, 8),
-                    CornerRadius = new CornerRadius(14),
+                    Padding = new Thickness(7, 7, 7, 7),
+                    CornerRadius = new CornerRadius(15),
                     Background = ThemeTokens.BrushOf(active ? "#422563EB" : _t.SurfaceCont),
                     BorderBrush = ThemeTokens.BrushOf(active ? _t.Primary : "#30FFFFFF"),
                     BorderThickness = new Thickness(1),
                     Cursor = Cursors.Hand,
-                    Child = cardGrid
+                    Child = cardSp
                 };
-                LuminaMotion.AttachInteractiveSpring(card, 1.025, 0.97);
+                LuminaMotion.AttachInteractiveSpring(card, 1.03, 0.96);
                 card.MouseLeftButtonUp += delegate
                 {
                     if (wc == null) return;
                     wc.Visible = !wc.Visible;
                     bool on = wc.Visible;
-                    ico.Background = ThemeTokens.BrushOf(on ? _t.Primary : _t.SurfaceHigh);
-                    ico.Child = VectorIcons.Create(item.IconKey, 15, on ? _t.OnPrimary : _t.OnSurface);
                     pill.Background = ThemeTokens.BrushOf(on ? _t.OkGreen : "#28FFFFFF");
                     stateBadge.Text = on ? "✓" : "+";
                     stateBadge.Foreground = ThemeTokens.BrushOf(on ? _t.OnPrimary : _t.OnSurfaceVar);
@@ -910,9 +978,116 @@ namespace SyncFrame.UI.Dex
                 grid.Children.Add(card);
             }
 
-            LuminaMotion.AnimateStaggeredChildren(grid, 14, 14);
-            root.Children.Add(new ScrollViewer { MaxHeight = 410, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = grid });
+            LuminaMotion.AnimateStaggeredChildren(grid, 12, 14);
+            root.Children.Add(new ScrollViewer { MaxHeight = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = grid });
             return root;
+        }
+
+        private UIElement BuildMiniWidgetPreview(string id)
+        {
+            if (id == "SearchGoogle")
+            {
+                StackPanel r = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                r.Children.Add(new TextBlock { Text = "G", Foreground = ThemeTokens.BrushOf("#FF60A5FA"), FontWeight = FontWeights.ExtraBold, FontSize = 11, Margin = new Thickness(7, 0, 6, 0) });
+                r.Children.Add(new TextBlock { Text = "Search Google...", Foreground = ThemeTokens.BrushOf("#99CBD5E1"), FontSize = 8.4, VerticalAlignment = VerticalAlignment.Center });
+                return new Border { Width = 136, Height = 24, CornerRadius = new CornerRadius(12), Background = ThemeTokens.BrushOf("#50142038"), BorderBrush = ThemeTokens.BrushOf("#44FFFFFF"), BorderThickness = new Thickness(0.8), Child = r };
+            }
+            if (id == "SearchAI")
+            {
+                StackPanel r = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                r.Children.Add(new Border { CornerRadius = new CornerRadius(7), Background = ThemeTokens.BrushOf("#448B5CF6"), Padding = new Thickness(5, 1, 5, 1), Margin = new Thickness(4, 0, 5, 0), Child = new TextBlock { Text = "✦ AI", Foreground = Brushes.White, FontSize = 7.6, FontWeight = FontWeights.Bold } });
+                r.Children.Add(new TextBlock { Text = "Ask anything...", Foreground = ThemeTokens.BrushOf("#99CBD5E1"), FontSize = 8.2, VerticalAlignment = VerticalAlignment.Center });
+                return new Border { Width = 136, Height = 24, CornerRadius = new CornerRadius(12), Background = ThemeTokens.BrushOf("#50142038"), BorderBrush = ThemeTokens.BrushOf("#44FFFFFF"), BorderThickness = new Thickness(0.8), Child = r };
+            }
+            if (id == "AnalogClock")
+            {
+                Canvas c = new Canvas { Width = 48, Height = 48 };
+                c.Children.Add(new WinShapes.Ellipse { Width = 48, Height = 48, Fill = ThemeTokens.BrushOf("#CC0C1426"), Stroke = ThemeTokens.BrushOf("#66FFFFFF"), StrokeThickness = 1.2 });
+                c.Children.Add(new WinShapes.Line { X1 = 24, Y1 = 24, X2 = 24, Y2 = 12, Stroke = Brushes.White, StrokeThickness = 2.0, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+                c.Children.Add(new WinShapes.Line { X1 = 24, Y1 = 24, X2 = 34, Y2 = 20, Stroke = ThemeTokens.BrushOf(_t.Primary), StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+                return c;
+            }
+            if (id == "BatteryRing")
+            {
+                Grid g = new Grid { Width = 48, Height = 48 };
+                g.Children.Add(new WinShapes.Ellipse { Width = 44, Height = 44, Stroke = ThemeTokens.BrushOf("#28FFFFFF"), StrokeThickness = 4.5 });
+                g.Children.Add(new WinShapes.Path { Stroke = ThemeTokens.BrushOf(_t.OkGreen), StrokeThickness = 4.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Data = BuildProgressArcGeometry(24, 24, 19.5, 0.82) });
+                g.Children.Add(new TextBlock { Text = "82%", Foreground = Brushes.White, FontSize = 9.4, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+                return g;
+            }
+            if (id == "DigitalStatus")
+            {
+                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                sp.Children.Add(new TextBlock { Text = DateTime.Now.ToString("HH:mm"), Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center });
+                sp.Children.Add(new TextBlock { Text = "🔋 88% • 31°C", Foreground = ThemeTokens.BrushOf(_t.OkGreen), FontSize = 8.0, HorizontalAlignment = HorizontalAlignment.Center });
+                return sp;
+            }
+            if (id == "Calendar")
+            {
+                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                sp.Children.Add(new TextBlock { Text = "📅 " + DateTime.Now.ToString("MMM yyyy"), Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.4, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center });
+                sp.Children.Add(new TextBlock { Text = "1  2  3  4  5  6  7\n8  9 10 11 12 13 14", Foreground = ThemeTokens.BrushOf("#CCD2DCEB"), FontSize = 7.4, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
+                return sp;
+            }
+            if (id == "QuickToggles")
+            {
+                StackPanel r = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                string[] pills = new string[] { "🌙", "Wi-Fi", "BT", "DND" };
+                for (int k = 0; k < pills.Length; k++)
+                    r.Children.Add(new Border { CornerRadius = new CornerRadius(7), Background = ThemeTokens.BrushOf(k < 2 ? _t.Primary : "#30FFFFFF"), Padding = new Thickness(5, 3, 5, 3), Margin = new Thickness(2, 0, 2, 0), Child = new TextBlock { Text = pills[k], Foreground = ThemeTokens.BrushOf(k < 2 ? _t.OnPrimary : "#FFFFFFFF"), FontSize = 7.6, FontWeight = FontWeights.Bold } });
+                return r;
+            }
+            if (id == "DeviceStorage")
+            {
+                StackPanel sp = new StackPanel { Width = 128, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new TextBlock { Text = "💾 Storage 142/256 GB", Foreground = Brushes.White, FontSize = 8.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
+                Grid bar = new Grid { Height = 6, Background = ThemeTokens.BrushOf("#2AFFFFFF") };
+                bar.Children.Add(new Border { Width = 78, Height = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Background = ThemeTokens.BrushOf(_t.Primary) });
+                sp.Children.Add(new Border { CornerRadius = new CornerRadius(3), ClipToBounds = true, Child = bar });
+                return sp;
+            }
+            if (id == "QuickNotes")
+            {
+                StackPanel sp = new StackPanel { Width = 126, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new TextBlock { Text = "📝 Notes", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.4, FontWeight = FontWeights.Bold });
+                sp.Children.Add(new Border { Height = 3, Width = 104, HorizontalAlignment = HorizontalAlignment.Left, Background = ThemeTokens.BrushOf("#55FFFFFF"), CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 4, 0, 3) });
+                sp.Children.Add(new Border { Height = 3, Width = 78, HorizontalAlignment = HorizontalAlignment.Left, Background = ThemeTokens.BrushOf("#38FFFFFF"), CornerRadius = new CornerRadius(1.5) });
+                return sp;
+            }
+            if (id == "TodoList")
+            {
+                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(14, 0, 0, 0) };
+                sp.Children.Add(new TextBlock { Text = "☑ SyncFrame DeX", Foreground = ThemeTokens.BrushOf(_t.OkGreen), FontSize = 8.2 });
+                sp.Children.Add(new TextBlock { Text = "☐ Check Messages", Foreground = Brushes.White, FontSize = 8.2, Margin = new Thickness(0, 2, 0, 0) });
+                return sp;
+            }
+            if (id == "ClipboardHistory")
+            {
+                StackPanel sp = new StackPanel { Width = 132, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new Border { CornerRadius = new CornerRadius(5), Background = ThemeTokens.BrushOf("#28FFFFFF"), Padding = new Thickness(5, 2, 5, 2), Margin = new Thickness(0, 0, 0, 3), Child = new TextBlock { Text = "📋 Copied text #1", Foreground = Brushes.White, FontSize = 7.6 } });
+                sp.Children.Add(new Border { CornerRadius = new CornerRadius(5), Background = ThemeTokens.BrushOf("#1EFFFFFF"), Padding = new Thickness(5, 2, 5, 2), Child = new TextBlock { Text = "📋 Phone clip #2", Foreground = ThemeTokens.BrushOf("#B8CBD5E1"), FontSize = 7.6 } });
+                return sp;
+            }
+            if (id == "MusicCard")
+            {
+                StackPanel r = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                r.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(8), Background = ThemeTokens.GradientOf(_t.Primary, "#FF7C3AED"), Margin = new Thickness(0, 0, 7, 0), Child = VectorIcons.Create("Audio", 15, "#FFFFFFFF") });
+                StackPanel t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                t.Children.Add(new TextBlock { Text = "Now Playing", Foreground = Brushes.White, FontSize = 8.4, FontWeight = FontWeights.Bold });
+                t.Children.Add(new TextBlock { Text = "⏮  ▶  ⏭", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.0 });
+                r.Children.Add(t);
+                return r;
+            }
+            if (id == "MusicSquare")
+            {
+                Border sq = new Border { Width = 50, Height = 50, CornerRadius = new CornerRadius(12), Background = ThemeTokens.GradientOf("#FF2563EB", "#FF7C3AED") };
+                StackPanel sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                sp.Children.Add(VectorIcons.Create("Audio", 16, "#FFFFFFFF"));
+                sp.Children.Add(new TextBlock { Text = "▶", Foreground = Brushes.White, FontSize = 9.0, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
+                sq.Child = sp;
+                return sq;
+            }
+            return new Border { Width = 52, Height = 46, CornerRadius = new CornerRadius(10), Background = ThemeTokens.GradientOf("#FF0EA5E9", "#FF3B82F6"), Child = VectorIcons.Create("Photo", 20, "#FFFFFFFF") };
         }
 
         // ---------------------------------------------------------------------

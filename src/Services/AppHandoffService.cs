@@ -164,7 +164,7 @@ namespace SyncFrame.Services
             return ok;
         }
 
-        public bool SpawnIndependentAppWindow(string target, string pkg, string label, AppConfig cfg, DeviceCapabilities dev, ScrcpyCapabilities scCaps)
+        public bool SpawnIndependentAppWindow(string target, string pkg, string label, AppConfig cfg, DeviceCapabilities dev, ScrcpyCapabilities scCaps, string forceWindowMode = null, string icoPath = null, string accentHex = null)
         {
             PruneDeadChildren();
             if (!string.IsNullOrWhiteSpace(pkg) && FocusAppWindow(pkg))
@@ -178,7 +178,7 @@ namespace SyncFrame.Services
 
             SessionFsm childFsm = new SessionFsm(null);
             ScrcpySessionManager childSc = new ScrcpySessionManager(_adb, childFsm);
-            ScrcpyLaunchPlan plan = childSc.BuildAppWindowPlan(target, pkg, label, cfg, dev, scCaps);
+            ScrcpyLaunchPlan plan = childSc.BuildAppWindowPlan(target, pkg, label, cfg, dev, scCaps, forceWindowMode);
             if (childSc.Launch(plan, true))
             {
                 lock (_childLock)
@@ -191,6 +191,12 @@ namespace SyncFrame.Services
                         LastActiveUtc = DateTime.UtcNow
                     });
                 }
+                // Stamp SyncFrame.ico & Lumina Dark Titlebar/Accent Border onto the scrcpy SDL window!
+                SyncFrame.Core.Native.Win32Native.ApplyWindowIconAndChromeAsync(
+                    delegate { return childSc.MainWindowHandle; },
+                    delegate { return childSc.IsRunning; },
+                    icoPath,
+                    accentHex);
                 return true;
             }
             return false;
@@ -294,6 +300,29 @@ namespace SyncFrame.Services
                         _childWindows.RemoveAt(i);
                     }
                 }
+            }
+        }
+
+        public void UpdateAllChildWindowBorders(string accentHex)
+        {
+            if (string.IsNullOrEmpty(accentHex)) return;
+            List<ScrcpySessionManager> snap = new List<ScrcpySessionManager>();
+            lock (_childLock)
+            {
+                for (int i = 0; i < _childWindows.Count; i++)
+                {
+                    if (_childWindows[i].Session != null && _childWindows[i].Session.IsRunning)
+                        snap.Add(_childWindows[i].Session);
+                }
+            }
+            for (int i = 0; i < snap.Count; i++)
+            {
+                try
+                {
+                    IntPtr h = snap[i].MainWindowHandle;
+                    if (h != IntPtr.Zero) SyncFrame.Core.Native.Win32Native.ApplyLuminaWindowChrome(h, accentHex);
+                }
+                catch { }
             }
         }
 

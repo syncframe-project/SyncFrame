@@ -18,6 +18,7 @@ namespace SyncFrame.Core.Adb
         private string _verifiedTarget = "";
         private DateTime _verifiedAt = DateTime.MinValue;
 
+        public string AppDir { get { return _appDir; } }
         public string AdbPath { get; private set; }
         public string ScrcpyPath { get; private set; }
         public int TotalCalls { get; private set; }

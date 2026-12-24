@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SyncFrame Lumina — Next-Gen Hybrid WebView2 Pilot</title>
+  <link rel="stylesheet" href="lumina.css" />
+</head>
+<body data-dock="bottom">
+  <!-- Layer 0: Bespoke Dark-Glass Wallpaper + GPU 60fps Optical Caustics -->
+  <div id="wallpaper-stage">
+    <div id="wallpaper-img"></div>
+    <div id="caustic-layer">
+      <div class="orb orb-core"></div>
+      <div class="orb orb-primary"></div>
+      <div class="orb orb-secondary"></div>
+      <div class="prism-sweep"></div>
+      <div class="obsidian-vignette"></div>
+    </div>
+  </div>
+
+  <!-- Layer 1: Harmonious Lumina Desktop Canvas -->
+  <main id="desktop-canvas">
+    <!-- Left Flank: 2x4 System Icon Rail -->
+    <section class="icon-rail" id="icon-rail"></section>
+
+    <!-- Top-Center: Unified Lumina Omni-Search Pill -->
+    <section class="omni-search glass-widget" id="omni-search">
+      <button id="omni-engine-btn" class="engine-chip" title="Switch Search Engine">G Google</button>
+      <input id="omni-input" type="text" placeholder="Search Google or ask AI..." autocomplete="off" />
+      <button id="omni-go-btn" class="icon-btn-sm" title="Search">⌕</button>
+    </section>
+
+    <!-- Right Flank: Analog Clock + Battery Ring + Live Music Card -->
+    <aside class="right-widgets">
+      <div class="glass-widget analog-clock" title="Analog Clock">
+        <div class="clock-face" id="clock-face">
+          <div class="hand hour" id="hand-hour"></div>
+          <div class="hand min" id="hand-min"></div>
+          <div class="hand sec" id="hand-sec"></div>
+          <div class="pivot"></div>
+        </div>
+      </div>
+
+      <div class="glass-widget battery-widget">
+        <svg viewBox="0 0 100 100" class="ring-svg">
+          <circle cx="50" cy="50" r="40" class="ring-track" />
+          <circle cx="50" cy="50" r="40" class="ring-fill" id="bat-ring" />
+        </svg>
+        <div class="ring-center">
+          <span id="bat-pct">96%</span>
+          <small id="bat-temp">26°C</small>
+        </div>
+        <div class="accent-label" id="bat-src">Battery</div>
+      </div>
+
+      <div class="glass-widget music-card" id="music-card">
+        <div class="music-cover" id="card-cover">♪</div>
+        <div class="music-meta">
+          <div class="m-title" id="card-title">Bird Set Free</div>
+          <div class="m-artist" id="card-artist">Sia</div>
+          <div class="m-lyric accent-text" id="card-lyric">♪ I don't care if I sing off key...</div>
+          <div class="m-controls">
+            <button class="m-btn" data-media="prev">⏮</button>
+            <button class="m-btn primary-btn" id="card-play" data-media="play_pause">▶</button>
+            <button class="m-btn" data-media="next">⏭</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Layer 2: Morphing In-Window Glass Sheet (Apps / Wallpapers / Quick Settings / Dynamic Hub) -->
+  <div id="morph-sheet" class="morph-sheet hidden" data-align="left"></div>
+
+  <!-- Layer 3: 3 Separate Floating Liquid Glass Capsules -->
+  <footer id="dock-overlay">
+    <!-- Left Capsule -->
+    <div class="capsule left-capsule">
+      <button class="primary-pill" id="btn-apps">⊞ Apps</button>
+      <button class="cap-icon" id="btn-wallpapers" title="Wallpaper & Chromatic Studio">🖼</button>
+      <button class="cap-icon" id="btn-sim-notif" title="Test Droplet Notification">🔔</button>
+      <button class="cap-icon" id="btn-dock-pos" title="Move Dock Top / Bottom">⇅</button>
+    </div>
+
+    <!-- Center Group: Left Water-Droplet Cover + Omnipotent Dynamic Island + Right Morphing Active App Circle -->
+    <div class="center-group">
+      <div id="music-droplet" class="droplet hidden" title="Now Playing — Open Dynamic Hub">♪</div>
+
+      <div id="dynamic-island" class="capsule dynamic-island" title="Click = Smart Hub | Scroll = Volume">
+        <div id="di-cover" class="di-cover">♪</div>
+        <div id="di-text" class="di-text">
+          <div id="di-main" class="di-main">Bird Set Free</div>
+          <div id="di-sub" class="di-sub">Sia • Scroll for Volume</div>
+        </div>
+        <div id="di-vol-hud" class="di-vol-hud hidden">
+          <span id="di-vol-pct">🔊 80%</span>
+          <div class="vol-track"><div id="di-vol-fill" class="vol-fill"></div></div>
+        </div>
+        <div id="di-controls" class="di-controls">
+          <button class="m-btn" data-media="prev">⏮</button>
+          <button class="m-btn primary-btn" id="di-play" data-media="play_pause">▶</button>
+          <button class="m-btn" data-media="next">⏭</button>
+        </div>
+        <div id="di-spectrum" class="spectrum" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+
+      <div id="active-app-bubble" class="app-bubble" title="Hover to switch open Android apps">
+        <div class="app-bubble-items" id="app-bubble-items"></div>
+        <span class="app-count-badge" id="app-count-badge">3</span>
+      </div>
+    </div>
+
+    <!-- Right Capsule -->
+    <div class="capsule right-capsule">
+      <button class="cap-icon" id="btn-screen" title="Phone Screen Off / On">🌙</button>
+      <button class="qs-pill" id="btn-qs">⚙ <span id="tb-bat">96% • 26°C</span></button>
+      <div class="clock-tray" id="btn-clock">
+        <strong id="tb-time">12:30 PM</strong>
+        <span id="tb-date">12/24/2026</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="lumina.js"></script>
+</body>
+</html>

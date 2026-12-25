@@ -329,8 +329,18 @@ namespace SyncFrame.Services
                 ? ("install -r \"" + localApkPath + "\"")
                 : ("-s " + target + " install -r \"" + localApkPath + "\"");
             AdbResult r = _adb.RunProcess(args, 45000, true);
-            outputMsg = !string.IsNullOrEmpty(r.Output) ? r.Output.Trim() : r.Error;
-            return r.Success && outputMsg.IndexOf("Success", StringComparison.OrdinalIgnoreCase) >= 0;
+            string combined = ((r.Output ?? "") + " " + (r.Error ?? "")).Trim();
+            outputMsg = combined;
+            if (r.Success && combined.IndexOf("Success", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (CompanionBridgeService.IsUserRestrictedInstallError(combined))
+            {
+                string upErr;
+                if (UploadFile(target, localApkPath, "/sdcard/Download", null, null, out upErr))
+                {
+                    outputMsg = "Copied to /sdcard/Download/" + Path.GetFileName(localApkPath) + " (tap on phone to install)";
+                }
+            }
+            return false;
         }
 
         public bool DeletePath(string target, string remotePath)

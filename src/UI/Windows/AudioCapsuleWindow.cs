@@ -29,6 +29,13 @@ namespace SyncFrame.UI.Windows
         private readonly Grid _edgeHost;
         private bool _showLyrics;
         private ImageSource _lastCoverRef;
+        private string _lastThemePrimary = "";
+        private string _lastTitle = "";
+        private string _lastSub = "";
+        private string _lastLyrTop = "";
+        private string _lastLyrBot = "";
+        private bool? _lastIsPlaying;
+        private bool? _lastIsFav;
 
         public AudioCapsuleWindow(
             AppConfig cfg,
@@ -185,9 +192,11 @@ namespace SyncFrame.UI.Windows
 
         public void UpdateState(string title, string artist, string lyricTop, string lyricBottom, bool isPlaying, bool isFav, double progress01, ImageSource cover, ThemeTokens tokens)
         {
-            if (tokens != null)
+            bool themeChanged = (tokens != null && !string.Equals(_lastThemePrimary, tokens.Primary, StringComparison.OrdinalIgnoreCase));
+            if (themeChanged)
             {
                 _t = tokens;
+                _lastThemePrimary = tokens.Primary ?? "";
                 _shell.Background = ThemeTokens.GradientOf(_t.WinBg, _t.WinBg2);
                 _shell.BorderBrush = ThemeTokens.GradientOf(_t.WinBorder, _t.WinBorder2);
                 _btnPlay.Background = ThemeTokens.BrushOf(_t.Primary);
@@ -195,15 +204,30 @@ namespace SyncFrame.UI.Windows
                 _edgeFill.Background = ThemeTokens.BrushOf(_t.Primary);
                 if (_showLyrics) _btnLyrToggle.Background = ThemeTokens.BrushOf(_t.PrimaryCont);
             }
-            _txtTitle.Text = string.IsNullOrEmpty(title) ? "SyncFrame Music" : title;
-            _txtSub.Text = artist ?? "";
-            _txtLyrTop.Text = !string.IsNullOrEmpty(lyricTop) ? lyricTop : (artist ?? "");
-            _txtLyrBot.Text = lyricBottom ?? "";
-            _txtLyrBot.Visibility = string.IsNullOrEmpty(lyricBottom) ? Visibility.Collapsed : Visibility.Visible;
-
-            _btnPlay.Content = VectorIcons.Create(isPlaying ? "Pause" : "Play", 12, _t.OnPrimary);
-            _btnFav.Background = ThemeTokens.BrushOf(isFav ? "#38F43F5E" : "Transparent");
-            _btnFav.Content = VectorIcons.Create("Heart", 11, isFav ? "#FFFB7185" : _t.OnSurfaceVar);
+            string effTitle = string.IsNullOrEmpty(title) ? "SyncFrame Music" : title;
+            if (!string.Equals(_lastTitle, effTitle, StringComparison.Ordinal)) { _lastTitle = effTitle; _txtTitle.Text = effTitle; }
+            string effSub = artist ?? "";
+            if (!string.Equals(_lastSub, effSub, StringComparison.Ordinal)) { _lastSub = effSub; _txtSub.Text = effSub; }
+            string effTop = !string.IsNullOrEmpty(lyricTop) ? lyricTop : effSub;
+            if (!string.Equals(_lastLyrTop, effTop, StringComparison.Ordinal)) { _lastLyrTop = effTop; _txtLyrTop.Text = effTop; }
+            string effBot = lyricBottom ?? "";
+            if (!string.Equals(_lastLyrBot, effBot, StringComparison.Ordinal))
+            {
+                _lastLyrBot = effBot;
+                _txtLyrBot.Text = effBot;
+                _txtLyrBot.Visibility = string.IsNullOrEmpty(effBot) ? Visibility.Collapsed : Visibility.Visible;
+            }
+            if (!_lastIsPlaying.HasValue || _lastIsPlaying.Value != isPlaying || themeChanged)
+            {
+                _lastIsPlaying = isPlaying;
+                _btnPlay.Content = VectorIcons.Create(isPlaying ? "Pause" : "Play", 12, _t.OnPrimary);
+            }
+            if (!_lastIsFav.HasValue || _lastIsFav.Value != isFav || themeChanged)
+            {
+                _lastIsFav = isFav;
+                _btnFav.Background = ThemeTokens.BrushOf(isFav ? "#38F43F5E" : "Transparent");
+                _btnFav.Content = VectorIcons.Create("Heart", 11, isFav ? "#FFFB7185" : _t.OnSurfaceVar);
+            }
 
             if (cover != _lastCoverRef)
             {

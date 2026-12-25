@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
@@ -36,6 +38,7 @@ import java.io.InputStreamReader
 import java.io.PrintWriter
 import java.net.Socket
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SyncFrameLinkService : Service() {
 
@@ -44,11 +47,24 @@ class SyncFrameLinkService : Service() {
         const val ACTION_DISCONNECT = "com.syncframe.link.ACTION_DISCONNECT"
         const val ACTION_PC_STOP = "com.syncframe.link.ACTION_PC_STOP"
         const val ACTION_SYNC_NOW = "com.syncframe.link.ACTION_SYNC_NOW"
+        const val ACTION_PUSH_CLIPBOARD = "com.syncframe.link.ACTION_PUSH_CLIPBOARD"
+        const val ACTION_MEDIA_LOCAL = "com.syncframe.link.ACTION_MEDIA_LOCAL"
+        const val EXTRA_MEDIA_ACTION = "media_action"
+        const val EXTRA_CLIP_TEXT = "clip_text"
+
+        const val PREFS_NAME = "syncframe_link_prefs"
+        const val PREF_LANG = "lang"
+        const val PREF_AUTOSLEEP_SEC = "autosleep_sec"
+        const val PREF_WIDGET_REFRESH_SEC = "widget_refresh_sec"
 
         @Volatile var isConnected: Boolean = false
         @Volatile var isUserDisconnected: Boolean = false
         @Volatile var activeWidgetCount: Int = 0
         @Volatile var activeMediaTitle: String = ""
+        @Volatile var activeMediaArtist: String = ""
+        @Volatile var isMediaPlaying: Boolean = false
+        @Volatile var connectedSinceMs: Long = 0L
+        @Volatile var lastHeartbeatMs: Long = 0L
         @Volatile var onStateChanged: (() -> Unit)? = null
         @Volatile private var activeInstance: SyncFrameLinkService? = null
 
@@ -68,13 +84,11 @@ class SyncFrameLinkService : Service() {
         }
     }
 
-    @Volatile private var running = true
+    private val running = AtomicBoolean(true)
     @Volatile private var everConnectedInRun = false
     @Volatile private var activeSocket: Socket? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioPool = Executors.newFixedThreadPool(3)
-    // Dedicated FIFO background writer thread: GUARANTEES calling sendJson() from mainHandler (WidgetHostBridge)
-    // NEVER throws NetworkOnMainThreadException!
     private val sendExecutor = Executors.newSingleThreadExecutor()
     private val writeLock = Any()
     @Volatile private var writer: PrintWriter? = null
@@ -109,7 +123,7 @@ class SyncFrameLinkService : Service() {
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
-        running = true
+        running.set(true)
         isUserDisconnected = false
         createChannels()
         try {
@@ -131,8 +145,8 @@ class SyncFrameLinkService : Service() {
             }
             volumeReceiverRegistered = true
         } catch (_: Throwable) {}
-        Thread { connectLoop() }.apply { isDaemon = true }.start()
-        Thread { mediaAndWidgetLoop() }.apply { isDaemon = true }.start()
+        Thread({ connectLoop() }, "SF-ConnectLoop").apply { isDaemon = true }.start()
+        Thread({ mediaAndWidgetLoop() }, "SF-MediaWidgetLoop").apply { isDaemon = true }.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -155,27 +169,51 @@ class SyncFrameLinkService : Service() {
                     }
                 }
             }
+            ACTION_PUSH_CLIPBOARD -> {
+                val explicit = intent.getStringExtra(EXTRA_CLIP_TEXT)
+                pushPhoneClipboardToPc(explicit)
+            }
+            ACTION_MEDIA_LOCAL -> {
+                val act = intent.getStringExtra(EXTRA_MEDIA_ACTION) ?: "play_pause"
+                ioPool.execute {
+                    executeMediaControl(act)
+                    try { Thread.sleep(200) } catch (_: Throwable) {}
+                    pushActiveMediaState(forceArt = false)
+                }
+            }
             ACTION_CONNECT, null -> {
-                running = true
+                running.set(true)
                 isUserDisconnected = false
                 notifyUi()
                 updateStatusNotification(isConnected)
             }
         }
-        // START_NOT_STICKY guarantees Android NEVER restarts the service after PC exits (0% idle battery!)
         return START_NOT_STICKY
     }
 
-    /**
-     * CRITICAL FIX: Sends `client_disconnect` on a BACKGROUND thread (never Main Thread -> avoids
-     * NetworkOnMainThreadException!), flushes cleanly, then stops foreground & destroys service!
-     */
+    private fun pushPhoneClipboardToPc(explicitText: String?) {
+        if (!isConnected) return
+        val txt = explicitText ?: try {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        } catch (_: Throwable) { null }
+        if (!txt.isNullOrEmpty()) {
+            sendJson(JSONObject().apply {
+                put("type", "phone_clipboard")
+                put("text", txt.take(32000))
+            })
+        }
+    }
+
     fun performSafeDisconnect(reason: String, notifyPc: Boolean) {
-        running = false
+        if (!running.getAndSet(false) && isUserDisconnected) return
         isUserDisconnected = true
         isConnected = false
         activeWidgetCount = 0
         activeMediaTitle = ""
+        activeMediaArtist = ""
+        isMediaPlaying = false
+        connectedSinceMs = 0L
         notifyUi()
 
         Thread {
@@ -208,7 +246,9 @@ class SyncFrameLinkService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(
-                NotificationChannel(CH_STATUS, "SyncFrame Connection Status", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CH_STATUS, "SyncFrame Connection Status", NotificationManager.IMPORTANCE_LOW).apply {
+                    setShowBadge(false)
+                }
             )
             nm.createNotificationChannel(
                 NotificationChannel(CH_ALERT, "SyncFrame Connection Alerts", NotificationManager.IMPORTANCE_DEFAULT)
@@ -227,6 +267,11 @@ class SyncFrameLinkService : Service() {
             Intent(this, SyncFrameLinkService::class.java).apply { action = ACTION_DISCONNECT },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val syncPi = PendingIntent.getService(
+            this, 2,
+            Intent(this, SyncFrameLinkService::class.java).apply { action = ACTION_SYNC_NOW },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
 
         val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CH_STATUS)
@@ -234,13 +279,17 @@ class SyncFrameLinkService : Service() {
             @Suppress("DEPRECATION") Notification.Builder(this)
         }
 
-        b.setSmallIcon(R.drawable.ic_syncframe_link)
+        b.setSmallIcon(R.drawable.ic_stat_syncframe)
+            .setColor(Color.parseColor("#38BDF8"))
             .setContentIntent(openPi)
             .setOngoing(true)
 
         if (connected) {
+            val mediaHint = if (activeMediaTitle.isNotEmpty()) " • ♪ ${activeMediaTitle.take(24)}" else ""
             b.setContentTitle("SyncFrame Connected to PC")
-                .setContentText("Live icons, widgets & media bridge active")
+                .setContentText("Live icons, widgets & media bridge active$mediaHint")
+            @Suppress("DEPRECATION")
+            b.addAction(0, "Sync Now", syncPi)
             @Suppress("DEPRECATION")
             b.addAction(0, "Disconnect", discPi)
         } else {
@@ -265,7 +314,8 @@ class SyncFrameLinkService : Service() {
             } else {
                 @Suppress("DEPRECATION") Notification.Builder(this)
             }
-            val n = b.setSmallIcon(R.drawable.ic_syncframe_link)
+            val n = b.setSmallIcon(R.drawable.ic_stat_syncframe)
+                .setColor(Color.parseColor("#38BDF8"))
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)
@@ -283,34 +333,50 @@ class SyncFrameLinkService : Service() {
         return enabled.contains(packageName) || SyncFrameNotificationListener.isBound
     }
 
+    private fun getAutoSleepSeconds(): Int {
+        return try {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getInt(PREF_AUTOSLEEP_SEC, 12).coerceIn(12, 120)
+        } catch (_: Throwable) { 12 }
+    }
+
+    private fun getWidgetRefreshTicks(): Int {
+        return try {
+            val sec = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getInt(PREF_WIDGET_REFRESH_SEC, 12).coerceIn(4, 30)
+            maxOf(3, sec)
+        } catch (_: Throwable) { 12 }
+    }
+
     private fun connectLoop() {
         var failedRetriesAfterDrop = 0
-        while (running && !isUserDisconnected) {
+        while (running.get() && !isUserDisconnected) {
             var sock: Socket? = null
             try {
                 sock = Socket("127.0.0.1", PORT)
                 sock.tcpNoDelay = true
-                sock.soTimeout = 15000
+                sock.soTimeout = 16000
                 activeSocket = sock
                 synchronized(writeLock) {
                     writer = PrintWriter(sock.getOutputStream(), true)
                 }
                 isConnected = true
                 everConnectedInRun = true
+                connectedSinceMs = System.currentTimeMillis()
+                lastHeartbeatMs = connectedSinceMs
                 failedRetriesAfterDrop = 0
                 lastArtTrackKey = ""
                 lastMediaJsonSig = ""
                 updateStatusNotification(true)
                 postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
                 notifyUi()
+
                 val verCode = try {
                     val pi = packageManager.getPackageInfo(packageName, 0)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode.toInt()
                     else @Suppress("DEPRECATION") pi.versionCode
-                } catch (_: Throwable) { 22 }
+                } catch (_: Throwable) { 23 }
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.2.0")
+                    put("version", "0.2.1")
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())
@@ -318,15 +384,15 @@ class SyncFrameLinkService : Service() {
                 })
 
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
-                while (running && !isUserDisconnected) {
+                while (running.get() && !isUserDisconnected) {
                     val line = reader.readLine() ?: break
                     handleCommand(line)
                 }
             } catch (_: Throwable) {
-                // Socket timeout or PC closed
             } finally {
                 val wasConn = isConnected
                 isConnected = false
+                connectedSinceMs = 0L
                 activeSocket = null
                 synchronized(writeLock) { writer = null }
                 try { sock?.close() } catch (_: Throwable) {}
@@ -336,30 +402,33 @@ class SyncFrameLinkService : Service() {
                 }
             }
 
-            if (!running || isUserDisconnected) break
+            if (!running.get() || isUserDisconnected) break
 
-            // ZERO-BATTERY AUTO-SHUTDOWN: if PC was connected and disappears for >12 seconds, exit cleanly!
             if (everConnectedInRun) {
                 failedRetriesAfterDrop++
-                if (failedRetriesAfterDrop >= 5) {
+                val maxRetries = maxOf(5, getAutoSleepSeconds() / 2)
+                if (failedRetriesAfterDrop >= maxRetries) {
                     performSafeDisconnect("PC connection ended (auto-sleep)", notifyPc = false)
                     break
                 }
             }
-            try { Thread.sleep(2400) } catch (_: Throwable) {}
+            try { Thread.sleep(2200) } catch (_: Throwable) {}
         }
     }
 
     private fun mediaAndWidgetLoop() {
         var tick = 0
-        while (running) {
+        while (running.get()) {
             try {
-                Thread.sleep(1200)
+                Thread.sleep(1100)
                 if (!isConnected) continue
                 tick++
                 activeWidgetCount = widgetBridge.activeWidgetCount
                 pushActiveMediaState(forceArt = false)
-                if (tick % 10 == 0) widgetBridge.refreshAllFrames()
+                val refreshEvery = getWidgetRefreshTicks()
+                if (tick % refreshEvery == 0 && activeWidgetCount > 0) {
+                    widgetBridge.refreshAllFrames()
+                }
             } catch (_: Throwable) {}
         }
     }
@@ -373,11 +442,46 @@ class SyncFrameLinkService : Service() {
         } catch (_: Throwable) {}
     }
 
+    private fun executeMediaControl(act: String) {
+        val c = getPrimaryMediaController()
+        if (c != null) {
+            when (act) {
+                "play" -> c.transportControls.play()
+                "pause" -> c.transportControls.pause()
+                "next" -> c.transportControls.skipToNext()
+                "prev" -> c.transportControls.skipToPrevious()
+                else -> {
+                    val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
+                    if (playing) c.transportControls.pause() else c.transportControls.play()
+                }
+            }
+        } else {
+            when (act) {
+                "play" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY)
+                "pause" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                "next" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_NEXT)
+                "prev" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                else -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+        }
+    }
+
     private fun handleCommand(rawLine: String) {
         try {
             val obj = JSONObject(rawLine)
             when (obj.optString("type")) {
-                "ping" -> sendJson(JSONObject().put("type", "pong"))
+                "ping" -> {
+                    lastHeartbeatMs = System.currentTimeMillis()
+                    val pong = JSONObject().put("type", "pong")
+                    if (obj.has("ts")) pong.put("ts", obj.optLong("ts"))
+                    sendJson(pong)
+                }
+                "prompt_apk_update" -> {
+                    val verLabel = obj.optString("version", "")
+                    val staged = ApkUpdateHelper.findStagedUpdateApk(this)
+                    ApkUpdateHelper.postUpdateReadyNotification(this, staged?.versionName ?: verLabel)
+                    notifyUi()
+                }
                 "pc_disconnect" -> {
                     performSafeDisconnect("PC disconnected cleanly", notifyPc = false)
                 }
@@ -412,28 +516,7 @@ class SyncFrameLinkService : Service() {
                     }
                 }
                 "media_control" -> {
-                    val c = getPrimaryMediaController()
-                    val act = obj.optString("action")
-                    if (c != null) {
-                        when (act) {
-                            "play" -> c.transportControls.play()
-                            "pause" -> c.transportControls.pause()
-                            "next" -> c.transportControls.skipToNext()
-                            "prev" -> c.transportControls.skipToPrevious()
-                            else -> {
-                                val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
-                                if (playing) c.transportControls.pause() else c.transportControls.play()
-                            }
-                        }
-                    } else {
-                        when (act) {
-                            "play" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY)
-                            "pause" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PAUSE)
-                            "next" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_NEXT)
-                            "prev" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                            else -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                        }
-                    }
+                    executeMediaControl(obj.optString("action"))
                     ioPool.execute {
                         try { Thread.sleep(220) } catch (_: Throwable) {}
                         pushActiveMediaState(forceArt = true)
@@ -481,8 +564,10 @@ class SyncFrameLinkService : Service() {
             val playing = (st?.state == PlaybackState.STATE_PLAYING)
             val canSeek = ((st?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
 
-            if (activeMediaTitle != title) {
+            if (activeMediaTitle != title || activeMediaArtist != artist || isMediaPlaying != playing) {
                 activeMediaTitle = title
+                activeMediaArtist = artist
+                isMediaPlaying = playing
                 notifyUi()
             }
 
@@ -522,14 +607,18 @@ class SyncFrameLinkService : Service() {
 
     private fun compressArtworkBase64(src: Bitmap, maxDim: Int): String? {
         return try {
+            if (src.isRecycled || src.width <= 0 || src.height <= 0) return null
             val scale = minOf(maxDim.toFloat() / src.width.toFloat(), maxDim.toFloat() / src.height.toFloat(), 1.0f)
             val w = (src.width * scale).toInt().coerceAtLeast(64)
             val h = (src.height * scale).toInt().coerceAtLeast(64)
             val scaled = if (scale < 0.99f) Bitmap.createScaledBitmap(src, w, h, true) else src
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
-            if (scaled !== src) scaled.recycle()
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            try {
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            } finally {
+                if (scaled !== src) scaled.recycle()
+            }
         } catch (_: Throwable) {
             null
         }
@@ -544,6 +633,7 @@ class SyncFrameLinkService : Service() {
             val seen = HashSet<String>()
 
             for (ri in resolved) {
+                if (!running.get() || !isConnected) break
                 val pkg = ri.activityInfo?.packageName ?: continue
                 if (!seen.add(pkg)) continue
                 val label = ri.loadLabel(pm)?.toString() ?: pkg
@@ -568,13 +658,15 @@ class SyncFrameLinkService : Service() {
     }
 
     private fun drawableToPngBase64(drawable: Drawable, sizePx: Int): String? {
+        var createdBmp: Bitmap? = null
         return try {
-            val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null &&
+            val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled &&
                 drawable.bitmap.width <= sizePx && drawable.bitmap.height <= sizePx
             ) {
                 drawable.bitmap
             } else {
                 val b = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                createdBmp = b
                 val c = Canvas(b)
                 drawable.setBounds(0, 0, sizePx, sizePx)
                 drawable.draw(c)
@@ -585,6 +677,8 @@ class SyncFrameLinkService : Service() {
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (_: Throwable) {
             null
+        } finally {
+            try { createdBmp?.recycle() } catch (_: Throwable) {}
         }
     }
 
@@ -598,9 +692,11 @@ class SyncFrameLinkService : Service() {
     private fun sendJson(json: JSONObject) {
         val text = json.toString()
         try {
-            sendExecutor.execute {
-                synchronized(writeLock) {
-                    try { writer?.println(text) } catch (_: Throwable) {}
+            if (!sendExecutor.isShutdown) {
+                sendExecutor.execute {
+                    synchronized(writeLock) {
+                        try { writer?.println(text) } catch (_: Throwable) {}
+                    }
                 }
             }
         } catch (_: Throwable) {}
@@ -609,7 +705,7 @@ class SyncFrameLinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        running = false
+        running.set(false)
         isConnected = false
         if (activeInstance === this) activeInstance = null
         if (volumeReceiverRegistered) {

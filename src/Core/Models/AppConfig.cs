@@ -309,7 +309,7 @@ namespace SyncFrame.Core.Models
             if (MirrorDockEdge != "Left" && MirrorDockEdge != "Right" && MirrorDockEdge != "Top" && MirrorDockEdge != "Bottom") MirrorDockEdge = "Right";
             if (string.IsNullOrEmpty(DeskProfile)) DeskProfile = "1920x1080/160";
             if (DeskBarPos != "Top" && DeskBarPos != "Bottom") DeskBarPos = "Top";
-            if (DeskModeStyle != "Workspace" && DeskModeStyle != "ClassicBar") DeskModeStyle = "Workspace";
+            DeskModeStyle = "Workspace"; // Classic DeX Bar retired in v0.2.1; always route to Lumina DeX Workspace
             if (string.IsNullOrWhiteSpace(DexWallpaper)) DexWallpaper = "DEFAULT";
             if (DexWallpaperDim < 0.0 || DexWallpaperDim > 0.70) DexWallpaperDim = 0.16;
             if (DexAiEngine != "Gemini" && DexAiEngine != "Perplexity" && DexAiEngine != "ChatGPT") DexAiEngine = "Gemini";

@@ -43,7 +43,7 @@ namespace SyncFrame.HybridPilot
                     // Routes directly into SyncFrameCoreBridge.ExecuteCommandJson(cmdJson)
                     if (!string.IsNullOrEmpty(cmdJson) && cmdJson.Contains("\"get_state\""))
                     {
-                        web.CoreWebView2.PostWebMessageAsJson("{\"ProtocolVersion\":\"1.0\",\"AppVersion\":\"v0.2.0\",\"Chromatics\":{\"PrimaryHex\":\"#FF38BDF8\",\"SecondaryHex\":\"#FF8B5CF6\"}}");
+                        web.CoreWebView2.PostWebMessageAsJson("{\"ProtocolVersion\":\"1.0\",\"AppVersion\":\"v0.2.1\",\"Chromatics\":{\"PrimaryHex\":\"#FF38BDF8\",\"SecondaryHex\":\"#FF8B5CF6\"}}");
                     }
                 };
 

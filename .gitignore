@@ -1,12 +1,22 @@
 # Runtime & user personal files
 app/syncframe_config.json
+app/syncframe_config.migrated.bak
 app/syncframe_error.log
 app/logs/
 app/audio_cache/
 app/backups/
 SyncFrame_BugReport_*.md
 SHA256SUMS.txt
+portable.flag
 dev/SyncFrame.Tests.exe
+dist/
+
+# Android Gradle local build & secret artifacts
+companion/.gradle/
+companion/build/
+companion/app/build/
+companion/local.properties
+companion/custom-release.p12
 
 # Third-party binaries (not tracked in Git source)
 app/bin/*.exe

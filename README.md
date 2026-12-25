@@ -2,33 +2,66 @@
   <img src="app/assets/logo.png" width="132" alt="SyncFrame Logo" />
 </p>
 
-<h1 align="center">SyncFrame v0.2.0 — Lumina Frame Stable Release</h1>
+<h1 align="center">SyncFrame v0.2.1 — Lumina Frame Polish &amp; Companion Redesign</h1>
 
 <p align="center">
-  <strong>Android ↔ Windows Companion Suite — Lumina DeX Workspace with Optical Glass-Line Music Lighting, Branded Flex App Windows, Live Phone SeekBar & Pro Audio Studio</strong>
+  <strong>Zero-Install Android ↔ Windows Companion Suite — Glassmorphic &amp; Material 3 DeX Workspace, Real Phone Widgets, Optical Contour Music Lighting, Pro Audio Studio &amp; Adaptive SyncFrame Link Companion</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v0.2.0-10B981" alt="v0.2.0" />
-  <img src="https://img.shields.io/badge/Design-Lumina%20Frame-06B6D4" alt="Lumina Frame" />
-  <img src="https://img.shields.io/badge/Core-Native%20C%23%20WPF%20%2B%20Kotlin%20Companion-512BD4" alt="C# WPF + Kotlin" />
-  <img src="https://img.shields.io/badge/Tests-195%20Compiled%20Unit%20Tests-2563EB" alt="195 Tests" />
+  <a href="https://github.com/syncframe-project/SyncFrame/releases"><img src="https://img.shields.io/badge/Version-v0.2.1-10B981" alt="v0.2.1" /></a>
+  <img src="https://img.shields.io/badge/Design-Lumina%20Frame%20v0.2.1-06B6D4" alt="Lumina Frame" />
+  <img src="https://img.shields.io/badge/Core-Native%20C%23%20WPF%20%2B%20Kotlin-512BD4" alt="C# WPF + Kotlin" />
+  <img src="https://img.shields.io/badge/Tests-242%20Compiled%20Unit%20Tests-2563EB" alt="242 Tests" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT" />
 </p>
 
 ---
 
-## ✨ What's Inside `v0.2.0`
+## 📸 Screenshots
 
-* **True Optical Contour Glass Lighting + 3 Bespoke Dark-Glass Wallpapers:** Sculpted smoked-crystal **SyncFrame Logo** (default), **Crystal Rose Petals**, and **3-Feather Glass Plume** paired with exact contour emission masks — live album-cover colors flow directly inside and radiate out of the glass lines, fading cleanly to pure obsidian at every border.
-* **Global Music-to-UI Chromatic Sync:** Extracts contrast-clamped Primary + Complementary colors from any playing track (FLAC/MP3, YouTube, Deezer, Spotify) and live-tints DeX capsules, Dynamic Island 7-bar spectrum, desktop widgets, open Android app window borders, and Pro Audio Studio simultaneously.
-* **Lumina Branded Android App Windows (`--flex-display`):** Automatically replaces the generic Android icon with `SyncFrame.ico`, applies Lumina dark obsidian titlebars + live accent borders, auto-detects portrait-only mobile apps (`544px / 240 DPI`), and preserves crisp desktop density (`160 DPI` default, `120–240 DPI` selectable).
-* **3-Capsule Morphing DeX Dock (Top or Bottom Auto-Reflow):** Left Apps/Tools capsule (toggle-to-close File Explorer & Audio Studio), Center Omnipotent Dynamic Island (Left water-droplet cover on notifications, mouse-wheel WASAPI PC volume, cold-start Play auto-wake, right in-place morphing active-app bubble), and Right System Tray.
-* **`SyncFrame Link` Optional Android Companion (`companion/`):** Automated Node 24 GitHub Actions APK build — delivers 100% exact native app icons, live Phone SeekBar & Direct Lyric-Tap jump, YouTube/Deezer cover art, physical volume key PC-sync, Safe Disconnect & 0% idle battery Auto-Sleep.
-* **Next-Gen Architecture Ready:** Stage 3 UI-agnostic JSON protocol (`SyncFrameCoreBridge`) + Stage 4 60 FPS GPU `backdrop-filter` WebView2 pilot in `next-gen/lumina-webview/`.
+<table>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/screenshots/1.png" width="100%" alt="SyncFrame Workspace Overview" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/2.png" width="100%" alt="SyncFrame Screenshot 2" />
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/3.png" width="100%" alt="SyncFrame Screenshot 3" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/4.png" width="100%" alt="SyncFrame Screenshot 4" />
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/5.png" width="100%" alt="SyncFrame Screenshot 5" />
+    </td>
+  </tr>
+</table>
 
-## 🚀 Build & Run (Zero Visual Studio Required)
+---
 
-1. **Windows App (`SyncFrame.exe`):** Double-click **`Build-SyncFrame.bat`** (compiles `SyncFrame.exe` + runs all **195 unit tests**).
-2. **Release Checksums:** Run `dev\Verify-Release.ps1` to generate `SHA256SUMS.txt`.
-3. **Optional Android Companion APK (via GitHub Actions):** Push to GitHub → **Actions** tab → **Build SyncFrame Link Companion APK** → download **`SyncFrameLink-APK`** → drop `SyncFrameLink.apk` into `app/bin/`.
+## ✨ Highlights (`v0.2.1`)
+
+* **4 Bespoke Crystal Dark-Glass Wallpapers + Exact Optical Contour Lighting:** Upgraded **Full-Wave SyncFrame Crystal Logo**, **Full-Bloom Crystal Rose**, **Peacock &amp; Swan Feathers**, and **Crystal Owl &amp; Feather** — each paired with a zero-border-bleed contour mask so live music colors flow natively through the glass lines.
+* **True Frosty Glass vs. Material 3 Expressive DeX Separation:** Taskbar capsules, Dynamic Island, Expanded Command Hub, App Drawer, Quick Settings, Right-Click Context Menus, and all 14 Lumina Widgets now render with distinct Frosty Glass vs. Material 3 geometry, surfaces, borders, and icon weights — switchable live right inside DeX Quick Settings or Launcher.
+* **Unified Lumina Redesign &amp; Kinetic Motion:** Redesigned Launcher Command Deck, DeX App Menu, 2×2 Quick Settings Tiles, Expanded Dynamic Hub, and Lumina Vector Right-Click Menus with unified spring/lift/stagger animations across the entire suite. Retired the legacy Classic DeX Bar cleanly.
+* **Redesigned `SyncFrame Link` Android Companion (`versionCode = 23`):**
+  * Fixed Android Adaptive Icons (`mipmap-anydpi-v26` + `#0A0E1E` background, zero white border) and pure transparent Notification Center silhouette icon (`ic_stat_syncframe.xml`, zero white square).
+  * Built-in **FA / EN language switcher** (with RTL), **1-Tap Push Phone Clipboard to PC**, **Live Media Remote**, configurable **Auto-Sleep &amp; Widget Refresh Rate**, and hardened bitmap recycling.
+* **1-Click In-Place Updating (Zero Uninstall on Windows &amp; Android):**
+  * **Windows 1-Click Self-Updater:** Clicking the update pill in Launcher downloads the latest GitHub Release ZIP, verifies `SHA256SUMS.txt`, swaps only core files (Unicode-safe with retry lock handling), preserves settings &amp; `adb`/`scrcpy`, and relaunches automatically.
+  * **Safe Persistent Settings Migration:** Automatically migrates `syncframe_config.json` to `%LocalAppData%\SyncFrame` (keeping `portable.flag` support for portable drives) so replacing folders never loses widgets or device history.
+  * **Android 1-Tap In-Place Update Installer:** Fixed Release signing + Scoped-Storage-safe app external updates + `FileProvider` + `REQUEST_INSTALL_PACKAGES` + instant phone notification &amp; top banner update `SyncFrame Link` directly over the existing version while keeping all granted permissions.
+* **Rock-Solid Core &amp; CI:** Fixed GitHub Actions `secrets` workflow syntax, added Windows Sleep/Wake auto-reconnection in `CompanionBridgeService`, cleaner HyperOS install diagnostics, BOM/zero-width-safe bilingual LRC parsing, and expanded Stage 3/4 `SyncFrameCoreBridge` contract.
+
+## 🚀 Build &amp; Release (Zero Visual Studio Required)
+
+1. **Compile `SyncFrame.exe` + Run All 242 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
+2. **Build Portable GitHub Release ZIP + `SHA256SUMS.txt`:** Run `dev\Build-PortableZip.ps1` (upload both files to GitHub Releases to power the 1-Click Self-Updater).
+3. **Build Android Companion APK (`SyncFrameLink.apk`):** Push to GitHub → **Actions** → **Build SyncFrame Link Companion APK** → download **`SyncFrameLink-APK`** → place `SyncFrameLink.apk` inside `app\bin\`.

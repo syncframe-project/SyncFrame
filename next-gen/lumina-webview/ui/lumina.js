@@ -167,10 +167,11 @@
     if (tag === "wallpapers") {
       sheet.innerHTML = `
         <div class="sheet-title">🖼 Lumina Glass Wallpaper & Live Music Chromatics</div>
-        <div class="wp-grid">
+        <div class="wp-grid" style="grid-template-columns:repeat(2,1fr)">
           <div class="wp-card" data-wp="dex_wp_logo.png" data-key="DEFAULT"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_logo.png')"></div><span>SyncFrame Glass</span></div>
           <div class="wp-card" data-wp="dex_wp_rose.jpg" data-key="GLASS_ROSE"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_rose.jpg')"></div><span>Crystal Rose</span></div>
-          <div class="wp-card" data-wp="dex_wp_feather.jpg" data-key="GLASS_FEATHER"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_feather.jpg')"></div><span>Glass Feather</span></div>
+          <div class="wp-card" data-wp="dex_wp_feather.jpg" data-key="GLASS_FEATHER"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_feather.jpg')"></div><span>Peacock &amp; Swan</span></div>
+          <div class="wp-card" data-wp="dex_wp_owl.jpg" data-key="GLASS_OWL"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_owl.jpg')"></div><span>Crystal Owl</span></div>
         </div>
         <div style="font-size:11px;color:#b8c7e0">Test Live Album-Art Chromatic Mood:</div>
         <div class="swatch-row">
@@ -233,6 +234,24 @@
           document.getElementById("di-main").textContent = snap.Media.Title;
           state.playing = !!snap.Media.IsPlaying;
           document.body.classList.toggle("paused", !state.playing);
+        }
+        if (snap && snap.ThemeSkin) {
+          document.body.setAttribute("data-skin", snap.ThemeSkin.toLowerCase());
+        }
+        if (snap && Array.isArray(snap.OpenWindows) && snap.OpenWindows.length > 0) {
+          state.openApps = snap.OpenWindows.map((w) => ({
+            pkg: w.PackageName || "",
+            label: w.Label || w.PackageName || "App",
+            initials: (w.Label || "AP").slice(0, 2).toUpperCase(),
+            color: "#2563eb"
+          }));
+          renderAppBubble();
+        }
+        if (snap && Array.isArray(snap.Notifications) && snap.Notifications.length > 0) {
+          const topN = snap.Notifications[0];
+          if (topN && topN.AppName) {
+            document.getElementById("di-sub").textContent = topN.AppName + (topN.OtpCode ? (" • OTP " + topN.OtpCode) : "");
+          }
         }
       } catch (_) {}
     });

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -12,6 +13,9 @@ namespace SyncFrame.UI.Theme
 {
     public static class UiFactory
     {
+        private static readonly ConcurrentDictionary<string, Style> _styleCache = new ConcurrentDictionary<string, Style>(StringComparer.Ordinal);
+        private static string _lastGlobalStyleSig = "";
+
         public static bool CurrentIsMaterial { get; set; }
         public static ImageSource AppIcon { get; private set; }
         public static string AppIconPath { get; private set; }
@@ -68,6 +72,9 @@ namespace SyncFrame.UI.Theme
             string bd = (t != null && t.IsGlass) ? "#88FFFFFF" : (t != null ? t.Primary : "#FF8B5CF6");
             string fg = (t != null && !string.IsNullOrEmpty(t.OnSurface)) ? t.OnSurface : "#FFF8FAFF";
             string rad = (t != null && !t.IsGlass) ? "12" : "10";
+            string cacheKey = "TT|" + bg + "|" + bd + "|" + fg + "|" + rad;
+            Style cached;
+            if (_styleCache.TryGetValue(cacheKey, out cached)) return cached;
             string xaml =
                 "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='{x:Type ToolTip}'>" +
@@ -81,7 +88,10 @@ namespace SyncFrame.UI.Theme
                 "<Border Background='" + bg + "' BorderBrush='" + bd + "' BorderThickness='1' CornerRadius='" + rad + "' Padding='10,5,10,5' Margin='2'>" +
                 "<ContentPresenter HorizontalAlignment='Left' VerticalAlignment='Center'/>" +
                 "</Border></ControlTemplate></Setter.Value></Setter></Style>";
-            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            Style st = (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            if (_styleCache.Count > 128) _styleCache.Clear();
+            _styleCache[cacheKey] = st;
+            return st;
         }
 
         /// <summary>
@@ -92,6 +102,9 @@ namespace SyncFrame.UI.Theme
             string trkBg = (t != null && t.IsGlass) ? "#3AFFFFFF" : (t != null ? t.SurfaceHigh : "#FF302A42");
             string fillBg = (t != null && !string.IsNullOrEmpty(t.Primary)) ? t.Primary : "#FF8B5CF6";
             string thumbBd = (t != null && t.IsGlass) ? "#EEFFFFFF" : "#FF12101A";
+            string cacheKey = "SL|" + trkBg + "|" + fillBg + "|" + thumbBd;
+            Style cached;
+            if (_styleCache.TryGetValue(cacheKey, out cached)) return cached;
             string xaml =
                 "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='{x:Type Slider}'>" +
@@ -116,7 +129,10 @@ namespace SyncFrame.UI.Theme
                 "<Setter TargetName='knob' Property='Width' Value='16'/><Setter TargetName='knob' Property='Height' Value='16'/>" +
                 "</Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>" +
                 "</Track></Grid></ControlTemplate></Setter.Value></Setter></Style>";
-            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            Style st = (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            if (_styleCache.Count > 128) _styleCache.Clear();
+            _styleCache[cacheKey] = st;
+            return st;
         }
 
         /// <summary>
@@ -127,6 +143,9 @@ namespace SyncFrame.UI.Theme
             string selBg = (t != null && !string.IsNullOrEmpty(t.PrimaryCont)) ? t.PrimaryCont : "#B46750A4";
             string hovBg = (t != null && t.IsGlass) ? "#28FFFFFF" : "#22FFFFFF";
             string fg = (t != null && !string.IsNullOrEmpty(t.OnSurface)) ? t.OnSurface : "#FFF8FAFF";
+            string cacheKey = "LB|" + selBg + "|" + hovBg + "|" + fg;
+            Style cached;
+            if (_styleCache.TryGetValue(cacheKey, out cached)) return cached;
             string xaml =
                 "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='{x:Type ListBoxItem}'>" +
@@ -141,7 +160,10 @@ namespace SyncFrame.UI.Theme
                 "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='" + hovBg + "'/></Trigger>" +
                 "<Trigger Property='IsSelected' Value='True'><Setter TargetName='bd' Property='Background' Value='" + selBg + "'/></Trigger>" +
                 "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
-            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            Style st = (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            if (_styleCache.Count > 128) _styleCache.Clear();
+            _styleCache[cacheKey] = st;
+            return st;
         }
 
         /// <summary>
@@ -151,6 +173,9 @@ namespace SyncFrame.UI.Theme
         {
             string thumbBg = (t != null && t.IsGlass) ? "#66FFFFFF" : SyncFrame.Core.Native.ColorMath.SetAlpha(t != null ? t.Primary : "#6750A4", "88");
             string thumbHov = (t != null && !string.IsNullOrEmpty(t.Primary)) ? t.Primary : "#FF8B5CF6";
+            string cacheKey = "SB|" + thumbBg + "|" + thumbHov;
+            Style cached;
+            if (_styleCache.TryGetValue(cacheKey, out cached)) return cached;
             string xaml =
                 "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='{x:Type ScrollBar}'>" +
@@ -181,7 +206,10 @@ namespace SyncFrame.UI.Theme
                 "</Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>" +
                 "</Track></ControlTemplate></Setter.Value></Setter>" +
                 "</Trigger></Style.Triggers></Style>";
-            return (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            Style st = (Style)System.Windows.Markup.XamlReader.Parse(xaml);
+            if (_styleCache.Count > 128) _styleCache.Clear();
+            _styleCache[cacheKey] = st;
+            return st;
         }
 
         /// <summary>
@@ -195,6 +223,9 @@ namespace SyncFrame.UI.Theme
                 VectorIcons.CurrentIsMaterial = !t.IsGlass;
             }
             if (app == null || t == null) return;
+            string sig = (t.IsGlass ? "G|" : "M|") + t.Primary + "|" + t.PrimaryCont;
+            if (string.Equals(_lastGlobalStyleSig, sig, StringComparison.Ordinal)) return;
+            _lastGlobalStyleSig = sig;
             try
             {
                 app.Resources[typeof(ScrollBar)] = BuildSlimScrollBarStyle(t);
@@ -250,16 +281,148 @@ namespace SyncFrame.UI.Theme
         /// </summary>
         public static Border CreateHighContrastPopupShell(ThemeTokens t, Thickness padding, UIElement child, double radius = 16.0)
         {
+            bool isGlass = (t == null || t.IsGlass);
+            double effRad = isGlass ? radius : Math.Max(20.0, radius + 4.0);
             Border root = new Border();
-            root.CornerRadius = new CornerRadius(radius);
-            root.BorderThickness = new Thickness(1.15);
-            root.Background = ThemeTokens.BrushOf("#EB09101E");
-            root.BorderBrush = ThemeTokens.GradientOf(t.Primary, t.WinBorder2);
-            root.Padding = padding;
-            root.Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 6, Opacity = 0.62, Color = Colors.Black };
-            root.Child = child;
-            GlobalChromaticSyncService.RegisterLiveShell(root, null, radius);
+            root.CornerRadius = new CornerRadius(effRad);
+            root.BorderThickness = new Thickness(isGlass ? 1.15 : 1.5);
+            root.Background = ThemeTokens.BrushOf(isGlass ? "#E809101E" : t.SurfaceOverlay);
+            root.BorderBrush = isGlass ? (Brush)ThemeTokens.GradientOf(t.Primary, t.WinBorder2) : (Brush)ThemeTokens.BrushOf(t.WinBorder);
+            root.Effect = new DropShadowEffect { BlurRadius = isGlass ? 26 : 30, ShadowDepth = isGlass ? 6 : 8, Opacity = 0.64, Color = Colors.Black };
+
+            Grid g = new Grid();
+            Border rim = null;
+            if (isGlass)
+            {
+                rim = new Border
+                {
+                    CornerRadius = new CornerRadius(effRad, effRad, 0, 0),
+                    Height = 26,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    IsHitTestVisible = false
+                };
+                LinearGradientBrush lgb = new LinearGradientBrush { StartPoint = new Point(0.5, 0.0), EndPoint = new Point(0.5, 1.0) };
+                lgb.GradientStops.Add(new GradientStop(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), 0.0));
+                lgb.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0));
+                lgb.Freeze();
+                rim.Background = lgb;
+                g.Children.Add(rim);
+            }
+            g.Children.Add(new Border { Padding = padding, Child = child });
+            root.Child = g;
+            GlobalChromaticSyncService.RegisterLiveShell(root, rim, effRad);
             return root;
+        }
+
+        public static Border CreateMenuHeader(ThemeTokens t, string iconName, string title, string subtitle = null)
+        {
+            bool isGlass = (t == null || t.IsGlass);
+            StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new Border
+            {
+                Width = 24, Height = 24,
+                CornerRadius = new CornerRadius(isGlass ? 8 : 12),
+                Background = ThemeTokens.BrushOf(t.PrimaryCont),
+                Margin = new Thickness(0, 0, 8, 0),
+                Child = VectorIcons.Create(iconName, 12.5, t.OnPrimaryCont)
+            });
+            StackPanel col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            col.Children.Add(new TextBlock { Text = title, Foreground = ThemeTokens.BrushOf(t.OnSurface), FontSize = 10.6, FontWeight = FontWeights.Bold });
+            if (!string.IsNullOrEmpty(subtitle))
+            {
+                col.Children.Add(new TextBlock { Text = subtitle, Foreground = ThemeTokens.BrushOf(t.OnSurfaceVar), FontSize = 8.4, Opacity = 0.80 });
+            }
+            row.Children.Add(col);
+            return new Border
+            {
+                Padding = new Thickness(6, 4, 6, 7),
+                BorderBrush = ThemeTokens.BrushOf(isGlass ? "#22FFFFFF" : t.WinBorder2),
+                BorderThickness = new Thickness(0, 0, 0, 0.8),
+                Margin = new Thickness(0, 0, 0, 5),
+                Child = row
+            };
+        }
+
+        public static Border CreateMenuDivider(ThemeTokens t)
+        {
+            return new Border
+            {
+                Height = 1.0,
+                Background = ThemeTokens.BrushOf((t == null || t.IsGlass) ? "#22FFFFFF" : t.WinBorder2),
+                Margin = new Thickness(8, 5, 8, 5)
+            };
+        }
+
+        public static Button CreateMenuItemButton(ThemeTokens t, string iconName, string label, Action onClick, string badgeText = null, string accentHex = null, bool isDanger = false)
+        {
+            bool isGlass = (t == null || t.IsGlass);
+            string icColor = isDanger ? t.OnErrCont : (!string.IsNullOrEmpty(accentHex) ? accentHex : t.Primary);
+            string icBg = isDanger
+                ? SyncFrame.Core.Native.ColorMath.SetAlpha(t.ErrCont, isGlass ? "55" : "CC")
+                : SyncFrame.Core.Native.ColorMath.SetAlpha(icColor, isGlass ? "22" : "36");
+            string fgHex = isDanger ? t.OnErrCont : t.OnSurface;
+
+            Grid g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Border icWrap = new Border
+            {
+                Width = 24, Height = 24,
+                CornerRadius = new CornerRadius(isGlass ? 7.5 : 12.0),
+                Background = ThemeTokens.BrushOf(icBg),
+                Margin = new Thickness(0, 0, 9, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = VectorIcons.Create(iconName, 12.5, icColor)
+            };
+            Grid.SetColumn(icWrap, 0);
+            g.Children.Add(icWrap);
+
+            TextBlock tb = new TextBlock
+            {
+                Text = label,
+                Foreground = ThemeTokens.BrushOf(fgHex),
+                FontSize = 10.3,
+                FontWeight = FontWeights.Medium,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(tb, 1);
+            g.Children.Add(tb);
+
+            if (!string.IsNullOrEmpty(badgeText))
+            {
+                Border bdg = new Border
+                {
+                    CornerRadius = new CornerRadius(isGlass ? 6 : 9),
+                    Background = ThemeTokens.BrushOf(isGlass ? "#24FFFFFF" : t.SurfaceHigh),
+                    Padding = new Thickness(6, 1.5, 6, 1.5),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock { Text = badgeText, Foreground = ThemeTokens.BrushOf(t.Primary), FontSize = 8.2, FontWeight = FontWeights.Bold }
+                };
+                Grid.SetColumn(bdg, 2);
+                g.Children.Add(bdg);
+            }
+
+            Button b = new Button
+            {
+                Content = g,
+                Height = 34,
+                Padding = new Thickness(7, 0, 8, 0),
+                Margin = new Thickness(0, 1.5, 0, 1.5),
+                Background = Brushes.Transparent,
+                Foreground = ThemeTokens.BrushOf(fgHex),
+                BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Template = MakeRoundedButtonTemplate(isGlass ? 10.0 : 14.0)
+            };
+            LuminaMotion.AttachInteractiveSpring(b, 1.018, 0.972);
+            b.Click += delegate { if (onClick != null) onClick(); };
+            return b;
         }
 
         /// <summary>
@@ -505,6 +668,7 @@ namespace SyncFrame.UI.Theme
             tpl.Triggers.Add(trChk);
 
             cb.Template = tpl;
+            cb.Click += delegate { LuminaMotion.AnimateToggleBounce(cb); };
             return cb;
         }
 
@@ -580,6 +744,7 @@ namespace SyncFrame.UI.Theme
             g.Children.Add(sp);
 
             btn.Content = g;
+            LuminaMotion.AttachCardHoverLift(btn, 1.022, -2.0);
             return btn;
         }
 
@@ -638,6 +803,11 @@ namespace SyncFrame.UI.Theme
             }
             catch { pop.WindowStartupLocation = WindowStartupLocation.CenterScreen; }
 
+            pop.Loaded += delegate
+            {
+                LuminaMotion.AnimateMenuOpen(pop.Content as FrameworkElement, 8.0, 180);
+                LuminaMotion.AnimateStaggeredChildren(sp, 14, 16);
+            };
             pop.Deactivated += delegate { try { pop.Close(); } catch { } };
             pop.Show();
             pop.Activate();

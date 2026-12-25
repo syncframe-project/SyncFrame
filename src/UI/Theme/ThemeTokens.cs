@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Media;
 using SyncFrame.Core.Models;
@@ -125,14 +126,21 @@ namespace SyncFrame.UI.Theme
             return Math.Max(6.0, outerRadius - Math.Max(0.0, padding));
         }
 
+        private static readonly ConcurrentDictionary<string, SolidColorBrush> _brushCache = new ConcurrentDictionary<string, SolidColorBrush>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, LinearGradientBrush> _gradCache = new ConcurrentDictionary<string, LinearGradientBrush>(StringComparer.OrdinalIgnoreCase);
+
         public static SolidColorBrush BrushOf(string hex)
         {
             if (string.IsNullOrEmpty(hex) || hex == "Transparent") return Brushes.Transparent;
+            SolidColorBrush cached;
+            if (_brushCache.TryGetValue(hex, out cached)) return cached;
             try
             {
                 Color c = (Color)ColorConverter.ConvertFromString(hex);
                 SolidColorBrush b = new SolidColorBrush(c);
                 b.Freeze();
+                if (_brushCache.Count > 512) _brushCache.Clear();
+                _brushCache[hex] = b;
                 return b;
             }
             catch
@@ -143,11 +151,25 @@ namespace SyncFrame.UI.Theme
 
         public static LinearGradientBrush GradientOf(string hex1, string hex2)
         {
-            Color c1 = (Color)ColorConverter.ConvertFromString(hex1);
-            Color c2 = (Color)ColorConverter.ConvertFromString(hex2);
-            LinearGradientBrush g = new LinearGradientBrush(c1, c2, new Point(0, 0), new Point(1, 1));
-            g.Freeze();
-            return g;
+            string k = (hex1 ?? "") + "|" + (hex2 ?? "");
+            LinearGradientBrush cached;
+            if (_gradCache.TryGetValue(k, out cached)) return cached;
+            try
+            {
+                Color c1 = (Color)ColorConverter.ConvertFromString(hex1);
+                Color c2 = (Color)ColorConverter.ConvertFromString(hex2);
+                LinearGradientBrush g = new LinearGradientBrush(c1, c2, new Point(0, 0), new Point(1, 1));
+                g.Freeze();
+                if (_gradCache.Count > 256) _gradCache.Clear();
+                _gradCache[k] = g;
+                return g;
+            }
+            catch
+            {
+                LinearGradientBrush fb = new LinearGradientBrush(Colors.DimGray, Colors.Black, new Point(0, 0), new Point(1, 1));
+                fb.Freeze();
+                return fb;
+            }
         }
     }
 }

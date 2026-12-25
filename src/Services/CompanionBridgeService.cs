@@ -8,6 +8,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using SyncFrame.Core.Adb;
 using SyncFrame.Core.Logging;
+using Microsoft.Win32;
 using SyncFrame.Core.Models;
 
 namespace SyncFrame.Services
@@ -63,6 +64,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
+        public const int ExpectedCompanionVersionCode = 23;
         public const string CompanionPackage = "com.syncframe.link";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
@@ -86,6 +88,8 @@ namespace SyncFrame.Services
         private volatile bool _connected = false;
         private volatile bool _installed = false;
         private volatile bool _installedChecked = false;
+        private volatile int _installedVersionCode = 0;
+        private int _autoUpdateAttempted = 0;
         private volatile bool _userDisconnectedFromPhone = false;
         private volatile bool _hasMediaSessionAccess = false;
         private volatile bool _hasOverlayPermission = false;
@@ -98,6 +102,7 @@ namespace SyncFrame.Services
 
         public bool IsConnected { get { return _connected; } }
         public bool IsCompanionInstalled { get { return _installed; } }
+        public int InstalledVersionCode { get { return _installedVersionCode; } }
         public bool WasDisconnectedByPhone { get { return _userDisconnectedFromPhone; } }
         public bool HasMediaSessionAccess { get { return _hasMediaSessionAccess; } }
         public bool HasOverlayPermission { get { return _hasOverlayPermission; } }
@@ -118,6 +123,9 @@ namespace SyncFrame.Services
         public event Action<CompanionMediaState> MediaStateReceived;
         public event Action<int, int> PhoneVolumeChanged;
         public event Action<string> WidgetStatusChanged;
+        public event Action<string> CompanionAutoUpdated;
+        public event Action<string> PhoneClipboardReceived;
+        private bool _powerHooked = false;
 
         public CompanionBridgeService(AdbRunner adb, string target, string baseDir, bool setAsCurrent = true)
         {
@@ -125,6 +133,63 @@ namespace SyncFrame.Services
             _target = target;
             _baseDir = baseDir ?? ".";
             if (setAsCurrent) Current = this;
+            try
+            {
+                if (_adb != null && !string.IsNullOrWhiteSpace(_target))
+                {
+                    SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+                    _powerHooked = true;
+                }
+            }
+            catch { }
+        }
+
+        private void OnSystemPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (!_running || _userDisconnectedFromPhone || e == null) return;
+            if (e.Mode == PowerModes.Resume)
+            {
+                AppLogger.Info("Companion", "Windows resumed from Sleep -> re-establishing ADB reverse & waking SyncFrame Link");
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        Thread.Sleep(1800);
+                        if (!_running || _userDisconnectedFromPhone) return;
+                        if (_adb != null && !string.IsNullOrWhiteSpace(_target))
+                        {
+                            _adb.EnsureConnected(_target, true);
+                            StartBridgeAndWakeCompanion();
+                        }
+                    }
+                    catch { }
+                });
+            }
+        }
+
+        public static string BuildReadableInstallError(string rawOutput, bool pushedManual)
+        {
+            if (pushedManual)
+            {
+                return "HyperOS/MIUI blocked silent ADB install. SyncFrameLink.apk was copied to your phone's Download folder — tap it once on your phone to finish installing.";
+            }
+            if (string.IsNullOrWhiteSpace(rawOutput))
+            {
+                return "ADB install failed — check Developer Options -> 'Install via USB' and USB Debugging.";
+            }
+            if (IsUserRestrictedInstallError(rawOutput))
+            {
+                return "Install blocked by phone security (INSTALL_FAILED_USER_RESTRICTED). Enable 'Install via USB' in Developer Options or install Download/SyncFrameLink.apk manually.";
+            }
+            if (IsSignatureConflictError(rawOutput))
+            {
+                return "Signature conflict with an older test build (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Uninstall old SyncFrame Link on phone and retry.";
+            }
+            if (rawOutput.IndexOf("INSUFFICIENT_STORAGE", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "Phone storage is full (INSTALL_FAILED_INSUFFICIENT_STORAGE). Free a few MB and retry.";
+            }
+            return rawOutput.Length > 180 ? rawOutput.Substring(0, 180) + "..." : rawOutput;
         }
 
         public string FindLocalApkPath()
@@ -150,6 +215,188 @@ namespace SyncFrame.Services
             _installed = (r.Success && !string.IsNullOrWhiteSpace(r.Output) && r.Output.Contains("package:"));
             _installedChecked = true;
             return _installed;
+        }
+
+        public int ReadInstalledCompanionVersionCode()
+        {
+            if (_adb == null || string.IsNullOrWhiteSpace(_target)) return 0;
+            try
+            {
+                AdbResult r = _adb.Shell(_target, "dumpsys package " + CompanionPackage + " 2>/dev/null | grep -m 1 'versionCode='", 1800);
+                if (r.Success && !string.IsNullOrWhiteSpace(r.Output))
+                {
+                    System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(r.Output, @"versionCode=(\d+)");
+                    int vc;
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out vc))
+                    {
+                        _installedVersionCode = vc;
+                        return vc;
+                    }
+                }
+            }
+            catch { }
+            return _installedVersionCode;
+        }
+
+        /// <summary>
+        /// Automatically upgrades an older installed SyncFrame Link APK on the phone whenever
+        /// a newer `app/bin/SyncFrameLink.apk` is bundled with SyncFrame PC (runs at most once per session).
+        /// </summary>
+        public static bool IsSignatureConflictError(string combinedOutput)
+        {
+            if (string.IsNullOrEmpty(combinedOutput)) return false;
+            return combinedOutput.IndexOf("UPDATE_INCOMPATIBLE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   combinedOutput.IndexOf("VERSION_DOWNGRADE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   combinedOutput.IndexOf("INCONSISTENT_CERTIFICATES", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   combinedOutput.IndexOf("SIGNATURES_NOT_MATCH", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static bool IsUserRestrictedInstallError(string combinedOutput)
+        {
+            if (string.IsNullOrEmpty(combinedOutput)) return false;
+            return combinedOutput.IndexOf("USER_RESTRICTED", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   combinedOutput.IndexOf("canceled by user", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   combinedOutput.IndexOf("SecurityException", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   combinedOutput.IndexOf("not allowed", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// Universal 4-Stage Companion APK Installer engineered for ALL Android 7..17 ROMs (including Xiaomi HyperOS / POCO X6 Pro):
+        /// 1) `adb install -r -g` (45s timeout for Wi-Fi + OEM scanner)
+        /// 2) Fallback without `-g` (`adb install -r`) for ROMs that reject runtime auto-grant
+        /// 3) Automatic clean uninstall + fresh reinstall on `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (e.g., Debug -> Release upgrade!)
+        /// 4) HyperOS / MIUI `INSTALL_FAILED_USER_RESTRICTED` rescue: pushes signed APK directly to `/sdcard/Download/SyncFrameLink.apk`
+        ///    so the user can tap it once on the phone without needing a Xiaomi Account / SIM for "Install via USB"!
+        /// </summary>
+        public bool InstallApkUniversal(string apk, bool allowManualDownloadFallback, out bool pushedForManualInstall, out string detailMsg)
+        {
+            pushedForManualInstall = false;
+            detailMsg = "";
+            if (_adb == null || string.IsNullOrWhiteSpace(_target) || string.IsNullOrEmpty(apk) || !File.Exists(apk))
+            {
+                detailMsg = "SyncFrameLink.apk not found.";
+                return false;
+            }
+
+            string tArgs = BuildTargetArgs(_target);
+            // Stage 1: Standard install with runtime permissions auto-grant (-g)
+            AdbResult ir = _adb.RunProcess(tArgs + " install -r -g \"" + apk + "\"", 45000);
+            string combined = ((ir.Output ?? "") + " " + (ir.Error ?? "")).Trim();
+            if (ir.Success && combined.IndexOf("Failure", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                detailMsg = "Success";
+                return true;
+            }
+
+            // Stage 2: Retry WITHOUT `-g` (HyperOS & some Android 14/15/16 ROMs reject `-g`!)
+            if (!IsUserRestrictedInstallError(combined) && !IsSignatureConflictError(combined))
+            {
+                AdbResult ir2 = _adb.RunProcess(tArgs + " install -r \"" + apk + "\"", 45000);
+                string c2 = ((ir2.Output ?? "") + " " + (ir2.Error ?? "")).Trim();
+                if (ir2.Success && c2.IndexOf("Failure", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    detailMsg = "Success";
+                    return true;
+                }
+                if (!string.IsNullOrEmpty(c2)) combined = c2;
+            }
+
+            // Stage 3: Signature / Version Conflict (e.g., upgrading old Debug APK -> new Release-signed APK)
+            // Companion stores zero user data, so clean uninstall + fresh install is 100% safe!
+            if (IsSignatureConflictError(combined))
+            {
+                AppLogger.Info("Companion", "Signature/version mismatch detected -> cleanly uninstalling old SyncFrame Link and reinstalling signed Release APK");
+                _adb.RunProcess(tArgs + " uninstall " + CompanionPackage, 15000, false);
+                AdbResult ir3 = _adb.RunProcess(tArgs + " install -r \"" + apk + "\"", 45000);
+                string c3 = ((ir3.Output ?? "") + " " + (ir3.Error ?? "")).Trim();
+                if (ir3.Success && c3.IndexOf("Failure", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    detailMsg = "Success (cleanly replaced previous signature)";
+                    return true;
+                }
+                if (!string.IsNullOrEmpty(c3)) combined = c3;
+            }
+
+            // Stage 4: HyperOS / MIUI `INSTALL_FAILED_USER_RESTRICTED` Rescue Fallback!
+            if (allowManualDownloadFallback && IsUserRestrictedInstallError(combined))
+            {
+                try
+                {
+                    AdbFileSyncService fileSync = new AdbFileSyncService(_adb);
+                    string upErr;
+                    // Push into app-specific external storage FIRST (100% readable by SyncFrame Link on Android 11..17 Scoped Storage!)
+                    string appExtUpdatesDir = "/sdcard/Android/data/" + CompanionPackage + "/files/updates";
+                    _adb.Shell(_target, "mkdir -p "" + appExtUpdatesDir + "" 2>/dev/null || true", 1500);
+                    bool pushedAppDir = fileSync.UploadFile(_target, apk, appExtUpdatesDir, null, null, out upErr);
+                    // Also push to /sdcard/Download so the user can manually tap it from File Manager anytime
+                    bool pushedDownload = fileSync.UploadFile(_target, apk, "/sdcard/Download", null, null, out upErr);
+                    if (pushedAppDir || pushedDownload)
+                    {
+                        pushedForManualInstall = true;
+                        if (pushedDownload)
+                            _adb.RunShellAsync(_target, "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/SyncFrameLink.apk 2>/dev/null || true");
+                        NotifyPhoneOfStagedUpdate();
+                        detailMsg = "Phone security (HyperOS/MIUI 'Install via USB' OFF) blocked silent ADB install. A 1-Tap Update Notification was sent to your phone (and SyncFrameLink.apk was saved to Download) — tap it once to update in-place!";
+                        AppLogger.Warn("Companion", "ADB install blocked by OEM security -> staged SyncFrameLink.apk for 1-Tap In-Place Update");
+                        return false;
+                    }
+                }
+                catch { }
+            }
+
+            detailMsg = string.IsNullOrWhiteSpace(combined) ? "ADB install failed (check Developer Options -> Install via USB)" : combined;
+            return false;
+        }
+
+        public bool TryAutoUpdateCompanionIfOutdated()
+        {
+            if (_adb == null || string.IsNullOrWhiteSpace(_target)) return false;
+            string apk = FindLocalApkPath();
+            if (string.IsNullOrEmpty(apk)) return false;
+            int curVc = ReadInstalledCompanionVersionCode();
+            if (curVc >= ExpectedCompanionVersionCode) return false;
+            if (Interlocked.CompareExchange(ref _autoUpdateAttempted, 1, 0) != 0) return false;
+
+            AppLogger.Info("Companion", "Auto-updating SyncFrame Link APK on phone (versionCode " + curVc + " -> " + ExpectedCompanionVersionCode + ")");
+            bool pushedManual;
+            string detail;
+            if (InstallApkUniversal(apk, true, out pushedManual, out detail))
+            {
+                _installedVersionCode = ExpectedCompanionVersionCode;
+                GrantCompanionPrivilegesSync();
+                Action<string> h = CompanionAutoUpdated;
+                if (h != null) { try { h("SyncFrame Link auto-updated to v0.2.1"); } catch { } }
+                return true;
+            }
+            if (pushedManual)
+            {
+                Action<string> h = CompanionAutoUpdated;
+                if (h != null) { try { h("Update ready on phone — tap the SyncFrame Link notification to install in-place!"); } catch { } }
+            }
+            return false;
+        }
+
+        public void NotifyPhoneOfStagedUpdate()
+        {
+            try
+            {
+                if (IsConnected)
+                {
+                    SendJson(new Dictionary<string, object>
+                    {
+                        { "type", "prompt_apk_update" },
+                        { "version", "0.2.1" },
+                        { "version_code", ExpectedCompanionVersionCode },
+                        { "path", "/sdcard/Download/SyncFrameLink.apk" }
+                    });
+                }
+                if (_adb != null && !string.IsNullOrWhiteSpace(_target))
+                {
+                    _adb.RunShellAsync(_target,
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.2.1 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                }
+            }
+            catch { }
         }
 
         public void GrantCompanionPrivilegesSync()
@@ -181,14 +428,16 @@ namespace SyncFrame.Services
                 statusMsg = "SyncFrameLink.apk not found in app/bin/. Build it via GitHub Actions workflow and drop it into app/bin/.";
                 return false;
             }
-            AdbResult ir = _adb.RunProcess(BuildTargetArgs(_target) + " install -r -g \"" + apk + "\"", 25000);
-            if (!ir.Success)
+            bool pushedManual;
+            string detail;
+            if (!InstallApkUniversal(apk, true, out pushedManual, out detail))
             {
-                statusMsg = "APK install failed: " + ir.Output;
+                statusMsg = BuildReadableInstallError(detail, pushedManual);
                 return false;
             }
             _installed = true;
             _installedChecked = true;
+            _installedVersionCode = ExpectedCompanionVersionCode;
             _userDisconnectedFromPhone = false;
             GrantCompanionPrivilegesSync();
             StartBridgeAndWakeCompanion();
@@ -210,12 +459,14 @@ namespace SyncFrame.Services
                     _adb.RunProcess(BuildTargetArgs(_target) + " reverse tcp:" + BridgePort + " tcp:" + BridgePort, 2500, false);
                     if (CheckCompanionInstalled(true))
                     {
+                        TryAutoUpdateCompanionIfOutdated();
                         GrantCompanionPrivilegesSync();
-                        // CRITICAL: Always pass explicit ACTION_CONNECT so phone clears any prior user-disconnect flag!
+                        // CRITICAL: Always pass explicit ACTION_CONNECT + stopped-package broadcast fallback (wakes fresh installs on HyperOS!)
                         _adb.Shell(_target,
                             "am start-foreground-service -a com.syncframe.link.ACTION_CONNECT -n " + CompanionPackage + "/.SyncFrameLinkService 2>/dev/null || " +
-                            "am startservice -a com.syncframe.link.ACTION_CONNECT -n " + CompanionPackage + "/.SyncFrameLinkService 2>/dev/null || true",
-                            2200);
+                            "am startservice -a com.syncframe.link.ACTION_CONNECT -n " + CompanionPackage + "/.SyncFrameLinkService 2>/dev/null || " +
+                            "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_CONNECT -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true",
+                            2400);
                     }
                 }
                 catch (Exception ex)
@@ -441,9 +692,40 @@ namespace SyncFrame.Services
                 string type = Convert.ToString(obj["type"]);
 
                 if (type == "pong") return;
+                if (type == "phone_clipboard")
+                {
+                    string ctxt = obj.ContainsKey("text") ? Convert.ToString(obj["text"]) : "";
+                    if (!string.IsNullOrEmpty(ctxt))
+                    {
+                        GlobalClipboardSyncManager.RecordClipHistory(ctxt);
+                        Action<string> ch = PhoneClipboardReceived;
+                        if (ch != null) { try { ch(ctxt); } catch { } }
+                        try
+                        {
+                            System.Windows.Application app = System.Windows.Application.Current;
+                            if (app != null && app.Dispatcher != null && !app.Dispatcher.HasShutdownStarted)
+                            {
+                                app.Dispatcher.BeginInvoke(new Action(delegate { try { System.Windows.Clipboard.SetText(ctxt); } catch { } }));
+                            }
+                        }
+                        catch { }
+                    }
+                    return;
+                }
 
                 if (type == "hello")
                 {
+                    if (obj.ContainsKey("version_code"))
+                    {
+                        try { _installedVersionCode = Convert.ToInt32(obj["version_code"]); } catch { }
+                        if (_installedVersionCode > 0 && _installedVersionCode < ExpectedCompanionVersionCode && !string.IsNullOrEmpty(FindLocalApkPath()))
+                        {
+                            ThreadPool.QueueUserWorkItem(delegate
+                            {
+                                if (TryAutoUpdateCompanionIfOutdated()) StartBridgeAndWakeCompanion();
+                            });
+                        }
+                    }
                     if (obj.ContainsKey("media_perm")) _hasMediaSessionAccess = Convert.ToBoolean(obj["media_perm"]);
                     if (obj.ContainsKey("overlay_perm")) _hasOverlayPermission = Convert.ToBoolean(obj["overlay_perm"]);
                     if (obj.ContainsKey("widget_perm")) _hasWidgetBindPermission = Convert.ToBoolean(obj["widget_perm"]);
@@ -640,6 +922,11 @@ namespace SyncFrame.Services
 
         public void Dispose()
         {
+            if (_powerHooked)
+            {
+                _powerHooked = false;
+                try { SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+            }
             NotifyPcDisconnectingAndStopPhoneService();
             _running = false;
             _connected = false;

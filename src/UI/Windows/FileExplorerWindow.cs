@@ -18,7 +18,9 @@ namespace SyncFrame.UI.Windows
         private readonly AppConfig _cfg;
         private readonly string _target;
         private readonly AdbFileSyncService _sync;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
+        private volatile bool _isClosed = false;
         private readonly string _localSyncDir;
 
         private readonly TextBlock _txtPath;
@@ -70,7 +72,9 @@ namespace SyncFrame.UI.Windows
             // Header
             Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf(_t.PrimaryCont), Margin = new Thickness(0, 0, 8, 0), Child = VectorIcons.Create("Folder", 15, _t.OnPrimaryCont) });
+            Border fHdrIco = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf(_t.PrimaryCont), Margin = new Thickness(0, 0, 8, 0), Child = VectorIcons.Create("Folder", 15, _t.OnPrimaryCont) };
+            GlobalChromaticSyncService.RegisterAccentElement(fHdrIco, "PrimaryContBg");
+            left.Children.Add(fHdrIco);
             left.Children.Add(new TextBlock { Text = AppStrings.Get(cfg.Lang, "FilesTitle"), Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 13.8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
             hdr.Children.Add(left);
 
@@ -127,6 +131,7 @@ namespace SyncFrame.UI.Windows
             pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             _txtPath = new TextBlock { Text = _currentDir, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 10.6, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight, TextTrimming = TextTrimming.CharacterEllipsis };
+            GlobalChromaticSyncService.RegisterAccentElement(_txtPath, "AccentText");
             Border pathBox = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 10, 6), Child = _txtPath };
             Grid.SetColumn(pathBox, 0);
             pathRow.Children.Add(pathBox);
@@ -160,11 +165,13 @@ namespace SyncFrame.UI.Windows
             // Action Toolbar
             StackPanel bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             Button bDl = UiFactory.CreatePillButton(fa ? "⬇ دانلود به PC" : "⬇ Download to PC", _t.Primary, _t.OnPrimary, 30, 10, 9.8);
+            GlobalChromaticSyncService.RegisterAccentElement(bDl, "PrimaryBg");
             bDl.Margin = new Thickness(0, 0, 5, 0);
             bDl.Click += delegate { DownloadSelected(); };
             bar.Children.Add(bDl);
 
             Button bUl = UiFactory.CreatePillButton(fa ? "⬆ آپلود فایل" : "⬆ Upload Files", _t.PrimaryCont, _t.OnPrimaryCont, 30, 10, 9.8);
+            GlobalChromaticSyncService.RegisterAccentElement(bUl, "PrimaryContBg");
             bUl.Margin = new Thickness(0, 0, 5, 0);
             bUl.Click += delegate { UploadPicker(); };
             bar.Children.Add(bUl);
@@ -329,12 +336,27 @@ namespace SyncFrame.UI.Windows
                     _txtStatus.Text = fa ? "✓ انتقال فایل به ویندوز کامل شد!" : "✓ Drag-out transfer to Windows complete!";
                 }
             };
-            Closed += delegate { _dragProgTimer.Stop(); };
+            Closed += delegate
+            {
+                _isClosed = true;
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                _dragProgTimer.Stop();
+            };
 
             Content = UiFactory.CreateGlassShell(_t, new Thickness(16, 14, 16, 14), root);
             GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
 
-            Loaded += delegate { _dragProgTimer.Start(); Navigate("/sdcard"); };
+            Loaded += delegate
+            {
+                _chromaticHandler = delegate(ChromaticPaletteEventArgs args)
+                {
+                    if (_isClosed || args == null || !_cfg.GlobalMusicColorSync) return;
+                    _t = ThemeTokens.FromConfig(_cfg, args.PrimaryHex);
+                    _prgTransfer.Foreground = ThemeTokens.BrushOf(_t.Primary);
+                };
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
+                _dragProgTimer.Start(); Navigate("/sdcard");
+            };
         }
 
         private void GoUp()

@@ -48,7 +48,7 @@ namespace SyncFrame.UI.Dex
     public class DexDynamicCenter : IDisposable
     {
         private readonly AppConfig _cfg;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
         private readonly string _deviceLabel;
         private readonly DexAppIconService _iconSvc;
         private readonly DexDynamicHubCallbacks _cb;
@@ -107,6 +107,7 @@ namespace SyncFrame.UI.Dex
         private DateTime _lastWheelUtc = DateTime.MinValue;
         private PhoneNowPlaying _lastMedia = new PhoneNowPlaying();
         private ImageSource _lastCover;
+        private bool? _lastRenderedPlaying;
 
         public FrameworkElement View { get { return _container; } }
         public bool IsAppCapsuleExpanded { get { return _bubbleExpanded; } }
@@ -248,9 +249,8 @@ namespace SyncFrame.UI.Dex
             _btnPlay.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; _vizBurst = 1.0; if (_cb.MediaPlayPause != null) _cb.MediaPlayPause(); };
             Button bNext = UiFactory.CreateIconButton("Next", 10, "#FFF1F5F9", "Transparent", 24, fa ? "آهنگ بعدی" : "Next");
             bNext.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; _vizBurst = 1.0; if (_cb.MediaNext != null) _cb.MediaNext(); };
-            _btnLyrics = UiFactory.CreatePillButton("💬", "Transparent", "#FFE2E8F0", 24, 8, 9.6);
-            _btnLyrics.Width = 26; _btnLyrics.Padding = new Thickness(0); _btnLyrics.Margin = new Thickness(3, 0, 0, 0);
-            _btnLyrics.ToolTip = fa ? "کپسول لایریکس شناور (همیشه نمایان)" : "Toggle Floating Live Lyrics Capsule";
+            _btnLyrics = UiFactory.CreateIconButton("Lyrics", 12, "#FFE2E8F0", "Transparent", 25, fa ? "کپسول لایریکس شناور (همیشه نمایان)" : "Toggle Floating Live Lyrics Capsule");
+            _btnLyrics.Margin = new Thickness(3, 0, 0, 0);
             _btnLyrics.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; if (_cb.ToggleLyrics != null) _cb.ToggleLyrics(); };
             _mediaControls.Children.Add(bPrev); _mediaControls.Children.Add(_btnPlay); _mediaControls.Children.Add(bNext); _mediaControls.Children.Add(_btnLyrics);
             row.Children.Add(_mediaControls);
@@ -283,17 +283,18 @@ namespace SyncFrame.UI.Dex
             _contentHost = new Grid();
             _contentHost.Children.Add(row);
 
+            bool isGlassInit = (_t == null || _t.IsGlass);
             _pill = new Border
             {
-                MinWidth = 252,
-                Height = 46,
-                CornerRadius = new CornerRadius(23),
+                MinWidth = 256,
+                Height = isGlassInit ? 46 : 48,
+                CornerRadius = new CornerRadius(isGlassInit ? 23 : 24),
                 Padding = new Thickness(11, 3, 12, 3),
-                Background = ThemeTokens.BrushOf("#D20A1122"),
-                BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#58FFFFFF"),
-                BorderThickness = new Thickness(1.0),
+                Background = ThemeTokens.BrushOf(isGlassInit ? "#B80A1122" : _t.WinBg),
+                BorderBrush = ThemeTokens.BrushOf(isGlassInit ? (_t.LuminaRim ?? "#58FFFFFF") : _t.WinBorder),
+                BorderThickness = new Thickness(isGlassInit ? 1.0 : 1.55),
                 Cursor = Cursors.Hand,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 24, ShadowDepth = 4, Opacity = 0.48 },
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlassInit ? 24 : 28, ShadowDepth = isGlassInit ? 4 : 6, Opacity = isGlassInit ? 0.48 : 0.62 },
                 ToolTip = fa ? "کلیک = مرکز فرمان هوشمند  |  اسکرول موس = تنظیم صدای پخش" : "Click = Smart Dynamic Hub  |  Mouse Wheel = Adjust Playback Volume",
                 Child = _contentHost
             };
@@ -333,11 +334,11 @@ namespace SyncFrame.UI.Dex
             _appIconsRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             _appMorphCapsule = new Border
             {
-                Width = 44, Height = 44, CornerRadius = new CornerRadius(22), Padding = new Thickness(3),
-                Background = ThemeTokens.BrushOf("#D20A1122"),
-                BorderBrush = ThemeTokens.BrushOf(_t.Primary), BorderThickness = new Thickness(1.4),
+                Width = 44, Height = 44, CornerRadius = new CornerRadius(isGlassInit ? 22 : 16), Padding = new Thickness(3),
+                Background = ThemeTokens.BrushOf(isGlassInit ? "#B80A1122" : _t.SurfaceCont),
+                BorderBrush = ThemeTokens.BrushOf(isGlassInit ? _t.Primary : _t.WinBorder), BorderThickness = new Thickness(isGlassInit ? 1.4 : 1.6),
                 ClipToBounds = true, Cursor = Cursors.Hand,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 3, Opacity = 0.46 },
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 3, Opacity = 0.48 },
                 Child = _appIconsRow
             };
             _appCountTxt = new TextBlock { Text = "1", Foreground = ThemeTokens.BrushOf(_t.OnPrimary), FontSize = 8.4, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -509,6 +510,25 @@ namespace SyncFrame.UI.Dex
             }
         }
 
+        public void ApplySkinTokens(ThemeTokens tokens)
+        {
+            if (tokens == null) return;
+            _t = tokens;
+            bool isGlass = _t.IsGlass;
+            _pill.Height = isGlass ? 46 : 48;
+            _pill.CornerRadius = new CornerRadius(isGlass ? 23 : 24);
+            _pill.Background = ThemeTokens.BrushOf(isGlass ? "#B80A1122" : _t.WinBg);
+            _pill.BorderBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#58FFFFFF") : _t.WinBorder);
+            _pill.BorderThickness = new Thickness(isGlass ? 1.0 : 1.55);
+            _appMorphCapsule.CornerRadius = new CornerRadius(isGlass ? 22 : 16);
+            _appMorphCapsule.Background = ThemeTokens.BrushOf(isGlass ? "#B80A1122" : _t.SurfaceCont);
+            _appMorphCapsule.BorderBrush = ThemeTokens.BrushOf(isGlass ? _t.Primary : _t.WinBorder);
+            _appMorphCapsule.BorderThickness = new Thickness(isGlass ? 1.4 : 1.6);
+            _musicDropletCircle.Background = ThemeTokens.BrushOf(isGlass ? _t.PrimaryCont : _t.SurfaceHigh);
+            _btnPlay.Background = ThemeTokens.BrushOf(_t.Primary);
+            _btnPlay.Content = VectorIcons.Create((_lastMedia != null && _lastMedia.IsPlaying) ? "Pause" : "Play", 11, _t.OnPrimary);
+        }
+
         public void ApplyChromaticAccent(string primaryHex, string secondaryHex)
         {
             if (string.IsNullOrWhiteSpace(primaryHex)) return;
@@ -556,7 +576,7 @@ namespace SyncFrame.UI.Dex
         public void SetLyricsActive(bool open)
         {
             _btnLyrics.Background = ThemeTokens.BrushOf(open ? _t.PrimaryCont : "Transparent");
-            _btnLyrics.Foreground = ThemeTokens.BrushOf(open ? _t.OnPrimaryCont : "#FFE2E8F0");
+            _btnLyrics.Content = VectorIcons.Create("Lyrics", 12, open ? _t.OnPrimaryCont : "#FFE2E8F0");
         }
 
         public void UpdateTelemetry(BatteryThermalSnapshot bat)
@@ -634,10 +654,14 @@ namespace SyncFrame.UI.Dex
                 _coverBox.Child = null;
                 _coverBox.Background = new ImageBrush { ImageSource = cover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
             }
-            // ALWAYS sync Play/Pause icons immediately (both compact pill & expanded Hub — zero stale state!)
+            // Sync Play/Pause icons immediately when playback state changes (zero wasted SVG rebuilds on steady ticks!)
             bool playing = (_lastMedia.Active && _lastMedia.IsPlaying);
-            _btnPlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 11, _t.OnPrimary);
-            if (_hubPlayBtn != null) _hubPlayBtn.Content = VectorIcons.Create(playing ? "Pause" : "Play", 13, _t.OnPrimary);
+            if (!_lastRenderedPlaying.HasValue || _lastRenderedPlaying.Value != playing)
+            {
+                _lastRenderedPlaying = playing;
+                _btnPlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 11, _t.OnPrimary);
+                if (_hubPlayBtn != null) _hubPlayBtn.Content = VectorIcons.Create(playing ? "Pause" : "Play", 13, _t.OnPrimary);
+            }
             if (_musicDropletHost.Visibility == Visibility.Visible) SyncDropletCover();
 
             if (DateTime.Now > _overrideUntil) RefreshState();
@@ -781,12 +805,35 @@ namespace SyncFrame.UI.Dex
             bool fa = (_cfg != null && _cfg.Lang == "FA");
             StackPanel root = new StackPanel { Width = 472 };
 
+            bool isGlassHub = (_t == null || _t.IsGlass);
             Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             StackPanel hLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            hLeft.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = ThemeTokens.BrushOf(_t.OkGreen), Margin = new Thickness(2, 0, 7, 0) });
-            hLeft.Children.Add(new TextBlock { Text = fa ? "مرکز فرمان هوشمند Lumina" : "Lumina Smart Dynamic Hub", Foreground = Brushes.White, FontSize = 12.6, FontWeight = FontWeights.Bold });
+            hLeft.Children.Add(new Border
+            {
+                Width = 28, Height = 28,
+                CornerRadius = new CornerRadius(isGlassHub ? 9 : 14),
+                Background = ThemeTokens.BrushOf(_t.PrimaryCont),
+                Margin = new Thickness(0, 0, 8, 0),
+                Child = VectorIcons.Create("Sparkles", 14, _t.OnPrimaryCont)
+            });
+            StackPanel hCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            hCol.Children.Add(new TextBlock { Text = fa ? "مرکز فرمان هوشمند Lumina" : "Lumina Smart Dynamic Hub", Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 12.6, FontWeight = FontWeights.Bold });
+            hCol.Children.Add(new TextBlock { Text = _deviceLabel, Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.4, Opacity = 0.80 });
+            hLeft.Children.Add(hCol);
             hdr.Children.Add(hLeft);
-            hdr.Children.Add(new TextBlock { Text = (bat != null ? bat.ShortChipText : "--%") + "  •  " + _deviceLabel, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.4, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+
+            Border batPill = new Border
+            {
+                Background = ThemeTokens.BrushOf(isGlassHub ? "#24FFFFFF" : _t.SurfaceHigh),
+                BorderBrush = ThemeTokens.BrushOf(isGlassHub ? "#30FFFFFF" : _t.WinBorder2),
+                BorderThickness = new Thickness(0.8),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = (bat != null ? bat.ShortChipText : "--%"), Foreground = ThemeTokens.BrushOf(_t.OkGreen), FontSize = 9.2, FontWeight = FontWeights.Bold }
+            };
+            hdr.Children.Add(batPill);
             root.Children.Add(hdr);
 
             // Omni-Search
@@ -848,7 +895,7 @@ namespace SyncFrame.UI.Dex
             UIElement sIco = VectorIcons.Create("Scan", 13, _t.Primary);
             Grid.SetColumn(sIco, 0); omniRow.Children.Add(sIco);
             Grid.SetColumn(omniBox, 1); omniRow.Children.Add(omniBox);
-            root.Children.Add(new Border { Background = ThemeTokens.BrushOf("#2CFFFFFF"), BorderBrush = ThemeTokens.BrushOf("#3AFFFFFF"), BorderThickness = new Thickness(0.8), CornerRadius = new CornerRadius(12), Padding = new Thickness(4, 0, 8, 0), Margin = new Thickness(0, 0, 0, 6), Child = omniRow });
+            root.Children.Add(new Border { Background = ThemeTokens.BrushOf(isGlassHub ? "#24FFFFFF" : _t.SurfaceLow), BorderBrush = ThemeTokens.BrushOf(isGlassHub ? "#38FFFFFF" : _t.WinBorder2), BorderThickness = new Thickness(isGlassHub ? 0.9 : 1.3), CornerRadius = new CornerRadius(isGlassHub ? 12 : 18), Padding = new Thickness(4, 0, 8, 0), Margin = new Thickness(0, 0, 0, 7), Child = omniRow });
             root.Children.Add(searchResults);
 
             // Live Media Mini-Studio + Always-Available SeekBar!
@@ -879,8 +926,8 @@ namespace SyncFrame.UI.Dex
 
             Button bmN = UiFactory.CreateIconButton("Next", 11, "#FFFFFFFF", "#26FFFFFF", 28);
             bmN.Click += delegate { if (_cb.MediaNext != null) _cb.MediaNext(); };
-            Button bmL = UiFactory.CreatePillButton("💬", lyricsOpen ? _t.PrimaryCont : "#26FFFFFF", lyricsOpen ? _t.OnPrimaryCont : "#FFFFFFFF", 28, 9, 10.0);
-            bmL.Width = 28; bmL.Padding = new Thickness(0); bmL.Margin = new Thickness(5, 0, 3, 0);
+            Button bmL = UiFactory.CreateIconButton("Lyrics", 12, lyricsOpen ? _t.OnPrimaryCont : _t.OnSurface, lyricsOpen ? _t.PrimaryCont : (isGlassHub ? "#26FFFFFF" : _t.SurfaceHigh), 28, fa ? "کپسول لایریکس" : "Lyrics Capsule");
+            bmL.Margin = new Thickness(5, 0, 3, 0);
             bmL.Click += delegate { if (_cb.ToggleLyrics != null) _cb.ToggleLyrics(); };
             Button bmA = UiFactory.CreateIconButton("Audio", 12, _t.Primary, "#26FFFFFF", 28, fa ? "باز کردن پنجره استودیوی صوتی" : "Open Audio Studio Window");
             bmA.Click += delegate { if (closeHub != null) closeHub(); if (_cb.OpenAudioStudio != null) _cb.OpenAudioStudio(); };
@@ -920,9 +967,10 @@ namespace SyncFrame.UI.Dex
             actGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             actGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
             actGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            string[] actIcons = new string[] { "Shot", "Download", "Upload", "Folder", "ScreenOff", "Dnd" };
             string[] labels = fa
-                ? new string[] { "📷 اسکرین‌شات", "📋 دریافت کلیپ", "📤 ارسال کلیپ", "📁 فایل‌منیجر", "🌙 صفحه گوشی", "🔕 سکوت (DND)" }
-                : new string[] { "📷 Screenshot", "📋 Pull Clip", "📤 Push Clip", "📁 Files", "🌙 Phone Screen", "🔕 Toggle DND" };
+                ? new string[] { "اسکرین‌شات", "دریافت کلیپ‌بورد", "ارسال کلیپ‌بورد", "فایل‌منیجر", "صفحه گوشی", "سکوت (DND)" }
+                : new string[] { "Screenshot", "Pull Clipboard", "Push Clipboard", "Files", "Phone Screen", "Toggle DND" };
             Action[] actions = new Action[]
             {
                 delegate { if (closeHub != null) closeHub(); if (_cb.TakeScreenshot != null) _cb.TakeScreenshot(); },
@@ -932,14 +980,22 @@ namespace SyncFrame.UI.Dex
                 delegate { if (_cb.ToggleScreenOff != null) _cb.ToggleScreenOff(); },
                 delegate { if (_cb.ToggleDnd != null) _cb.ToggleDnd(); }
             };
+            string tileBg = isGlassHub ? "#24FFFFFF" : _t.SurfaceHigh;
             for (int i = 0; i < 6; i++)
             {
                 Action act = actions[i];
-                Button ba = UiFactory.CreatePillButton(labels[i], "#28FFFFFF", "#FFF1F5F9", 31, 10, 9.4);
+                StackPanel tileSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                tileSp.Children.Add(VectorIcons.Create(actIcons[i], 13, _t.Primary));
+                tileSp.Children.Add(new TextBlock { Text = labels[i], Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 9.2, FontWeight = FontWeights.SemiBold, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                Button ba = UiFactory.CreatePillButton("", tileBg, _t.OnSurface, 34, isGlassHub ? 11 : 16, 9.2);
+                ba.Content = tileSp;
+                ba.HorizontalContentAlignment = HorizontalAlignment.Left;
+                ba.Padding = new Thickness(10, 0, 8, 0);
                 ba.Click += delegate { act(); };
                 Grid.SetRow(ba, (i / 3) * 2); Grid.SetColumn(ba, (i % 3) * 2);
                 actGrid.Children.Add(ba);
             }
+            LuminaMotion.AnimateStaggeredChildren(actGrid, 16, 6);
             root.Children.Add(actGrid);
 
             if (notifs != null && notifs.Count > 0)

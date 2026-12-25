@@ -19,13 +19,26 @@ namespace SyncFrame.Audio
             public LrcLine Line;
         }
 
+        private struct PairCandidate
+        {
+            public int OrigIdx;
+            public int FaIdx;
+            public double Dt;
+        }
+
         public static bool ContainsPersian(string s)
         {
             if (string.IsNullOrEmpty(s)) return false;
             for (int i = 0; i < s.Length; i++)
             {
                 char c = s[i];
-                if (c >= '\u0600' && c <= '\u06FF') return true;
+                if ((c >= '\u0600' && c <= '\u06FF') ||
+                    (c >= '\u0750' && c <= '\u077F') ||
+                    (c >= '\uFB50' && c <= '\uFDFF') ||
+                    (c >= '\uFE70' && c <= '\uFEFF'))
+                {
+                    return true;
+                }
             }
             return false;
         }
@@ -118,8 +131,10 @@ namespace SyncFrame.Audio
             List<IndexedLine> flat = new List<IndexedLine>();
             if (string.IsNullOrWhiteSpace(rawLrc)) return new List<LrcLine>();
 
+            string sanitized = rawLrc.Replace("\uFEFF", "").Replace("\u200B", "").Replace("\u200E", "").Replace("\u200F", "");
             int seq = 0;
-            string[] lines = rawLrc.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            int lastAddedCount = 0;
+            string[] lines = sanitized.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             for (int i = 0; i < lines.Length; i++)
             {
                 string ln = lines[i].Trim();
@@ -128,18 +143,27 @@ namespace SyncFrame.Audio
                 MatchCollection ms = RxStamp.Matches(ln);
                 if (ms.Count == 0)
                 {
-                    // Un-timestamped translation line directly below a timestamped line!
-                    if (flat.Count > 0 && !ln.StartsWith("["))
+                    // Un-timestamped translation line directly below a timestamped (possibly multi-timestamp chorus!) line:
+                    // Attach to ALL entries produced by the immediately preceding timestamped line!
+                    if (flat.Count > 0 && lastAddedCount > 0 && !ln.StartsWith("["))
                     {
                         string cleanCont = RxWordTag.Replace(ln, " ").Trim();
-                        LrcLine last = flat[flat.Count - 1].Line;
-                        if (!string.IsNullOrWhiteSpace(cleanCont) && string.IsNullOrEmpty(last.SecondaryText) &&
-                            ContainsPersian(cleanCont) != ContainsPersian(last.PrimaryText))
+                        if (!string.IsNullOrWhiteSpace(cleanCont))
                         {
-                            last.SecondaryText = cleanCont;
-                            OrderPersianFirst(last);
+                            int startIdx = Math.Max(0, flat.Count - lastAddedCount);
+                            for (int back = startIdx; back < flat.Count; back++)
+                            {
+                                LrcLine target = flat[back].Line;
+                                if (string.IsNullOrEmpty(target.SecondaryText) &&
+                                    ContainsPersian(cleanCont) != ContainsPersian(target.PrimaryText))
+                                {
+                                    target.SecondaryText = cleanCont;
+                                    OrderPersianFirst(target);
+                                }
+                            }
                         }
                     }
+                    lastAddedCount = 0;
                     continue;
                 }
 
@@ -148,17 +172,13 @@ namespace SyncFrame.Audio
                 MatchCollection leadStamps = leadM.Success ? RxStamp.Matches(leadM.Value) : null;
                 string afterLead = leadM.Success ? ln.Substring(leadM.Length) : ln;
 
-                // If there are extra [mm:ss] stamps AFTER leading text, check whether they split bilingual halves OR inline word karaoke!
                 if (leadStamps != null && leadStamps.Count > 0 && RxStamp.IsMatch(afterLead))
                 {
-                    // Check if the first segment and second segment are opposite languages (`[00:10]English[00:10]فارسی`)
-                    string[] segs = RxStamp.Split(ln);
                     string cleanedAll = RxStamp.Replace(ln, " ");
                     cleanedAll = RxWordTag.Replace(cleanedAll, " ");
                     cleanedAll = Regex.Replace(cleanedAll, @"\s+", " ").Trim();
                     if (!string.IsNullOrWhiteSpace(cleanedAll))
                     {
-                        // Check if inline segments alternate EN + FA
                         MatchCollection allMs = RxStamp.Matches(ln);
                         if (allMs.Count == 2)
                         {
@@ -169,15 +189,16 @@ namespace SyncFrame.Audio
                                 LrcLine pair = new LrcLine { TimeSec = ParseStampMatch(allMs[0]), PrimaryText = s1, SecondaryText = s2 };
                                 OrderPersianFirst(pair);
                                 flat.Add(new IndexedLine { Order = seq++, Line = pair });
+                                lastAddedCount = 1;
                                 continue;
                             }
                         }
-                        // Otherwise inline word-by-word karaoke on a single line -> collapse cleanly into ONE full sentence at first timestamp!
                         string p1w, p2w;
                         SplitInlineBilingual(cleanedAll, out p1w, out p2w);
                         LrcLine wEntry = new LrcLine { TimeSec = ParseStampMatch(leadStamps[0]), PrimaryText = p1w, SecondaryText = p2w };
                         OrderPersianFirst(wEntry);
                         flat.Add(new IndexedLine { Order = seq++, Line = wEntry });
+                        lastAddedCount = 1;
                         continue;
                     }
                 }
@@ -185,21 +206,23 @@ namespace SyncFrame.Audio
                 string text = RxStamp.Replace(ln, "");
                 text = RxWordTag.Replace(text, " ");
                 text = Regex.Replace(text, @"\s+", " ").Trim();
-                if (string.IsNullOrWhiteSpace(text)) continue;
+                if (string.IsNullOrWhiteSpace(text)) { lastAddedCount = 0; continue; }
 
                 string p1, p2;
                 SplitInlineBilingual(text, out p1, out p2);
 
                 MatchCollection stampsToUse = (leadStamps != null && leadStamps.Count > 0) ? leadStamps : ms;
+                lastAddedCount = 0;
                 for (int k = 0; k < stampsToUse.Count; k++)
                 {
                     LrcLine entry = new LrcLine { TimeSec = ParseStampMatch(stampsToUse[k]), PrimaryText = p1, SecondaryText = p2 };
                     OrderPersianFirst(entry);
                     flat.Add(new IndexedLine { Order = seq++, Line = entry });
+                    lastAddedCount++;
                 }
             }
 
-            // Fallback: plain unsynchronized lyrics (still pair alternating Original + Persian lines!)
+            // Fallback: plain unsynchronized lyrics (pair alternating Original + Persian lines!)
             if (flat.Count == 0)
             {
                 List<LrcLine> plain = new List<LrcLine>();
@@ -231,7 +254,6 @@ namespace SyncFrame.Audio
                 return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
             });
 
-            // Reconstruct word-by-word streams per language independently!
             List<LrcLine> alreadyPaired = new List<LrcLine>();
             List<IndexedLine> origStream = new List<IndexedLine>();
             List<IndexedLine> faStream = new List<IndexedLine>();
@@ -254,55 +276,61 @@ namespace SyncFrame.Audio
                 }
             }
 
+            // CRITICAL FIX: NEVER run word-by-word sentence merging on Persian translation stream (`faStream`)!
+            // Short Persian lines (e.g. "بیا"، "آره"، "وای") falsely triggered word merging and dropped translations!
             List<LrcLine> origLines = DetectWordByWord(origStream) ? GroupWordsIntoSentences(ExtractLines(origStream)) : ExtractLines(origStream);
-            List<LrcLine> faLines = DetectWordByWord(faStream) ? GroupWordsIntoSentences(ExtractLines(faStream)) : ExtractLines(faStream);
+            List<LrcLine> faLines = ExtractLines(faStream);
 
-            // TWO-STREAM BILINGUAL ALIGNMENT:
-            // When BOTH Persian and Original lines exist, pair every Original line with its nearest unmatched Persian line within ±2.2s!
-            // Guarantees Persian translations are NEVER lost even with timing offsets, split file blocks, or filler symbols!
+            // GLOBAL MUTUAL-NEAREST TWO-STREAM BILINGUAL ALIGNMENT:
+            // Sort all candidate (orig, fa) pairs within ±2.6s by smallest |dt| first so exact/closest pairs match
+            // globally and an earlier line NEVER steals the next line's translation!
             List<LrcLine> result = new List<LrcLine>(alreadyPaired);
             if (origLines.Count > 0 && faLines.Count > 0)
             {
-                bool[] faUsed = new bool[faLines.Count];
+                List<PairCandidate> cands = new List<PairCandidate>();
                 for (int i = 0; i < origLines.Count; i++)
                 {
-                    LrcLine orig = origLines[i];
-                    int bestFa = -1;
-                    double bestDt = 2.25;
                     for (int j = 0; j < faLines.Count; j++)
                     {
-                        if (faUsed[j]) continue;
-                        double dt = Math.Abs(faLines[j].TimeSec - orig.TimeSec);
-                        if (dt < bestDt)
+                        double dt = Math.Abs(faLines[j].TimeSec - origLines[i].TimeSec);
+                        if (dt <= 2.60)
                         {
-                            bestDt = dt;
-                            bestFa = j;
+                            cands.Add(new PairCandidate { OrigIdx = i, FaIdx = j, Dt = dt });
                         }
                     }
-                    if (bestFa >= 0)
-                    {
-                        faUsed[bestFa] = true;
-                        result.Add(new LrcLine
-                        {
-                            TimeSec = Math.Min(orig.TimeSec, faLines[bestFa].TimeSec),
-                            PrimaryText = faLines[bestFa].PrimaryText,  // Persian ALWAYS on TOP!
-                            SecondaryText = orig.PrimaryText            // Original ALWAYS on BOTTOM!
-                        });
-                    }
-                    else
-                    {
-                        result.Add(orig);
-                    }
                 }
-                for (int j = 0; j < faLines.Count; j++)
+                cands.Sort(delegate(PairCandidate a, PairCandidate b)
                 {
-                    if (!faUsed[j]) result.Add(faLines[j]);
+                    int c = a.Dt.CompareTo(b.Dt);
+                    if (c != 0) return c;
+                    int c2 = a.OrigIdx.CompareTo(b.OrigIdx);
+                    return c2 != 0 ? c2 : a.FaIdx.CompareTo(b.FaIdx);
+                });
+
+                bool[] origUsed = new bool[origLines.Count];
+                bool[] faUsed = new bool[faLines.Count];
+                for (int k = 0; k < cands.Count; k++)
+                {
+                    PairCandidate pc = cands[k];
+                    if (origUsed[pc.OrigIdx] || faUsed[pc.FaIdx]) continue;
+                    origUsed[pc.OrigIdx] = true;
+                    faUsed[pc.FaIdx] = true;
+                    LrcLine orig = origLines[pc.OrigIdx];
+                    LrcLine fa = faLines[pc.FaIdx];
+                    result.Add(new LrcLine
+                    {
+                        TimeSec = Math.Min(orig.TimeSec, fa.TimeSec),
+                        PrimaryText = fa.PrimaryText,    // Persian ALWAYS on TOP!
+                        SecondaryText = orig.PrimaryText // Original ALWAYS on BOTTOM!
+                    });
                 }
+
+                for (int i = 0; i < origLines.Count; i++) { if (!origUsed[i]) result.Add(origLines[i]); }
+                for (int j = 0; j < faLines.Count; j++) { if (!faUsed[j]) result.Add(faLines[j]); }
             }
             else
             {
                 List<LrcLine> single = origLines.Count > 0 ? origLines : faLines;
-                // Merge exact simultaneous lines within 0.15s (e.g., EN + Romanization)
                 for (int i = 0; i < single.Count; i++)
                 {
                     if (result.Count > 0 && string.IsNullOrEmpty(result[result.Count - 1].SecondaryText) &&
@@ -332,16 +360,20 @@ namespace SyncFrame.Audio
         private static bool DetectWordByWord(List<IndexedLine> flat)
         {
             if (flat == null || flat.Count < 8) return false;
-            int shortWordCount = 0;
+            int oneWordCount = 0;
             int shortGapCount = 0;
+            int totalWords = 0;
             for (int i = 0; i < flat.Count; i++)
             {
-                if (CountWords(flat[i].Line.PrimaryText) <= 2 && string.IsNullOrEmpty(flat[i].Line.SecondaryText))
-                    shortWordCount++;
-                if (i > 0 && (flat[i].Line.TimeSec - flat[i - 1].Line.TimeSec) <= 1.15)
-                    shortGapCount++;
+                int wc = CountWords(flat[i].Line.PrimaryText);
+                totalWords += wc;
+                if (wc <= 2 && string.IsNullOrEmpty(flat[i].Line.SecondaryText)) oneWordCount++;
+                if (i > 0 && (flat[i].Line.TimeSec - flat[i - 1].Line.TimeSec) <= 0.90) shortGapCount++;
             }
-            return ((double)shortWordCount / flat.Count) >= 0.58 && ((double)shortGapCount / (flat.Count - 1)) >= 0.55;
+            double avgWords = (double)totalWords / flat.Count;
+            return avgWords <= 1.75 &&
+                   ((double)oneWordCount / flat.Count) >= 0.70 &&
+                   ((double)shortGapCount / (flat.Count - 1)) >= 0.60;
         }
 
         private static List<LrcLine> GroupWordsIntoSentences(List<LrcLine> words)

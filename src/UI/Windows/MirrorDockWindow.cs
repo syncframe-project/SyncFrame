@@ -31,7 +31,8 @@ namespace SyncFrame.UI.Windows
         private readonly AdbRunner _adb;
         private readonly DisplayPowerService _power;
         private readonly ScrcpySessionManager _sc;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private readonly SyncFrame.Services.AdbFileSyncService _fileSvc;
         private readonly SyncFrame.Services.NotificationService _notifSvc;
         private readonly DispatcherTimer _notifTimer;
@@ -167,10 +168,23 @@ namespace SyncFrame.UI.Windows
                 });
             };
 
-            Loaded += delegate { InvalidateMeasure(); UpdateLayout(); GlassWindowHelper.RefreshClip(this, 16.0); _dockTimer.Start(); _notifTimer.Start(); };
+            Loaded += delegate
+            {
+                InvalidateMeasure(); UpdateLayout(); GlassWindowHelper.RefreshClip(this, 16.0);
+                _chromaticHandler = delegate(ChromaticPaletteEventArgs args)
+                {
+                    if (_isClosed || args == null || !_cfg.GlobalMusicColorSync) return;
+                    _t = ThemeTokens.FromConfig(_cfg, args.PrimaryHex);
+                    if (_scHwnd != IntPtr.Zero) Win32Native.ApplyLuminaWindowChrome(_scHwnd, args.PrimaryHex);
+                    if (_pinned) { _btnPin.Background = ThemeTokens.BrushOf(_t.PrimaryCont); _btnPin.Content = VectorIcons.Create("Pin", 14, _t.OnPrimaryCont); }
+                };
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
+                _dockTimer.Start(); _notifTimer.Start();
+            };
             Closed += delegate
             {
                 _isClosed = true;
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
                 _dockTimer.Stop();
                 _notifTimer.Stop();
             };

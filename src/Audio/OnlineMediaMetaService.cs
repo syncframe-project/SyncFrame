@@ -30,6 +30,15 @@ namespace SyncFrame.Audio
 
         public static bool IsInOfflineCooldown { get { return DateTime.UtcNow < _netCooldownUntil; } }
         public static void ResetNetworkCooldown() { _consecutiveNetFails = 0; _netCooldownUntil = DateTime.MinValue; }
+        public static bool HasCachedCover(string title, string artist, string directArtUrl, string cacheDir)
+        {
+            if (string.IsNullOrWhiteSpace(cacheDir)) return false;
+            string cleanTitle = CleanTrackQuery(title);
+            string cleanArtist = CleanTrackQuery(artist);
+            string keyHash = Md5Hex((cleanTitle + "|" + cleanArtist + "|" + (directArtUrl ?? "")).ToLowerInvariant());
+            string covPath = Path.Combine(Path.Combine(cacheDir, "online_meta"), keyHash + ".jpg");
+            return File.Exists(covPath) && new FileInfo(covPath).Length > 512;
+        }
 
         static OnlineMediaMetaService()
         {
@@ -324,7 +333,7 @@ namespace SyncFrame.Audio
         private static void RecordNetFailure()
         {
             int c = System.Threading.Interlocked.Increment(ref _consecutiveNetFails);
-            if (c >= 4) _netCooldownUntil = DateTime.UtcNow.AddSeconds(45);
+            if (c >= 4) _netCooldownUntil = DateTime.UtcNow.AddSeconds(25);
         }
 
         private static string DownloadString(string url, int timeoutMs)

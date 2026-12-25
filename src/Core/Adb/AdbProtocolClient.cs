@@ -96,6 +96,7 @@ namespace SyncFrame.Core.Adb
                 return null;
             }
             tcp.EndConnect(ar);
+            tcp.NoDelay = true;
             tcp.SendTimeout = timeoutMs;
             tcp.ReceiveTimeout = timeoutMs;
             return tcp;

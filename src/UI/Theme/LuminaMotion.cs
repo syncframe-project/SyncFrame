@@ -265,6 +265,102 @@ namespace SyncFrame.UI.Theme
             catch { el.Opacity = 1.0; }
         }
 
+        public static void AnimateMenuOpen(FrameworkElement el, double slideY = 8.0, int durationMs = 190)
+        {
+            if (el == null) return;
+            el.Visibility = Visibility.Visible;
+            if (!Enabled) { el.Opacity = 1.0; return; }
+            try
+            {
+                ScaleTransform st;
+                TranslateTransform tt;
+                EnsureTransformGroup(el, out st, out tt);
+                el.RenderTransformOrigin = new Point(0.5, 0.0);
+
+                QuinticEase ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+                Duration dur = TimeSpan.FromMilliseconds(Math.Max(90, durationMs));
+
+                el.Opacity = 0.0;
+                st.ScaleX = 0.94;
+                st.ScaleY = 0.92;
+                tt.Y = slideY;
+
+                el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(Math.Max(80, durationMs - 30))) { EasingFunction = ease });
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1.0, dur) { EasingFunction = ease });
+                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, 1.0, dur) { EasingFunction = ease });
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(slideY, 0.0, dur) { EasingFunction = ease });
+            }
+            catch { el.Opacity = 1.0; }
+        }
+
+        public static void AnimateSheetContentSwap(FrameworkElement el, int durationMs = 175)
+        {
+            if (!Enabled || el == null) return;
+            try
+            {
+                ScaleTransform st;
+                TranslateTransform tt;
+                EnsureTransformGroup(el, out st, out tt);
+                QuinticEase ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+                Duration dur = TimeSpan.FromMilliseconds(Math.Max(80, durationMs));
+                el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1.0, dur) { EasingFunction = ease });
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6.0, 0.0, dur) { EasingFunction = ease });
+            }
+            catch { }
+        }
+
+        public static void AttachCardHoverLift(FrameworkElement el, double hoverScale = 1.022, double liftY = -2.2)
+        {
+            if (!Enabled || el == null) return;
+            try
+            {
+                ScaleTransform st;
+                TranslateTransform tt;
+                EnsureTransformGroup(el, out st, out tt);
+
+                el.MouseEnter += delegate
+                {
+                    if (!Enabled) return;
+                    CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    Duration dur = TimeSpan.FromMilliseconds(150);
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(hoverScale, dur) { EasingFunction = ease });
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(hoverScale, dur) { EasingFunction = ease });
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(liftY, dur) { EasingFunction = ease });
+                };
+                el.MouseLeave += delegate
+                {
+                    if (!Enabled) return;
+                    CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    Duration dur = TimeSpan.FromMilliseconds(170);
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+                };
+                el.PreviewMouseLeftButtonDown += delegate
+                {
+                    if (!Enabled) return;
+                    Duration dur = TimeSpan.FromMilliseconds(75);
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, dur));
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, dur));
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.5, dur));
+                };
+                el.PreviewMouseLeftButtonUp += delegate
+                {
+                    if (!Enabled) return;
+                    Duration dur = TimeSpan.FromMilliseconds(125);
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(el.IsMouseOver ? hoverScale : 1.0, dur));
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(el.IsMouseOver ? hoverScale : 1.0, dur));
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(el.IsMouseOver ? liftY : 0.0, dur));
+                };
+            }
+            catch { }
+        }
+
+        public static void AnimateToggleBounce(FrameworkElement el)
+        {
+            AnimateScalePop(el, 1.045, 165);
+        }
+
         public static void AnimateSnapPosition(UIElement el, double targetX, double targetY, int durationMs = 190)
         {
             if (el == null) return;

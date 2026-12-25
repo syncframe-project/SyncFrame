@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
@@ -70,18 +71,45 @@ namespace SyncFrame.UI.Theme
             { "Check",     "M5,12 L10,17 L19,7" },
             { "Battery",   "M3,8 A2,2 0 0 1 5,6 H17 A2,2 0 0 1 19,8 V16 A2,2 0 0 1 17,18 H5 A2,2 0 0 1 3,16 Z M21,10 V14 M7,10 H13 V14 H7 Z" },
             { "Storage",   "M4,6 A2,2 0 0 1 6,4 H18 A2,2 0 0 1 20,6 V18 A2,2 0 0 1 18,20 H6 A2,2 0 0 1 4,18 Z M4,13 H20 M8,16.5 H8.1 M11.5,16.5 H11.6" },
-            { "Photo",     "M4,5 A2,2 0 0 1 6,3 H18 A2,2 0 0 1 20,5 V19 A2,2 0 0 1 18,21 H6 A2,2 0 0 1 4,19 Z M9,9 A1.5,1.5 0 1 0 9,6 A1.5,1.5 0 1 0 9,9 M20,15 L15,10 L6,19" }
+            { "Photo",     "M4,5 A2,2 0 0 1 6,3 H18 A2,2 0 0 1 20,5 V19 A2,2 0 0 1 18,21 H6 A2,2 0 0 1 4,19 Z M9,9 A1.5,1.5 0 1 0 9,6 A1.5,1.5 0 1 0 9,9 M20,15 L15,10 L6,19" },
+            { "Wifi",      "M2,8.82 C7.5,3.72 16.5,3.72 22,8.82 M5.5,12.5 C9.1,9.1 14.9,9.1 18.5,12.5 M9,16.1 C10.7,14.5 13.3,14.5 15,16.1 M12,19.5 A0.6,0.6 0 1 0 12,19.49" },
+            { "Bluetooth", "M7,7 L17,17 L12,22 V2 L17,7 L7,17" },
+            { "Dnd",       "M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M8,12 H16" },
+            { "Volume",    "M11,5 L6,9 H2 V15 H6 L11,19 Z M15.5,8.5 A5,5 0 0 1 15.5,15.5 M18.5,5.5 A9,9 0 0 1 18.5,18.5" },
+            { "Sparkles",  "M12,3 L13.8,8.2 L19,10 L13.8,11.8 L12,17 L10.2,11.8 L5,10 L10.2,8.2 Z M18.5,16 L19.2,18 L21.2,18.7 L19.2,19.4 L18.5,21.4 L17.8,19.4 L15.8,18.7 L17.8,18 Z" },
+            { "Palette",   "M12,2 A10,10 0 1 0 12,22 C13.7,22 14.5,20.8 14.5,19.7 C14.5,19.1 14.2,18.6 13.9,18.2 C13.6,17.8 13.4,17.4 13.4,16.9 C13.4,15.8 14.3,15 15.4,15 H17.5 C20,15 22,13 22,10.5 C22,5.8 17.5,2 12,2 Z M7.5,11.5 A1,1 0 1 0 7.5,9.5 A1,1 0 1 0 7.5,11.5 M10.5,7.5 A1,1 0 1 0 10.5,5.5 A1,1 0 1 0 10.5,7.5 M15,7.5 A1,1 0 1 0 15,5.5 A1,1 0 1 0 15,7.5 M17.5,11.5 A1,1 0 1 0 17.5,9.5 A1,1 0 1 0 17.5,11.5" },
+            { "Link",      "M10,13 A5,5 0 0 0 17.5,13.5 L20,11 A5,5 0 0 0 13,4 L11.5,5.5 M14,11 A5,5 0 0 0 6.5,10.5 L4,13 A5,5 0 0 0 11,20 L12.5,18.5" },
+            { "ArrowUp",   "M12,19 V5 M6,11 L12,5 L18,11" },
+            { "ArrowDown", "M12,5 V19 M6,13 L12,19 L18,13" },
+            { "Eye",       "M2,12 C4.5,7 8,5 12,5 C16,5 19.5,7 22,12 C19.5,17 16,19 12,19 C8,19 4.5,17 2,12 Z M12,15 A3,3 0 1 0 12,9 A3,3 0 1 0 12,15" },
+            { "Layers",    "M12,3 L2,8 L12,13 L22,8 Z M2,13 L12,18 L22,13 M2,17.5 L12,22 L22,17.5" },
+            { "Star",      "M12,2.5 L14.9,8.4 L21.4,9.3 L16.7,13.9 L17.8,20.4 L12,17.3 L6.2,20.4 L7.3,13.9 L2.6,9.3 L9.1,8.4 Z" },
+            { "Github",    "M9,19 C4.5,20.4 4.5,16.5 3,16 M15,21 V17.5 C15,16.5 14.9,15.8 14.3,15.2 C17.4,14.8 20.5,13.7 20.5,8.5 C20.5,7.1 20,5.9 19.1,5 C19.4,4.2 19.5,2.9 18.9,1.7 C18.9,1.7 17.8,1.4 15.2,3.1 C13.2,2.6 10.8,2.6 8.8,3.1 C6.2,1.4 5.1,1.7 5.1,1.7 C4.5,2.9 4.6,4.2 4.9,5 C4,5.9 3.5,7.1 3.5,8.5 C3.5,13.7 6.6,14.8 9.7,15.2 C9.1,15.8 9,16.6 9,17.5 V21" },
+            { "Lyrics",    "M4,6 H16 M4,11 H20 M4,16 H13 M17,14 V20 M17,14 L21,13 V18.5" }
         };
+
+        private static readonly ConcurrentDictionary<string, Geometry> _geoCache = new ConcurrentDictionary<string, Geometry>(StringComparer.OrdinalIgnoreCase);
+
+        private static Geometry GetCachedGeometry(string key, string data)
+        {
+            Geometry g;
+            if (_geoCache.TryGetValue(key, out g)) return g;
+            g = Geometry.Parse(data);
+            if (g != null && g.CanFreeze) g.Freeze();
+            _geoCache[key] = g;
+            return g;
+        }
 
         public static Path Create(string name, double size, string strokeHex, double thickness = -1)
         {
+            string key = string.IsNullOrEmpty(name) ? "SyncFrame" : name;
             string data;
-            if (!Paths.TryGetValue(name ?? "", out data)) data = Paths["SyncFrame"];
+            if (!Paths.TryGetValue(key, out data)) { key = "SyncFrame"; data = Paths["SyncFrame"]; }
             bool isMat = CurrentIsMaterial;
             double effThick = thickness > 0 ? thickness : (isMat ? 2.2 : 1.55);
 
             Path p = new Path();
-            p.Data = Geometry.Parse(data);
+            p.Data = GetCachedGeometry(key, data);
             p.Width = size;
             p.Height = size;
             p.Stretch = Stretch.Uniform;

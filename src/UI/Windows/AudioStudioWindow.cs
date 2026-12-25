@@ -120,14 +120,15 @@ namespace SyncFrame.UI.Windows
         private volatile bool _isClosed = false;
         private readonly bool _embeddedInDex;
         private volatile bool _streamStarting = false;
-        private float _pcStreamVol = 0.85f;
         private Action<CompanionMediaState> _companionMediaHandler;
         private Action<int, int> _companionVolHandler;
         private Action<string> _companionDiscHandler;
         private Action<ChromaticPaletteEventArgs> _chromaticHandler;
+        private Action<int> _unifiedVolHandler;
         private volatile bool _phonePollInFlight = false;
         private int _phonePollCounter = 0;
         private string _lastPhoneTitle = "";
+        private string _lastAppliedAccentHex = "";
         private double _phonePosSec = 0.0;
         private double _phoneDurSec = 0.0;
         private bool _isSeeking = false;
@@ -424,7 +425,7 @@ namespace SyncFrame.UI.Windows
             DockPanel libFooter = new DockPanel { Margin = new Thickness(2, 6, 2, 0) };
             _btnClearCache = UiFactory.CreatePillButton("🗑 0 MB", _t.SurfaceHigh, _t.OnSurfaceVar, 22, 8, 8.4);
             _btnClearCache.Padding = new Thickness(7, 0, 7, 0);
-            _btnClearCache.ToolTip = fa ? "مدیریت کش صوتی (باز کردن پوشه کش، محدودیت حجم و پاکسازی)" : "Audio Cache Manager (Open Folder, Size Limit & Clear)";
+            _btnClearCache.ToolTip = (fa ? "مدیریت کش صوتی — مسیر ذخیره: " : "Audio Cache Manager — Folder: ") + _lib.CacheDir;
             _btnClearCache.Click += delegate { OpenCacheManagerMenu(); };
             DockPanel.SetDock(_btnClearCache, Dock.Right);
             libFooter.Children.Add(_btnClearCache);
@@ -715,7 +716,21 @@ namespace SyncFrame.UI.Windows
                         Close();
                     }));
                 };
-                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                UnifiedVolumeService.Initialize(_cfg);
+                _unifiedVolHandler = delegate(int pct)
+                {
+                    if (_isClosed) return;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_isClosed) return;
+                        _txtVolHud.Text = (pct == 0 ? "🔇 " : "🔊 ") + pct + "%";
+                        _volHud.Visibility = Visibility.Visible;
+                        if (_coverWin != null && _coverWin.IsVisible) _coverWin.ShowVolumeHud(pct);
+                        if (_capsule != null && _capsule.IsVisible) _capsule.ShowVolumeHud(pct);
+                        _volHudHideAt = DateTime.Now.AddSeconds(1.4);
+                    }));
+                };
+                UnifiedVolumeService.VolumeChangedPercent += _unifiedVolHandler;
                 if (CompanionBridgeService.Current != null)
                 {
                     CompanionBridgeService.Current.MediaStateReceived += _companionMediaHandler;
@@ -749,6 +764,8 @@ namespace SyncFrame.UI.Windows
             Closed += delegate
             {
                 _isClosed = true;
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                if (_unifiedVolHandler != null) UnifiedVolumeService.VolumeChangedPercent -= _unifiedVolHandler;
                 if (CompanionBridgeService.Current != null)
                 {
                     if (_companionMediaHandler != null) CompanionBridgeService.Current.MediaStateReceived -= _companionMediaHandler;
@@ -1663,6 +1680,9 @@ namespace SyncFrame.UI.Windows
         /// </summary>
         private void ApplyAccentColor(string hex)
         {
+            if (string.IsNullOrWhiteSpace(hex)) return;
+            if (string.Equals(_lastAppliedAccentHex, hex, StringComparison.OrdinalIgnoreCase)) return;
+            _lastAppliedAccentHex = hex;
             _t = ThemeTokens.FromConfig(_cfg, hex);
 
             // Shell + all 3 columns + inner surfaces
@@ -1931,35 +1951,16 @@ namespace SyncFrame.UI.Windows
 
         private void AdjustVolume(int delta)
         {
-            int pct;
-            if (!_cfg.AudioPlayOnPc)
-            {
-                if (_cfg.AudioRoute == "PC" && _sc != null && _sc.ActiveProcessId > 0)
-                {
-                    _pcStreamVol = Math.Max(0.0f, Math.Min(1.0f, _pcStreamVol + (delta > 0 ? 0.06f : -0.06f)));
-                    WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, _pcStreamVol);
-                    pct = (int)Math.Round(_pcStreamVol * 100.0);
-                }
-                else
-                {
-                    int stepV = delta > 0 ? 1 : -1;
-                    _phoneVolCur = Math.Max(0, Math.Min(Math.Max(1, _phoneVolMax), _phoneVolCur + stepV));
-                    _qsSvc.SetVolume(_target, _phoneVolCur);
-                    pct = (int)Math.Round((_phoneVolCur * 100.0) / Math.Max(1, _phoneVolMax));
-                }
-            }
-            else
-            {
-                double step = delta > 0 ? 0.05 : -0.05;
-                _cfg.AudioVolume = Math.Max(0.0, Math.Min(1.0, Math.Round(_cfg.AudioVolume + step, 2)));
-                _player.Volume = _cfg.AudioVolume;
-                pct = (int)Math.Round(_cfg.AudioVolume * 100);
-            }
-            _txtVolHud.Text = "🔊 " + pct + "%";
-            _volHud.Visibility = Visibility.Visible;
-            if (_coverWin != null && _coverWin.IsVisible) _coverWin.ShowVolumeHud(pct);
-            if (_capsule != null && _capsule.IsVisible) _capsule.ShowVolumeHud(pct);
-            _volHudHideAt = DateTime.Now.AddSeconds(1.4);
+            UnifiedVolumeService.StepVolume(
+                delta > 0 ? 1 : -1,
+                _cfg,
+                _sc,
+                CompanionBridgeService.Current,
+                _qsSvc,
+                _target,
+                ref _phoneVolCur,
+                Math.Max(1, _phoneVolMax),
+                _player);
         }
 
         private void TogglePlayPause()
@@ -2086,18 +2087,8 @@ namespace SyncFrame.UI.Windows
 
         private void OnCompanionPhoneVolumeChanged(int cur, int max)
         {
-            if (_isClosed || _cfg.AudioPlayOnPc || _cfg.AudioRoute != "PC" || _sc == null || _sc.ActiveProcessId <= 0 || max <= 0) return;
-            float lv = Math.Max(0.0f, Math.Min(1.0f, (float)cur / (float)max));
-            _pcStreamVol = lv;
-            WindowsAudioDeviceService.SetProcessAudioVolume(_sc.ActiveProcessId, lv);
-            int pct = (int)Math.Round(lv * 100.0);
-            Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (_isClosed) return;
-                _txtVolHud.Text = "🔊 " + pct + "%";
-                _volHud.Visibility = Visibility.Visible;
-                _volHudHideAt = DateTime.Now.AddSeconds(1.4);
-            }));
+            if (_isClosed || _cfg.AudioPlayOnPc || max <= 0) return;
+            UnifiedVolumeService.SyncFromPhoneHardwareVolume(cur, max, _cfg, _sc);
         }
 
         private void OnCompanionMediaState(CompanionMediaState ms)

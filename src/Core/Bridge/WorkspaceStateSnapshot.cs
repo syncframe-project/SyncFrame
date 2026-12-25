@@ -77,6 +77,7 @@ namespace SyncFrame.Core.Bridge
         public double BatteryTempC { get; set; }
         public string ChargeSource { get; set; }
         public bool PhoneScreenOff { get; set; }
+        public string ThemeSkin { get; set; }
         public string DockPosition { get; set; }
         public string AudioRoute { get; set; }
         public int VolumePercent { get; set; }
@@ -90,7 +91,8 @@ namespace SyncFrame.Core.Bridge
         public WorkspaceStateSnapshot()
         {
             ProtocolVersion = "1.0";
-            AppVersion = "v0.2.0";
+            AppVersion = "v0.2.1";
+            ThemeSkin = "Glass";
             DeviceModel = "Android Device";
             ConnectionState = "Idle";
             ChargeSource = "Battery";

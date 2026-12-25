@@ -34,7 +34,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Clean, lean Android AppWidgetHost bridge (v0.2.0).
+ * Clean, lean Android AppWidgetHost bridge (v0.2.1).
  * - Uses a themed ContextThemeWrapper so Material/AppCompat RemoteViews inflate cleanly from a Service.
  * - Uses an on-screen invisible touch-pass-through TYPE_APPLICATION_OVERLAY window for real ViewRootImpl layout.
  * - Reports explicit diagnostics back to SyncFrame Windows if the ROM blocks binding or requires widget configuration.
@@ -326,23 +326,28 @@ class WidgetHostBridge(
             val capW = v.width.takeIf { it > 0 } ?: entry.widthPx
             val capH = v.height.takeIf { it > 0 } ?: entry.heightPx
             val bmp = Bitmap.createBitmap(capW, capH, Bitmap.Config.ARGB_8888)
-            v.draw(Canvas(bmp))
-
             var pngB64: String? = null
-            if (hasVisiblePixels(bmp)) {
-                val maxOutW = 580
-                val sendBmp = if (bmp.width > maxOutW) {
-                    val sc = maxOutW.toFloat() / bmp.width.toFloat()
-                    val tw = maxOutW
-                    val th = (bmp.height * sc).toInt().coerceAtLeast(48)
-                    Bitmap.createScaledBitmap(bmp, tw, th, true)
-                } else bmp
-                val out = ByteArrayOutputStream()
-                sendBmp.compress(Bitmap.CompressFormat.PNG, 90, out)
-                if (sendBmp !== bmp) sendBmp.recycle()
-                pngB64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            try {
+                v.draw(Canvas(bmp))
+                if (hasVisiblePixels(bmp)) {
+                    val maxOutW = 580
+                    val sendBmp = if (bmp.width > maxOutW) {
+                        val sc = maxOutW.toFloat() / bmp.width.toFloat()
+                        val tw = maxOutW
+                        val th = (bmp.height * sc).toInt().coerceAtLeast(48)
+                        Bitmap.createScaledBitmap(bmp, tw, th, true)
+                    } else bmp
+                    try {
+                        val out = ByteArrayOutputStream()
+                        sendBmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+                        pngB64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    } finally {
+                        if (sendBmp !== bmp) sendBmp.recycle()
+                    }
+                }
+            } finally {
+                bmp.recycle()
             }
-            bmp.recycle()
 
             if (pngB64 == null && allowPreviewFallback) pngB64 = captureSafePreviewBase64(entry.info)
             if (pngB64 == null) return

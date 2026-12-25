@@ -63,6 +63,7 @@ namespace SyncFrame.Services
             _onStepVolume = onStepVolume;
             _onToggleScreenOff = onToggleScreenOff;
 
+            _state.ThemeSkin = _cfg.Theme;
             _state.DockPosition = _cfg.DexWorkspaceDockPos;
             _state.AudioRoute = _cfg.AudioRoute;
             _state.AppDpi = _cfg.DexAppDpi;
@@ -199,6 +200,29 @@ namespace SyncFrame.Services
                     if (_onToggleScreenOff != null) _onToggleScreenOff();
                     res.Ok = true;
                     res.Message = "Toggled phone screen";
+                    return res;
+                }
+                if (cmd == "set_skin")
+                {
+                    string skin = obj.ContainsKey("skin") ? Convert.ToString(obj["skin"]) : "Glass";
+                    if (skin != "Glass" && skin != "Material") skin = "Glass";
+                    _cfg.Theme = skin;
+                    if (!string.IsNullOrEmpty(_cfgPath)) ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    PublishState(delegate(WorkspaceStateSnapshot s) { s.ThemeSkin = skin; });
+                    res.Ok = true;
+                    res.Message = "Skin set to " + skin;
+                    return res;
+                }
+                if (cmd == "dismiss_notification")
+                {
+                    string pkg = obj.ContainsKey("pkg") ? Convert.ToString(obj["pkg"]) : "";
+                    PublishState(delegate(WorkspaceStateSnapshot s)
+                    {
+                        if (s.Notifications != null && !string.IsNullOrEmpty(pkg))
+                            s.Notifications.RemoveAll(delegate(BridgeNotificationSummary n) { return string.Equals(n.PackageName, pkg, StringComparison.OrdinalIgnoreCase); });
+                    });
+                    res.Ok = true;
+                    res.Message = "Dismissed notification";
                     return res;
                 }
 

@@ -32,7 +32,8 @@ namespace SyncFrame.UI.Windows
         private readonly NotificationService _notifSvc;
         private readonly AdbFileSyncService _fileSvc;
         private readonly ClipboardSyncService _clipSvc;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private Action<string, string> _clipEvtHandler;
 
         private readonly TextBlock _txtBatInfo;
@@ -95,7 +96,8 @@ namespace SyncFrame.UI.Windows
             // Header (clean 4-button layout: ModeMenu, Bug, Back, Close)
             Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf(_t.PrimaryCont), Margin = new Thickness(0, 0, 8, 0), Child = VectorIcons.Create("Sync", 15, _t.OnPrimaryCont) });
+            Border hdrIcon = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf(_t.PrimaryCont), Margin = new Thickness(0, 0, 8, 0), Child = VectorIcons.Create("Sync", 15, _t.OnPrimaryCont) };
+            left.Children.Add(hdrIcon);
             left.Children.Add(new TextBlock { Text = AppStrings.Get(cfg.Lang, "SyncHubTitle"), Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 13.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
             hdr.Children.Add(left);
 
@@ -124,6 +126,7 @@ namespace SyncFrame.UI.Windows
 
             // Hero File Explorer Button
             Button bFiles = UiFactory.CreatePillButton(fa ? "📁  باز کردن فایل‌منیجر Async دوطرفه (Direct TCP)" : "📁  Open Async Two-Way File Explorer (Direct TCP)", _t.Primary, _t.OnPrimary, 38, 13, 10.8);
+            GlobalChromaticSyncService.RegisterAccentElement(bFiles, "PrimaryBg");
             bFiles.Margin = new Thickness(0, 0, 0, 9);
             bFiles.Click += delegate { new FileExplorerWindow(_cfg, _target, _fileSvc).ShowDialog(); };
             Grid.SetRow(bFiles, 2);
@@ -147,10 +150,12 @@ namespace SyncFrame.UI.Windows
             Grid.SetRow(bSendClip, 0); Grid.SetColumn(bSendClip, 2); qa.Children.Add(bSendClip);
 
             Button bShot = UiFactory.CreatePillButton(fa ? "📷 اسکرین‌شات گوشی" : "📷 Phone Screenshot", _t.PrimaryCont, _t.OnPrimaryCont, 33, 11, 9.6);
+            GlobalChromaticSyncService.RegisterAccentElement(bShot, "PrimaryContBg");
             bShot.Click += delegate { PullScreenshot(); };
             Grid.SetRow(bShot, 2); Grid.SetColumn(bShot, 0); qa.Children.Add(bShot);
 
             Button bToDex = UiFactory.CreatePillButton(fa ? "🖥 رفتن به دسکتاپ" : "🖥 Open DeX", _t.PrimaryCont, _t.OnPrimaryCont, 33, 11, 9.6);
+            GlobalChromaticSyncService.RegisterAccentElement(bToDex, "PrimaryContBg");
             bToDex.Click += delegate { NextAction = "Desktop"; Close(); };
             Grid.SetRow(bToDex, 2); Grid.SetColumn(bToDex, 2); qa.Children.Add(bToDex);
             Grid.SetRow(qa, 3);
@@ -164,6 +169,8 @@ namespace SyncFrame.UI.Windows
             root.Children.Add(nfBox);
 
             _txtStatus = new TextBlock { Text = "", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.8, HorizontalAlignment = HorizontalAlignment.Center };
+            GlobalChromaticSyncService.RegisterAccentElement(_txtStatus, "AccentText");
+            GlobalChromaticSyncService.RegisterAccentElement(hdrIcon, "PrimaryContBg");
             Grid.SetRow(_txtStatus, 5);
             root.Children.Add(_txtStatus);
 
@@ -208,6 +215,12 @@ namespace SyncFrame.UI.Windows
             };
             Loaded += delegate
             {
+                _chromaticHandler = delegate(ChromaticPaletteEventArgs args)
+                {
+                    if (_isClosed || args == null || !_cfg.GlobalMusicColorSync) return;
+                    _t = ThemeTokens.FromConfig(_cfg, args.PrimaryHex);
+                };
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
                 if (GlobalClipboardSyncManager.Current != null) GlobalClipboardSyncManager.Current.OnClipboardEvent += _clipEvtHandler;
                 RefreshLiveState();
                 _pollTimer.Start();
@@ -215,6 +228,7 @@ namespace SyncFrame.UI.Windows
             Closed += delegate
             {
                 _isClosed = true;
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
                 _pollTimer.Stop();
                 if (GlobalClipboardSyncManager.Current != null) GlobalClipboardSyncManager.Current.OnClipboardEvent -= _clipEvtHandler;
             };

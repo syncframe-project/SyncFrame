@@ -28,7 +28,9 @@ namespace SyncFrame.UI.Windows
         private readonly SessionFsm _fsm;
         private readonly AdbRunner _adb;
         private readonly ScrcpySessionManager _sc;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
+        private volatile bool _isClosed = false;
         private readonly Button _btnStandby;
         private readonly Button _btnObsAuto;
         private readonly Button _btnFacing;
@@ -198,10 +200,26 @@ namespace SyncFrame.UI.Windows
             _watchTimer.Tick += OnWatchTick;
             Loaded += delegate
             {
+                _chromaticHandler = delegate(ChromaticPaletteEventArgs args)
+                {
+                    if (_isClosed || args == null || !_cfg.GlobalMusicColorSync) return;
+                    _t = ThemeTokens.FromConfig(_cfg, args.PrimaryHex);
+                    RefreshLabels();
+                    if (_cfg.WebcamBorderless) { _btnClean.Background = ThemeTokens.BrushOf(_t.PrimaryCont); _btnClean.Content = VectorIcons.Create("Expand", 13, _t.OnPrimaryCont); }
+                    if (_pinned) { _btnPin.Background = ThemeTokens.BrushOf(_t.PrimaryCont); _btnPin.Content = VectorIcons.Create("Pin", 13, _t.OnPrimaryCont); }
+                    IntPtr ch = _sc.MainWindowHandle;
+                    if (ch != IntPtr.Zero) Win32Native.ApplyLuminaWindowChrome(ch, args.PrimaryHex);
+                };
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
                 _watchTimer.Start();
                 if (_cfg.WebcamObsAuto) EvaluateObsAutoState();
             };
-            Closed += delegate { _watchTimer.Stop(); };
+            Closed += delegate
+            {
+                _isClosed = true;
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                _watchTimer.Stop();
+            };
         }
 
         private void OnWatchTick(object sender, EventArgs e)

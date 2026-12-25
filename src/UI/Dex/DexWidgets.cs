@@ -84,6 +84,7 @@ namespace SyncFrame.UI.Dex
         private TextBlock _musWideTitle;
         private TextBlock _musWideArtist;
         private TextBlock _musWideLyr;
+        private TextBlock _musWideLyrBot;
         private Button _musWidePlay;
 
         private Border _musSqCov;
@@ -91,6 +92,12 @@ namespace SyncFrame.UI.Dex
         private Button _musSqPlay;
 
         private ImageSource _lastCoverRef;
+        private bool? _lastMediaPlaying;
+        private string _lastMediaTitle = "";
+        private string _lastMediaArtist = "";
+        private string _lastLyricTop = "";
+        private string _lastLyricBot = "";
+        private string _lastDigMin = "";
         private readonly List<Border> _liveWidgetBorders = new List<Border>();
         private string _activePrimaryHex = "#FF38BDF8";
         private string _activeSecondaryHex = "#FF8B5CF6";
@@ -129,9 +136,11 @@ namespace SyncFrame.UI.Dex
             _qtScreenBtn = null; _qtWifiBtn = null; _qtBtBtn = null; _qtDndBtn = null;
             _storFill = null; _storBarHost = null; _storInfo = null;
             _clipList = null; _todoListPanel = null;
-            _musWideCov = null; _musWideTitle = null; _musWideArtist = null; _musWideLyr = null; _musWidePlay = null;
+            _musWideCov = null; _musWideTitle = null; _musWideArtist = null; _musWideLyr = null; _musWideLyrBot = null; _musWidePlay = null;
             _musSqCov = null; _musSqTitle = null; _musSqPlay = null;
             _lastCoverRef = null;
+            _lastMediaPlaying = null;
+            _lastMediaTitle = ""; _lastMediaArtist = ""; _lastLyricTop = ""; _lastLyricBot = ""; _lastDigMin = "";
             _liveWidgetBorders.Clear();
         }
 
@@ -154,9 +163,10 @@ namespace SyncFrame.UI.Dex
                 rim.Freeze();
                 SolidColorBrush priBrush = ThemeTokens.BrushOf(_t.Primary);
 
+                Brush effRim = (_t != null && !_t.IsGlass) ? (Brush)ThemeTokens.BrushOf(_t.WinBorder) : (Brush)rim;
                 for (int i = 0; i < _liveWidgetBorders.Count; i++)
                 {
-                    if (_liveWidgetBorders[i] != null) _liveWidgetBorders[i].BorderBrush = rim;
+                    if (_liveWidgetBorders[i] != null) _liveWidgetBorders[i].BorderBrush = effRim;
                 }
                 if (_handSec != null) _handSec.Stroke = priBrush;
                 if (_batSrc != null) _batSrc.Foreground = priBrush;
@@ -198,8 +208,13 @@ namespace SyncFrame.UI.Dex
         public void UpdateClocks()
         {
             DateTime now = DateTime.Now;
-            if (_digTime != null) _digTime.Text = now.ToString("HH:mm");
-            if (_digDate != null) _digDate.Text = FormatLocalizedDate(now, _cfg.Lang == "FA");
+            string minStr = now.ToString("HH:mm");
+            if (!string.Equals(_lastDigMin, minStr, StringComparison.Ordinal))
+            {
+                _lastDigMin = minStr;
+                if (_digTime != null) _digTime.Text = minStr;
+                if (_digDate != null) _digDate.Text = FormatLocalizedDate(now, _cfg.Lang == "FA");
+            }
 
             if (_handHour != null && _handMin != null && _handSec != null)
             {
@@ -262,19 +277,49 @@ namespace SyncFrame.UI.Dex
             }
         }
 
-        public void UpdateMedia(PhoneNowPlaying media, ImageSource cover, string lyricLine)
+        public void UpdateMedia(PhoneNowPlaying media, ImageSource cover, string lyricLine, string lyricBottom = "")
         {
             bool playing = (media != null && media.Active && media.IsPlaying);
             string title = (media != null && !string.IsNullOrWhiteSpace(media.Title)) ? media.Title : (_cfg.Lang == "FA" ? "پخش موزیک گوشی" : "Phone Music");
             string artist = (media != null && !string.IsNullOrWhiteSpace(media.Artist)) ? media.Artist : "";
 
-            if (_musWideTitle != null) _musWideTitle.Text = title;
-            if (_musWideArtist != null) _musWideArtist.Text = artist;
-            if (_musWideLyr != null) _musWideLyr.Text = string.IsNullOrEmpty(lyricLine) ? "" : ("♪ " + lyricLine);
-            if (_musWidePlay != null) _musWidePlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 12, _t.OnPrimary);
-
-            if (_musSqTitle != null) _musSqTitle.Text = title;
-            if (_musSqPlay != null) _musSqPlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 14, _t.OnPrimary);
+            if (!string.Equals(_lastMediaTitle, title, StringComparison.Ordinal))
+            {
+                _lastMediaTitle = title;
+                if (_musWideTitle != null) _musWideTitle.Text = title;
+                if (_musSqTitle != null) _musSqTitle.Text = title;
+            }
+            if (!string.Equals(_lastMediaArtist, artist, StringComparison.Ordinal))
+            {
+                _lastMediaArtist = artist;
+                if (_musWideArtist != null) _musWideArtist.Text = artist;
+            }
+            string lTop = lyricLine ?? "";
+            if (!string.Equals(_lastLyricTop, lTop, StringComparison.Ordinal))
+            {
+                _lastLyricTop = lTop;
+                if (_musWideLyr != null)
+                {
+                    _musWideLyr.Text = string.IsNullOrEmpty(lTop) ? "" : ("♪ " + lTop);
+                    _musWideLyr.Visibility = string.IsNullOrEmpty(lTop) ? Visibility.Collapsed : Visibility.Visible;
+                }
+            }
+            string lBot = lyricBottom ?? "";
+            if (!string.Equals(_lastLyricBot, lBot, StringComparison.Ordinal))
+            {
+                _lastLyricBot = lBot;
+                if (_musWideLyrBot != null)
+                {
+                    _musWideLyrBot.Text = lBot;
+                    _musWideLyrBot.Visibility = string.IsNullOrEmpty(lBot) ? Visibility.Collapsed : Visibility.Visible;
+                }
+            }
+            if (!_lastMediaPlaying.HasValue || _lastMediaPlaying.Value != playing)
+            {
+                _lastMediaPlaying = playing;
+                if (_musWidePlay != null) _musWidePlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 12, _t.OnPrimary);
+                if (_musSqPlay != null) _musSqPlay.Content = VectorIcons.Create(playing ? "Pause" : "Play", 14, _t.OnPrimary);
+            }
 
             if (cover != null && cover != _lastCoverRef)
             {
@@ -326,19 +371,40 @@ namespace SyncFrame.UI.Dex
         // ---------------------------------------------------------------------
         private Border WrapLuminaWidget(UIElement child, double outerRadius, Thickness pad)
         {
+            bool isGlass = (_t == null || _t.IsGlass);
+            double rad = isGlass ? outerRadius : Math.Min(28.0, outerRadius + 4.0);
             Border bd = new Border
             {
-                CornerRadius = new CornerRadius(outerRadius),
+                CornerRadius = new CornerRadius(rad),
                 Padding = pad,
-                Background = ThemeTokens.BrushOf(_t.SurfaceElevated ?? "#880B1222"),
-                BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#4CFFFFFF"),
-                BorderThickness = new Thickness(1.0),
+                Background = ThemeTokens.BrushOf(isGlass ? "#920B1222" : _t.SurfaceElevated),
+                BorderBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#4CFFFFFF") : _t.WinBorder),
+                BorderThickness = new Thickness(isGlass ? 1.0 : 1.45),
                 Cursor = Cursors.SizeAll,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 4, Opacity = 0.42 },
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlass ? 22 : 26, ShadowDepth = isGlass ? 4 : 6, Opacity = isGlass ? 0.42 : 0.54 },
                 Child = child
             };
             _liveWidgetBorders.Add(bd);
             return bd;
+        }
+
+        public void ApplySkinTokens(ThemeTokens tokens)
+        {
+            if (tokens == null) return;
+            _t = tokens;
+            bool isGlass = _t.IsGlass;
+            Brush bg = ThemeTokens.BrushOf(isGlass ? "#920B1222" : _t.SurfaceElevated);
+            Brush bdBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#4CFFFFFF") : _t.WinBorder);
+            Thickness th = new Thickness(isGlass ? 1.0 : 1.45);
+            for (int i = 0; i < _liveWidgetBorders.Count; i++)
+            {
+                if (_liveWidgetBorders[i] != null)
+                {
+                    _liveWidgetBorders[i].Background = bg;
+                    _liveWidgetBorders[i].BorderBrush = bdBrush;
+                    _liveWidgetBorders[i].BorderThickness = th;
+                }
+            }
         }
 
         private FrameworkElement BuildGoogleSearchWidget(bool fa)
@@ -453,15 +519,18 @@ namespace SyncFrame.UI.Dex
             Canvas.SetLeft(pivot, cx - 4.25); Canvas.SetTop(pivot, cy - 4.25);
             face.Children.Add(pivot);
 
-            return new Border
+            Border clkBd = new Border
             {
                 Width = sz, Height = sz, CornerRadius = new CornerRadius(sz / 2.0),
-                Background = ThemeTokens.GradientOf("#E20B1120", "#D616213A"),
-                BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#55FFFFFF"), BorderThickness = new Thickness(1.2),
+                Background = _t.IsGlass ? (Brush)ThemeTokens.GradientOf("#C80B1120", "#BE16213A") : (Brush)ThemeTokens.BrushOf(_t.SurfaceElevated),
+                BorderBrush = ThemeTokens.BrushOf(_t.IsGlass ? (_t.LuminaRim ?? "#55FFFFFF") : _t.WinBorder),
+                BorderThickness = new Thickness(_t.IsGlass ? 1.15 : 1.6),
                 Cursor = Cursors.SizeAll,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 24, ShadowDepth = 5, Opacity = 0.44 },
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 24, ShadowDepth = 5, Opacity = 0.46 },
                 Child = face
             };
+            _liveWidgetBorders.Add(clkBd);
+            return clkBd;
         }
 
         private FrameworkElement BuildBatteryRingWidget(bool fa)
@@ -772,9 +841,10 @@ namespace SyncFrame.UI.Dex
             StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
             _musWideTitle = new TextBlock { Text = fa ? "پخش موزیک گوشی" : "Phone Music", Foreground = Brushes.White, FontSize = 11.8, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
             _musWideArtist = new TextBlock { Text = "", Foreground = ThemeTokens.BrushOf("#B8CBD5E1"), FontSize = 9.4, TextTrimming = TextTrimming.CharacterEllipsis };
-            _musWideLyr = new TextBlock { Text = "", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.4, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 4) };
+            _musWideLyr = new TextBlock { Text = "", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
+            _musWideLyrBot = new TextBlock { Text = "", Foreground = ThemeTokens.BrushOf("#D4E2E8F0"), FontSize = 8.6, Opacity = 0.88, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 4), Visibility = Visibility.Collapsed };
 
-            StackPanel ctrl = new StackPanel { Orientation = Orientation.Horizontal };
+            StackPanel ctrl = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
             Button bP = UiFactory.CreateIconButton("Prev", 11, "#FFFFFFFF", "#30FFFFFF", 25);
             bP.Click += delegate { if (_cb.MediaPrev != null) _cb.MediaPrev(); };
             _musWidePlay = UiFactory.CreateIconButton("Play", 12, _t.OnPrimary, _t.Primary, 27);
@@ -784,7 +854,7 @@ namespace SyncFrame.UI.Dex
             bN.Click += delegate { if (_cb.MediaNext != null) _cb.MediaNext(); };
             ctrl.Children.Add(bP); ctrl.Children.Add(_musWidePlay); ctrl.Children.Add(bN);
 
-            info.Children.Add(_musWideTitle); info.Children.Add(_musWideArtist); info.Children.Add(_musWideLyr); info.Children.Add(ctrl);
+            info.Children.Add(_musWideTitle); info.Children.Add(_musWideArtist); info.Children.Add(_musWideLyr); info.Children.Add(_musWideLyrBot); info.Children.Add(ctrl);
             Grid.SetColumn(info, 1); g.Children.Add(info);
             return WrapLuminaWidget(g, 22.0, new Thickness(10, 10, 12, 10));
         }
@@ -885,30 +955,41 @@ namespace SyncFrame.UI.Dex
         // ---------------------------------------------------------------------
         // LUMINA WIDGET GALLERY (2-COLUMN INTERACTIVE PICKER WITH SHAPE BADGES!)
         // ---------------------------------------------------------------------
-        public UIElement BuildWidgetGalleryContent()
+        public UIElement BuildWidgetGalleryContent(string filterQuery = "")
         {
             bool fa = (_cfg.Lang == "FA");
+            string q = (filterQuery ?? "").Trim().ToLowerInvariant();
             StackPanel root = new StackPanel { Width = 560 };
             root.Children.Add(new TextBlock
             {
                 Text = fa ? "🧩 گالری ویجت‌های Lumina Frame (پیش‌نمایش زنده ۱۴ ویجت)" : "🧩 Lumina Frame Widget Gallery (14 Visual Previews)",
                 Foreground = Brushes.White,
-                FontSize = 13.4,
+                FontSize = 12.6,
                 FontWeight = FontWeights.Bold,
-                Margin = new Thickness(2, 0, 2, 3)
+                Margin = new Thickness(2, 0, 2, 2)
             });
             root.Children.Add(new TextBlock
             {
                 Text = fa ? "روی هر پیش‌نمایش کلیک کن تا روی دسکتاپ اضافه یا حذف شود." : "Click any widget preview to toggle it onto your DeX workspace.",
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
-                FontSize = 9.4,
-                Margin = new Thickness(2, 0, 2, 8)
+                FontSize = 9.0,
+                Margin = new Thickness(2, 0, 2, 6)
             });
 
             WrapPanel grid = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            int matchCount = 0;
             for (int i = 0; i < Catalog.Length; i++)
             {
                 DexWidgetCatalogItem item = Catalog[i];
+                if (q.Length > 0 &&
+                    item.TitleEn.ToLowerInvariant().IndexOf(q) < 0 &&
+                    item.TitleFa.ToLowerInvariant().IndexOf(q) < 0 &&
+                    item.ShapeTag.ToLowerInvariant().IndexOf(q) < 0 &&
+                    item.Id.ToLowerInvariant().IndexOf(q) < 0)
+                {
+                    continue;
+                }
+                matchCount++;
                 DexWidgetConfig wc = _cfg.GetWidgetConfig(item.Id);
                 bool active = (wc != null && wc.Visible);
 
@@ -978,8 +1059,19 @@ namespace SyncFrame.UI.Dex
                 grid.Children.Add(card);
             }
 
-            LuminaMotion.AnimateStaggeredChildren(grid, 12, 14);
-            root.Children.Add(new ScrollViewer { MaxHeight = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = grid });
+            if (matchCount == 0)
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = fa ? "ویجت داخلی با این نام پیدا نشد." : "No built-in Lumina widgets match this search.",
+                    Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
+                    FontSize = 9.2,
+                    Margin = new Thickness(4, 4, 4, 6)
+                });
+                return root;
+            }
+            if (q.Length == 0) LuminaMotion.AnimateStaggeredChildren(grid, 12, 14);
+            root.Children.Add(new ScrollViewer { MaxHeight = 230, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = grid });
             return root;
         }
 

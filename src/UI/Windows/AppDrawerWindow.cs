@@ -30,7 +30,8 @@ namespace SyncFrame.UI.Windows
         private readonly Action<PhoneAppEntry> _onPinToDesktop;
         private readonly DexAppIconService _iconSvc;
         private readonly Action<PhoneAppEntry> _onForceStop;
-        private readonly ThemeTokens _t;
+        private ThemeTokens _t;
+        private Action<ChromaticPaletteEventArgs> _chromaticHandler;
 
         private readonly TextBox _txtSearch;
         private readonly WrapPanel _gridPanel;
@@ -198,8 +199,23 @@ namespace SyncFrame.UI.Windows
             GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
 
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); };
-            Loaded += delegate { LoadApps(false); _txtSearch.Focus(); };
-            Closed += delegate { _isClosed = true; };
+            Loaded += delegate
+            {
+                _chromaticHandler = delegate(ChromaticPaletteEventArgs args)
+                {
+                    if (_isClosed || args == null || !_cfg.GlobalMusicColorSync) return;
+                    _t = ThemeTokens.FromConfig(_cfg, args.PrimaryHex);
+                    _txtCount.Foreground = ThemeTokens.BrushOf(_t.Primary);
+                    SwitchTab(_filterTab);
+                };
+                GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
+                LoadApps(false); _txtSearch.Focus();
+            };
+            Closed += delegate
+            {
+                _isClosed = true;
+                if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+            };
         }
 
         private void SwitchTab(string tab)

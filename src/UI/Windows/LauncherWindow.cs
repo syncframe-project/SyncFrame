@@ -711,7 +711,7 @@ namespace SyncFrame.UI.Windows
                         dlg.Dispatcher.BeginInvoke(new Action(delegate
                         {
                             txtProg.Text = msg;
-                            txtProg.Foreground = ThemeTokens.BrushOf(ok ? _t.OkGreen : _t.ErrRed);
+                            txtProg.Foreground = ThemeTokens.BrushOf(ok ? _t.OkGreen : _t.OnErrCont);
                             if (ok)
                             {
                                 SelectedMode = "Exit";

@@ -326,7 +326,7 @@ namespace SyncFrame.Services
                     string upErr;
                     // Push into app-specific external storage FIRST (100% readable by SyncFrame Link on Android 11..17 Scoped Storage!)
                     string appExtUpdatesDir = "/sdcard/Android/data/" + CompanionPackage + "/files/updates";
-                    _adb.Shell(_target, "mkdir -p "" + appExtUpdatesDir + "" 2>/dev/null || true", 1500);
+                    _adb.Shell(_target, "mkdir -p \"" + appExtUpdatesDir + "\" 2>/dev/null || true", 1500);
                     bool pushedAppDir = fileSync.UploadFile(_target, apk, appExtUpdatesDir, null, null, out upErr);
                     // Also push to /sdcard/Download so the user can manually tap it from File Manager anytime
                     bool pushedDownload = fileSync.UploadFile(_target, apk, "/sdcard/Download", null, null, out upErr);
@@ -382,9 +382,8 @@ namespace SyncFrame.Services
             {
                 if (IsConnected)
                 {
-                    SendJson(new Dictionary<string, object>
+                    SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "type", "prompt_apk_update" },
                         { "version", "0.2.1" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }

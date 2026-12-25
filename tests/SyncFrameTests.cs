@@ -57,7 +57,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.2.1 — Lumina Frame Polish, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (266 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.2.1 — Lumina Frame Polish, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (267 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -2770,18 +2770,20 @@ namespace SyncFrame.Tests
                 return sc.HasDisplayImePolicy && (!File.Exists(dp) || File.ReadAllText(dp, Encoding.UTF8).Contains("--display-ime-policy"));
             });
 
-            AssertTest("264. Anti-Lock Wi-Fi Battery Guard: DisplayPowerService saves lock_screen_lock_after_timeout, pulses keyevent 0 & Companion holds SCREEN_DIM_WAKE_LOCK", delegate
+            AssertTest("264. Zero-Footprint Phone-Safe Power Guard: NEVER writes persistent 30-min timeouts or stayon=true, auto-heals stuck settings & uses transient keyevent 0", delegate
             {
                 string dp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Device", "DisplayPowerService.cs"));
                 string sv = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
                 if (!File.Exists(dp) || !File.Exists(sv)) return true;
                 string dpTxt = File.ReadAllText(dp, Encoding.UTF8);
                 string svTxt = File.ReadAllText(sv, Encoding.UTF8);
-                return dpTxt.Contains("lock_screen_lock_after_timeout") &&
+                return dpTxt.Contains("HealStuckPowerSettingsIfNeeded(") &&
                        dpTxt.Contains("PulseKeepAwakeAndEnforceBlank(") &&
-                       dpTxt.Contains("EnsureAwakeBeforeAppLaunch(") &&
                        dpTxt.Contains("input keyevent 0") &&
-                       svTxt.Contains("SCREEN_DIM_WAKE_LOCK");
+                       !dpTxt.Contains("screen_off_timeout 1800000") &&
+                       !dpTxt.Contains("svc power stayon true") &&
+                       !svTxt.Contains("SCREEN_DIM_WAKE_LOCK") &&
+                       svTxt.Contains("PARTIAL_WAKE_LOCK");
             });
 
             AssertTest("265. Deterministic FA/EN Keyboard Sync reads Android subtype locale (never inverted) & provides 1-click Align button", delegate
@@ -2810,6 +2812,15 @@ namespace SyncFrame.Tests
                              (!File.Exists(cb) || File.ReadAllText(cb, Encoding.UTF8).Contains("_tlsSerializer")) &&
                              (!File.Exists(dw) || File.ReadAllText(dw, Encoding.UTF8).Contains("_wpThumbCache"));
                 return awakeOk && optOk;
+            });
+
+            AssertTest("267. DexAppIconService decodes icons into pure decoder-free BitmapSource (zero cross-thread BitmapDecoder.IsDownloading crash on Freeze!)", delegate
+            {
+                string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexAppIconService.cs"));
+                if (!File.Exists(fp)) return true;
+                string txt = File.ReadAllText(fp, Encoding.UTF8);
+                return txt.Contains("BitmapSource.Create(") && txt.Contains("FormatConvertedBitmap(") &&
+                       !txt.Contains("BitmapDecoder.Create(");
             });
 
             Console.WriteLine();

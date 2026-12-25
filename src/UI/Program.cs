@@ -74,6 +74,7 @@ namespace SyncFrame.UI
                     if (cleanedUp) return;
                     cleanedUp = true;
                     try { sc.Stop(true); } catch { }
+                    try { if (!string.IsNullOrEmpty(activeTarget)) power.RestoreSilentlyOnExit(activeTarget, activeDev); } catch { }
                     try { if (cfg.KillAdbOnExit) adb.KillServer(); } catch { }
                 };
 

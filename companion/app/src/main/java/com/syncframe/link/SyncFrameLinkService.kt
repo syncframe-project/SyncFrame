@@ -712,15 +712,10 @@ class SyncFrameLinkService : Service() {
         try {
             if (sessionWakeLock?.isHeld == true) return
             val pm = getSystemService(POWER_SERVICE) as PowerManager
-            @Suppress("DEPRECATION")
-            val lock = try {
-                pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "SyncFrameLink::ActiveBridge")
-            } catch (_: Throwable) {
-                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SyncFrameLink::ActiveBridge")
-            }
-            sessionWakeLock = lock.apply {
+            // Strictly PARTIAL_WAKE_LOCK (CPU/Wi-Fi bridge only — NEVER keeps physical screen lit!)
+            sessionWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SyncFrameLink::ActiveBridge").apply {
                 setReferenceCounted(false)
-                acquire(60L * 60L * 1000L)
+                acquire(15L * 60L * 1000L)
             }
         } catch (_: Throwable) {}
     }

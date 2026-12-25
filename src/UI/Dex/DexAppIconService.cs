@@ -428,13 +428,25 @@ namespace SyncFrame.UI.Dex
             {
                 using (MemoryStream ms = new MemoryStream(raw))
                 {
-                    BitmapDecoder dec = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-                    if (dec != null && dec.Frames.Count > 0)
-                    {
-                        BitmapFrame f = dec.Frames[0];
-                        if (f.CanFreeze) f.Freeze();
-                        return f;
-                    }
+                    BitmapImage bi = new BitmapImage();
+                    bi.BeginInit();
+                    bi.CacheOption = BitmapCacheOption.OnLoad;
+                    bi.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                    bi.StreamSource = ms;
+                    bi.EndInit();
+
+                    // Copy pixels into a pure decoder-free BitmapSource (ZERO BitmapDecoder/Dispatcher affinity!)
+                    // Eliminates "The calling thread cannot access this object because a different thread owns it" permanently.
+                    FormatConvertedBitmap conv = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
+                    int w = conv.PixelWidth;
+                    int h = conv.PixelHeight;
+                    if (w <= 0 || h <= 0 || w > 1024 || h > 1024) return null;
+                    int stride = w * 4;
+                    byte[] pixels = new byte[h * stride];
+                    conv.CopyPixels(pixels, stride, 0);
+                    BitmapSource pure = BitmapSource.Create(w, h, 96.0, 96.0, PixelFormats.Bgra32, null, pixels, stride);
+                    pure.Freeze();
+                    return pure;
                 }
             }
             catch { }

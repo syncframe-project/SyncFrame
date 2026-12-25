@@ -140,7 +140,7 @@ namespace SyncFrame.Services
             sb.AppendLine("  goto :waitloop");
             sb.AppendLine(")");
             sb.AppendLine(":syncsrc");
-            sb.AppendLine("echo Updating source files (preserving .git, screenshots, adb/scrcpy & settings)...");
+            sb.AppendLine("echo Updating source files - preserving .git, screenshots, adb/scrcpy and settings...");
             sb.AppendLine("for %%D in (src companion dev tests next-gen .github) do (");
             sb.AppendLine("  if exist \"%SRC%\\%%D\" robocopy \"%SRC%\\%%D\" \"%DST%\\%%D\" /MIR /NFL /NDL /NJH /NJS /NP >NUL");
             sb.AppendLine(")");
@@ -157,7 +157,7 @@ namespace SyncFrame.Services
             sb.AppendLine("  powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%DST%\\dev\\Build.ps1\"");
             sb.AppendLine("  if errorlevel 1 (");
             sb.AppendLine("    echo.");
-            sb.AppendLine("    echo [ERROR] Build failed! Review the output above.");
+            sb.AppendLine("    echo [ERROR] Build failed. Review the output above.");
             sb.AppendLine("    pause");
             sb.AppendLine("    goto :cleanup");
             sb.AppendLine("  )");

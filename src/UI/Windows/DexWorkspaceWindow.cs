@@ -754,7 +754,7 @@ namespace SyncFrame.UI.Windows
                                 bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = ms; bi.EndInit(); bi.Freeze();
                                 _phoneWidgetFramesCache[frame.WidgetId] = bi;
                                 host.Child = null;
-                                ImageBrush fIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.Uniform }; if (fIb.CanFreeze) fIb.Freeze(); host.Background = fIb;
+                                ImageBrush fIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.Uniform }; try { if (bi.IsFrozen && fIb.CanFreeze) fIb.Freeze(); } catch { } host.Background = fIb;
                                 host.BorderBrush = Brushes.Transparent;
                                 host.BorderThickness = new Thickness(0);
                             }
@@ -1618,7 +1618,7 @@ namespace SyncFrame.UI.Windows
             if (cached != null)
             {
                 sq.Child = null;
-                ImageBrush icIb = new ImageBrush { ImageSource = cached, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; if (icIb.CanFreeze) icIb.Freeze(); sq.Background = icIb;
+                ImageBrush icIb = new ImageBrush { ImageSource = cached, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; try { if (cached.IsFrozen && icIb.CanFreeze) icIb.Freeze(); } catch { } sq.Background = icIb;
             }
             else if (!_companion.IsConnected)
             {
@@ -1799,7 +1799,7 @@ namespace SyncFrame.UI.Windows
                             bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 220;
                             bi.UriSource = new Uri(fp, UriKind.Absolute); bi.EndInit(); bi.Freeze();
                             ImageBrush ib = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
-                            if (ib.CanFreeze) ib.Freeze();
+                            try { if (bi.IsFrozen && ib.CanFreeze) ib.Freeze(); } catch { }
                             _wpThumbCache[file] = ib;
                             thumb.Background = ib;
                         }
@@ -2549,7 +2549,7 @@ namespace SyncFrame.UI.Windows
             {
                 BitmapImage bi = new BitmapImage();
                 bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.UriSource = new Uri(filePath, UriKind.Absolute); bi.EndInit(); bi.Freeze();
-                ImageBrush wpIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; if (wpIb.CanFreeze) wpIb.Freeze(); _wallpaperLayer.Background = wpIb;
+                ImageBrush wpIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; try { if (bi.IsFrozen && wpIb.CanFreeze) wpIb.Freeze(); } catch { } _wallpaperLayer.Background = wpIb;
                 return true;
             }
             catch { return false; }

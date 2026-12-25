@@ -1580,7 +1580,7 @@ namespace SyncFrame.UI.Dex
         private static ImageBrush MakeFrozenFillBrush(ImageSource src)
         {
             ImageBrush ib = new ImageBrush { ImageSource = src, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
-            if (ib.CanFreeze) ib.Freeze();
+            try { if (src != null && src.IsFrozen && ib.CanFreeze) ib.Freeze(); } catch { }
             return ib;
         }
 

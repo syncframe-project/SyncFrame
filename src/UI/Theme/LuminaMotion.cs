@@ -15,9 +15,67 @@ namespace SyncFrame.UI.Theme
     {
         public static bool Enabled { get; set; }
 
+        private static readonly QuinticEase SharedQuintOut;
+        private static readonly CubicEase SharedCubicOut;
+        private static readonly ExponentialEase SharedExpoOut;
+
         static LuminaMotion()
         {
             Enabled = true;
+            SharedQuintOut = new QuinticEase { EasingMode = EasingMode.EaseOut };
+            SharedQuintOut.Freeze();
+            SharedCubicOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            SharedCubicOut.Freeze();
+            SharedExpoOut = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 5.0 };
+            SharedExpoOut.Freeze();
+        }
+
+        public static void EnableGpuCache(UIElement el)
+        {
+            if (el == null) return;
+            try
+            {
+                if (el.CacheMode == null)
+                {
+                    el.CacheMode = new BitmapCache { EnableClearType = true, SnapsToDevicePixels = false };
+                }
+            }
+            catch { }
+        }
+
+        public static void AnimateInPlaceMorphOpen(FrameworkElement contentHost, double slideY = 10.0, int durationMs = 210)
+        {
+            if (contentHost == null) return;
+            contentHost.Visibility = Visibility.Visible;
+            if (!Enabled) { contentHost.Opacity = 1.0; return; }
+            try
+            {
+                ScaleTransform st;
+                TranslateTransform tt;
+                EnsureTransformGroup(contentHost, out st, out tt);
+                contentHost.RenderTransformOrigin = new Point(0.5, slideY >= 0 ? 1.0 : 0.0);
+
+                Duration dur = TimeSpan.FromMilliseconds(Math.Max(90, durationMs));
+                contentHost.Opacity = 0.0;
+                st.ScaleX = 0.94;
+                st.ScaleY = 0.88;
+                tt.Y = slideY;
+
+                DoubleAnimation aOp = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(Math.Max(80, durationMs - 25))) { EasingFunction = SharedExpoOut };
+                DoubleAnimation aSx = new DoubleAnimation(0.94, 1.0, dur) { EasingFunction = SharedExpoOut };
+                DoubleAnimation aSy = new DoubleAnimation(0.88, 1.0, dur) { EasingFunction = SharedExpoOut };
+                DoubleAnimation aTy = new DoubleAnimation(slideY, 0.0, dur) { EasingFunction = SharedExpoOut };
+                Timeline.SetDesiredFrameRate(aOp, 60);
+                Timeline.SetDesiredFrameRate(aSx, 60);
+                Timeline.SetDesiredFrameRate(aSy, 60);
+                Timeline.SetDesiredFrameRate(aTy, 60);
+
+                contentHost.BeginAnimation(UIElement.OpacityProperty, aOp);
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, aSx);
+                st.BeginAnimation(ScaleTransform.ScaleYProperty, aSy);
+                tt.BeginAnimation(TranslateTransform.YProperty, aTy);
+            }
+            catch { contentHost.Opacity = 1.0; }
         }
 
         private static TransformGroup EnsureTransformGroup(FrameworkElement el, out ScaleTransform st, out TranslateTransform tt)

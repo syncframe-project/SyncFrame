@@ -148,7 +148,10 @@ namespace SyncFrame.Core.Models
         public bool DexTaskbarAutoHide { get; set; }
         public bool GlobalMusicColorSync { get; set; }
         public bool DexGlassLightMotion { get; set; }
+        public double DexGlassLightIntensity { get; set; }
+        public string KeyboardMode { get; set; }        // "UHID" | "SDK"
         public string DexWorkspaceDockPos { get; set; } // "Bottom" | "Top"
+        public string DexCalendarMode { get; set; }     // "Persian" | "Gregorian"
         public int DexAppDpi { get; set; }              // 110 | 120 | 140 | 160
         public string DexAiEngine { get; set; }        // "Gemini" | "Perplexity" | "ChatGPT"
         public string DexNoteText { get; set; }
@@ -213,7 +216,10 @@ namespace SyncFrame.Core.Models
             DexTaskbarAutoHide = false;
             GlobalMusicColorSync = true;
             DexGlassLightMotion = true;
+            DexGlassLightIntensity = 0.75;
+            KeyboardMode = "UHID";
             DexWorkspaceDockPos = "Bottom";
+            DexCalendarMode = "";
             DexAppDpi = 160;
             DexAiEngine = "Gemini";
             DexNoteText = "";
@@ -316,6 +322,9 @@ namespace SyncFrame.Core.Models
             if (DexNoteText == null) DexNoteText = "";
             if (DexPhotoFramePath == null) DexPhotoFramePath = "";
             if (DexWorkspaceDockPos != "Top" && DexWorkspaceDockPos != "Bottom") DexWorkspaceDockPos = "Bottom";
+            if (DexCalendarMode != "Persian" && DexCalendarMode != "Gregorian") DexCalendarMode = (Lang == "FA") ? "Persian" : "Gregorian";
+            if (DexGlassLightIntensity < 0.0 || DexGlassLightIntensity > 1.5 || double.IsNaN(DexGlassLightIntensity)) DexGlassLightIntensity = 0.75;
+            if (KeyboardMode != "UHID" && KeyboardMode != "SDK") KeyboardMode = "UHID";
             if (DexAppDpi < 100 || DexAppDpi > 280) DexAppDpi = 160;
             if (DexPhoneWidgets == null) DexPhoneWidgets = new List<DexPhoneWidgetPin>();
             if (DexAppWindowModes == null) DexAppWindowModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -422,6 +431,12 @@ namespace SyncFrame.Core.Models
             EnsureWidget("ClipboardHistory", false,   32, -286);
             EnsureWidget("MusicSquare",      false, -206, -266);
             EnsureWidget("PhotoFrame",       false,  234,   28);
+            EnsureWidget("FocusTimer",       false,  234,  230);
+            EnsureWidget("WorldClock",       false, -276,  384);
+            EnsureWidget("PcMonitor",        false,   32, -372);
+            EnsureWidget("QuickCalc",        false,  234, -340);
+            EnsureWidget("QuickLauncher",    false,  234, -148);
+            EnsureWidget("DailyQuote",       false,  234,  380);
         }
 
         private void EnsureWidget(string id, bool defaultVisible, double defaultX, double defaultY)

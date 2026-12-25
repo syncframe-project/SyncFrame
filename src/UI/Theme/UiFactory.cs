@@ -246,7 +246,7 @@ namespace SyncFrame.UI.Theme
             root.BorderBrush = ThemeTokens.GradientOf(t.WinBorder, t.WinBorder2);
             if (!t.IsGlass)
             {
-                root.Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 8, Opacity = 0.62, Color = Colors.Black };
+                root.Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 6, Opacity = 0.56, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
             }
 
             Grid g = new Grid();
@@ -288,7 +288,7 @@ namespace SyncFrame.UI.Theme
             root.BorderThickness = new Thickness(isGlass ? 1.15 : 1.5);
             root.Background = ThemeTokens.BrushOf(isGlass ? "#E809101E" : t.SurfaceOverlay);
             root.BorderBrush = isGlass ? (Brush)ThemeTokens.GradientOf(t.Primary, t.WinBorder2) : (Brush)ThemeTokens.BrushOf(t.WinBorder);
-            root.Effect = new DropShadowEffect { BlurRadius = isGlass ? 26 : 30, ShadowDepth = isGlass ? 6 : 8, Opacity = 0.64, Color = Colors.Black };
+            root.Effect = new DropShadowEffect { BlurRadius = isGlass ? 20 : 24, ShadowDepth = isGlass ? 5 : 6, Opacity = 0.58, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
 
             Grid g = new Grid();
             Border rim = null;

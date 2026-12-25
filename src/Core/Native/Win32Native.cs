@@ -376,6 +376,64 @@ namespace SyncFrame.Core.Native
             }
             catch { }
         }
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetKeyboardLayout(uint idThread);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+        public static int GetForegroundKeyboardLangId(out uint pid)
+        {
+            pid = 0;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return 0;
+                uint tid = GetWindowThreadProcessId(fg, out pid);
+                if (tid == 0) return 0;
+                IntPtr hkl = GetKeyboardLayout(tid);
+                return (int)(hkl.ToInt64() & 0xFFFFL);
+            }
+            catch { return 0; }
+        }
+
+        public static bool GetSystemMemoryStats(out int loadPct, out double usedGb, out double totalGb)
+        {
+            loadPct = 0; usedGb = 0; totalGb = 0;
+            try
+            {
+                MEMORYSTATUSEX ms = new MEMORYSTATUSEX();
+                ms.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+                if (GlobalMemoryStatusEx(ref ms) && ms.ullTotalPhys > 0)
+                {
+                    loadPct = (int)ms.dwMemoryLoad;
+                    totalGb = ms.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+                    usedGb = (ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
     }
 
     public sealed class SingleInstanceGuard : IDisposable
@@ -424,5 +482,6 @@ namespace SyncFrame.Core.Native
                 _mutex = null;
             }
         }
+
     }
 }

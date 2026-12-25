@@ -35,6 +35,7 @@ namespace SyncFrame.Services
     {
         private readonly AdbRunner _adb;
         private readonly List<ChildAppWindowInfo> _childWindows = new List<ChildAppWindowInfo>();
+        private readonly HashSet<string> _sessionLaunchedPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _childLock = new object();
 
         public int ChildWindowCount { get { PruneDeadChildren(); return _childWindows.Count; } }
@@ -183,6 +184,7 @@ namespace SyncFrame.Services
             {
                 lock (_childLock)
                 {
+                    if (!string.IsNullOrWhiteSpace(pkg)) _sessionLaunchedPackages.Add(pkg.Trim());
                     _childWindows.Add(new ChildAppWindowInfo
                     {
                         PackageName = pkg ?? "",
@@ -323,6 +325,69 @@ namespace SyncFrame.Services
                     if (h != IntPtr.Zero) SyncFrame.Core.Native.Win32Native.ApplyLuminaWindowChrome(h, accentHex);
                 }
                 catch { }
+            }
+        }
+
+        public List<string> GetSessionLaunchedPackages()
+        {
+            lock (_childLock)
+            {
+                return new List<string>(_sessionLaunchedPackages);
+            }
+        }
+
+        public static string BuildRecentsCleanupShellCommand(IEnumerable<string> packages)
+        {
+            if (packages == null) return "";
+            List<string> safePkgs = new List<string>();
+            HashSet<string> dedup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in packages)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string safe = Regex.Replace(raw.Trim(), @"[^A-Za-z0-9_.]", "");
+                if (safe.Length < 3) continue;
+                if (string.Equals(safe, CompanionBridgeService.CompanionPackage, StringComparison.OrdinalIgnoreCase)) continue;
+                if (safe == "android" || safe.IndexOf("systemui", StringComparison.OrdinalIgnoreCase) >= 0 || safe.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (dedup.Add(safe)) safePkgs.Add(safe);
+            }
+            if (safePkgs.Count == 0) return "";
+
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < safePkgs.Count; i++)
+            {
+                string p = safePkgs[i];
+                sb.Append("for tid in $(dumpsys activity recents 2>/dev/null | grep -E 'Recent #[0-9]+:.*");
+                sb.Append(p);
+                sb.Append(@"' | sed -n 's/.*#\([0-9][0-9]*\)[^0-9]*type=.*/\1/p' | head -n 6); do am stack remove $tid 2>/dev/null; cmd activity remove-task $tid 2>/dev/null; done; ");
+                sb.Append("am force-stop ");
+                sb.Append(p);
+                sb.Append(" 2>/dev/null; ");
+            }
+            sb.Append("true");
+            return sb.ToString();
+        }
+
+        public int CleanupSessionAppsFromRecents(string target)
+        {
+            List<string> snap;
+            lock (_childLock)
+            {
+                snap = new List<string>(_sessionLaunchedPackages);
+                _sessionLaunchedPackages.Clear();
+            }
+            if (snap.Count == 0 || _adb == null || string.IsNullOrWhiteSpace(target)) return 0;
+
+            string cmd = BuildRecentsCleanupShellCommand(snap);
+            if (string.IsNullOrEmpty(cmd)) return 0;
+            try
+            {
+                _adb.Shell(target, cmd, 3500);
+                AppLogger.Info("AppHandoff", "Cleaned " + snap.Count + " DeX session app(s) from phone Recents on disconnect");
+                return snap.Count;
+            }
+            catch
+            {
+                return 0;
             }
         }
 

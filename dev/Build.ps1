@@ -55,7 +55,7 @@ using System.Reflection;
     [IO.File]::WriteAllText($asmInfo, $asmSrc, [Text.Encoding]::UTF8)
 
     # 1. Build self-contained SyncFrame.exe (winexe + embedded icon)
-    $appArgs = @("/nologo", "/target:winexe", "/optimize+", "/out:$OutExe") + $refs
+    $appArgs = @("/nologo", "/target:winexe", "/optimize+", "/debug-", "/out:$OutExe") + $refs
     if (Test-Path $IcoPath) { $appArgs += "/win32icon:$IcoPath" }
     $appArgs += $asmInfo
     $appArgs += $allAppSrc
@@ -70,7 +70,7 @@ using System.Reflection;
         $themeFiles = @(Get-ChildItem (Join-Path $SrcDir "UI\Theme") -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
         $dexFiles   = @(Get-ChildItem (Join-Path $SrcDir "UI\Dex")   -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
         $testSrc = @((Join-Path $RootDir "tests\SyncFrameTests.cs")) + $themeFiles + $dexFiles + $coreFiles + $svcFiles + $audioFiles
-        $testArgs = @("/nologo", "/target:exe", "/optimize+", "/out:$TestExe") + $refs + $testSrc
+        $testArgs = @("/nologo", "/target:exe", "/optimize+", "/debug-", "/out:$TestExe") + $refs + $testSrc
         & $csc @testArgs
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $TestExe)) { throw "SyncFrame.Tests.exe compilation failed (exit $LASTEXITCODE)." }
         & $TestExe
@@ -78,4 +78,15 @@ using System.Reflection;
     }
 } finally {
     if (Test-Path $asmInfo) { Remove-Item $asmInfo -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $TestExe) { Remove-Item $TestExe -Force -ErrorAction SilentlyContinue }
+    foreach ($stale in @(
+        (Join-Path $PSScriptRoot "syncframe_error.log"),
+        (Join-Path $PSScriptRoot "logs"),
+        (Join-Path $RootDir "syncframe_error.log"),
+        (Join-Path $RootDir "logs"),
+        (Join-Path $AppDir "syncframe_error.log"),
+        (Join-Path $AppDir "logs")
+    )) {
+        if (Test-Path $stale) { Remove-Item $stale -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }

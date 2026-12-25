@@ -45,15 +45,18 @@ namespace SyncFrame.UI.Dex
         private bool _hasContourMask = false;
         private bool _isPlaying = false;
         private bool _motionEnabled = true;
+        private double _intensity = 0.75;
         private bool _paused = false;
+        private bool _interactionBusy = false;
         private bool _disposed = false;
 
         public FrameworkElement View { get { return _root; } }
         public bool HasActiveContourMask { get { return _hasContourMask; } }
 
-        public LuminaGlassAtmosphere(string initialPrimaryHex, string initialSecondaryHex, bool motionEnabled)
+        public LuminaGlassAtmosphere(string initialPrimaryHex, string initialSecondaryHex, bool motionEnabled, double initialIntensity = 0.75)
         {
             _motionEnabled = motionEnabled;
+            _intensity = Math.Max(0.0, Math.Min(1.5, initialIntensity));
             _curPrimaryHex = ColorMath.ClampForUiContrast(initialPrimaryHex);
             _curSecondaryHex = string.IsNullOrEmpty(initialSecondaryHex)
                 ? ColorMath.ComplementaryHex(_curPrimaryHex, 42.0)
@@ -132,13 +135,14 @@ namespace SyncFrame.UI.Dex
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Visibility = Visibility.Collapsed
             };
+            RenderOptions.SetBitmapScalingMode(_maskedEmissionHost, BitmapScalingMode.LowQuality);
             _maskedEmissionHost.Children.Add(_contourWaveRect);
             _maskedEmissionHost.Children.Add(_contourSpotRect);
             _root.Children.Add(_maskedEmissionHost);
 
             ApplyBrushColors(_curPrimaryHex, _curSecondaryHex);
 
-            _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(42) };
+            _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(52) };
             _animTimer.Tick += OnFrameTick;
             UpdateTargetOpacities();
             UpdateTimerState();
@@ -223,39 +227,53 @@ namespace SyncFrame.UI.Dex
             UpdateTimerState();
         }
 
+        public void SetIntensity(double intensity)
+        {
+            _intensity = Math.Max(0.0, Math.Min(1.5, intensity));
+            UpdateTargetOpacities();
+        }
+
         public void SetPaused(bool paused)
         {
             _paused = paused;
             UpdateTimerState();
         }
 
+        public void SetInteractionBusy(bool busy)
+        {
+            if (_interactionBusy == busy) return;
+            _interactionBusy = busy;
+            UpdateTimerState();
+        }
+
         private void UpdateTargetOpacities()
         {
+            double mult = Math.Max(0.0, Math.Min(1.5, _intensity));
             if (!_motionEnabled)
             {
-                _ambientRect.Opacity = _hasContourMask ? 0.24 : 0.34;
-                _contourWaveRect.Opacity = 0.42;
-                _contourSpotRect.Opacity = 0.22;
+                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.20 : 0.30) * mult);
+                _contourWaveRect.Opacity = Math.Min(1.0, 0.34 * mult);
+                _contourSpotRect.Opacity = Math.Min(1.0, 0.18 * mult);
                 return;
             }
             if (_isPlaying)
             {
-                _ambientRect.Opacity = _hasContourMask ? 0.44 : 0.56;
-                _contourWaveRect.Opacity = 0.80;
-                _contourSpotRect.Opacity = 0.62;
+                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.32 : 0.42) * mult);
+                _contourWaveRect.Opacity = Math.Min(1.0, 0.56 * mult);
+                _contourSpotRect.Opacity = Math.Min(1.0, 0.34 * mult);
             }
             else
             {
-                _ambientRect.Opacity = _hasContourMask ? 0.26 : 0.36;
-                _contourWaveRect.Opacity = 0.48;
-                _contourSpotRect.Opacity = 0.28;
+                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.22 : 0.32) * mult);
+                _contourWaveRect.Opacity = Math.Min(1.0, 0.38 * mult);
+                _contourSpotRect.Opacity = Math.Min(1.0, 0.20 * mult);
             }
         }
 
         private void UpdateTimerState()
         {
             if (_disposed) return;
-            bool shouldRun = !_paused && (_motionEnabled || _lerpProgress < 1.0);
+            bool shouldRun = !_paused && !_interactionBusy && (_motionEnabled || _lerpProgress < 1.0);
             if (shouldRun && !_animTimer.IsEnabled) _animTimer.Start();
             else if (!shouldRun && _animTimer.IsEnabled) _animTimer.Stop();
         }
@@ -268,7 +286,7 @@ namespace SyncFrame.UI.Dex
             // Smooth 600ms liquid color interpolation on track change
             if (_lerpProgress < 1.0)
             {
-                _lerpProgress = Math.Min(1.0, _lerpProgress + 0.08);
+                _lerpProgress = Math.Min(1.0, _lerpProgress + 0.14);
                 string p = ColorMath.LerpHex(_curPrimaryHex, _targetPrimaryHex, _lerpProgress);
                 string s = ColorMath.LerpHex(_curSecondaryHex, _targetSecondaryHex, _lerpProgress);
                 ApplyBrushColors(p, s);
@@ -326,16 +344,16 @@ namespace SyncFrame.UI.Dex
             byte hg = (byte)Math.Min(255, (pg + 255) / 2);
             byte hb = (byte)Math.Min(255, (pb + 255) / 2);
 
-            _ambientBrush.GradientStops[0].Color = Color.FromArgb(0x64, pr, pg, pb);
-            _ambientBrush.GradientStops[1].Color = Color.FromArgb(0x28, sr, sg, sb);
+            _ambientBrush.GradientStops[0].Color = Color.FromArgb(0x46, pr, pg, pb);
+            _ambientBrush.GradientStops[1].Color = Color.FromArgb(0x1C, sr, sg, sb);
             _ambientBrush.GradientStops[2].Color = Color.FromArgb(0x00, 0x02, 0x04, 0x09);
 
-            _waveBrush.GradientStops[0].Color = Color.FromArgb(0xEC, pr, pg, pb);
-            _waveBrush.GradientStops[1].Color = Color.FromArgb(0xF6, hr, hg, hb);
-            _waveBrush.GradientStops[2].Color = Color.FromArgb(0xEC, sr, sg, sb);
+            _waveBrush.GradientStops[0].Color = Color.FromArgb(0xB8, pr, pg, pb);
+            _waveBrush.GradientStops[1].Color = Color.FromArgb(0xC2, hr, hg, hb);
+            _waveBrush.GradientStops[2].Color = Color.FromArgb(0xB4, sr, sg, sb);
 
-            _spotBrush.GradientStops[0].Color = Color.FromArgb(0xF2, hr, hg, hb);
-            _spotBrush.GradientStops[1].Color = Color.FromArgb(0x96, pr, pg, pb);
+            _spotBrush.GradientStops[0].Color = Color.FromArgb(0xBA, hr, hg, hb);
+            _spotBrush.GradientStops[1].Color = Color.FromArgb(0x64, pr, pg, pb);
             _spotBrush.GradientStops[2].Color = Color.FromArgb(0x00, sr, sg, sb);
         }
 

@@ -72,6 +72,105 @@ namespace SyncFrame.Services
             return "";
         }
 
+        private static bool IsSourceTreeRoot(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+            return File.Exists(Path.Combine(dir, "dev", "Build.ps1")) &&
+                   Directory.Exists(Path.Combine(dir, "src"));
+        }
+
+        /// <summary>
+        /// Detects whether an extracted ZIP is a prebuilt "Portable" package (contains SyncFrame.exe)
+        /// or a "Source" release package (contains src/ + dev/Build.ps1) — handles both flat &amp; nested ZIPs!
+        /// </summary>
+        public static string DetectExtractedPackageKind(string extractDir, out string payloadRoot)
+        {
+            payloadRoot = FindExtractedPayloadRoot(extractDir);
+            if (!string.IsNullOrEmpty(payloadRoot)) return "Portable";
+
+            if (IsSourceTreeRoot(extractDir))
+            {
+                payloadRoot = extractDir;
+                return "Source";
+            }
+            if (!string.IsNullOrWhiteSpace(extractDir) && Directory.Exists(extractDir))
+            {
+                string[] subDirs = Directory.GetDirectories(extractDir);
+                for (int i = 0; i < subDirs.Length; i++)
+                {
+                    if (IsSourceTreeRoot(subDirs[i]))
+                    {
+                        payloadRoot = subDirs[i];
+                        return "Source";
+                    }
+                }
+            }
+            payloadRoot = "";
+            return "";
+        }
+
+        /// <summary>
+        /// Builds a safe Unicode swap-and-rebuild script for Source/Dev ZIP packages:
+        /// - Mirrors ONLY code/assets folders (src, companion, dev, tests, next-gen, .github, appssets)
+        ///   so deleted legacy files are cleaned automatically while 100% preserving .git, docs\screenshots,
+        ///   appin (adb/scrcpy/APK) and user settings!
+        /// - Automatically compiles the new SyncFrame.exe via dev\Build.ps1 and launches it cleanly.
+        /// </summary>
+        public static string BuildApplySourceZipScript(int currentPid, string payloadRoot, string installRoot, string exePath, string stagingDir)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("@echo off");
+            sb.AppendLine("chcp 65001 >NUL");
+            sb.AppendLine("title SyncFrame Local ZIP Updater");
+            sb.AppendLine("setlocal enabledelayedexpansion");
+            sb.AppendLine("set \"PID=" + currentPid + "\"");
+            sb.AppendLine("set \"SRC=" + payloadRoot.TrimEnd('\\') + "\"");
+            sb.AppendLine("set \"DST=" + installRoot.TrimEnd('\\') + "\"");
+            sb.AppendLine("set \"EXE=" + exePath + "\"");
+            sb.AppendLine("set \"STG=" + stagingDir.TrimEnd('\\') + "\"");
+            sb.AppendLine("echo === SyncFrame Local ZIP Updater ===");
+            sb.AppendLine("echo Waiting for SyncFrame to close...");
+            sb.AppendLine("set /a TRIES=0");
+            sb.AppendLine(":waitloop");
+            sb.AppendLine("tasklist /FI \"PID eq %PID%\" 2>NUL | find /I \"%PID%\" >NUL");
+            sb.AppendLine("if \"%ERRORLEVEL%\"==\"0\" (");
+            sb.AppendLine("  set /a TRIES+=1");
+            sb.AppendLine("  if !TRIES! GEQ 25 goto :syncsrc");
+            sb.AppendLine("  ping -n 2 127.0.0.1 >NUL");
+            sb.AppendLine("  goto :waitloop");
+            sb.AppendLine(")");
+            sb.AppendLine(":syncsrc");
+            sb.AppendLine("echo Updating source files (preserving .git, screenshots, adb/scrcpy & settings)...");
+            sb.AppendLine("for %%D in (src companion dev tests next-gen .github) do (");
+            sb.AppendLine("  if exist \"%SRC%\\%%D\" robocopy \"%SRC%\\%%D\" \"%DST%\\%%D\" /MIR /NFL /NDL /NJH /NJS /NP >NUL");
+            sb.AppendLine(")");
+            sb.AppendLine("if exist \"%SRC%\\app\\assets\" robocopy \"%SRC%\\app\\assets\" \"%DST%\\app\\assets\" /MIR /NFL /NDL /NJH /NJS /NP >NUL");
+            sb.AppendLine("if exist \"%SRC%\\app\\bin\\SyncFrameLink.apk\" (");
+            sb.AppendLine("  if not exist \"%DST%\\app\\bin\" mkdir \"%DST%\\app\\bin\"");
+            sb.AppendLine("  copy /Y \"%SRC%\\app\\bin\\SyncFrameLink.apk\" \"%DST%\\app\\bin\\SyncFrameLink.apk\" >NUL");
+            sb.AppendLine(")");
+            sb.AppendLine("for %%F in (Build-SyncFrame.bat README.md CHANGELOG.md LICENSE .gitignore) do (");
+            sb.AppendLine("  if exist \"%SRC%\\%%F\" copy /Y \"%SRC%\\%%F\" \"%DST%\\%%F\" >NUL");
+            sb.AppendLine(")");
+            sb.AppendLine("if exist \"%DST%\\dev\\Build.ps1\" (");
+            sb.AppendLine("  echo Building updated SyncFrame.exe...");
+            sb.AppendLine("  powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%DST%\\dev\\Build.ps1\"");
+            sb.AppendLine("  if errorlevel 1 (");
+            sb.AppendLine("    echo.");
+            sb.AppendLine("    echo [ERROR] Build failed! Review the output above.");
+            sb.AppendLine("    pause");
+            sb.AppendLine("    goto :cleanup");
+            sb.AppendLine("  )");
+            sb.AppendLine(")");
+            sb.AppendLine("if exist \"%EXE%\" start \"\" \"%EXE%\"");
+            sb.AppendLine(":cleanup");
+            sb.AppendLine("ping -n 2 127.0.0.1 >NUL");
+            sb.AppendLine("rmdir /S /Q \"%STG%\" 2>NUL");
+            sb.AppendLine("endlocal");
+            sb.AppendLine("exit /b 0");
+            return sb.ToString();
+        }
+
         public static string BuildApplyUpdateScript(int currentPid, string payloadRoot, string installRoot, string exePath, string stagingDir)
         {
             StringBuilder sb = new StringBuilder();
@@ -248,6 +347,84 @@ namespace SyncFrame.Services
                     AppLogger.Exception("Updater", ex);
                     try { if (!string.IsNullOrEmpty(stagingDir) && Directory.Exists(stagingDir)) Directory.Delete(stagingDir, true); } catch { }
                     SafeComplete(onCompleted, false, (fa ? "خطا در آپدیت خودکار: " : "Self-update failed: ") + ex.Message);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Applies a local SyncFrame .zip package directly onto the current installation (supports BOTH
+        /// prebuilt Portable ZIPs AND Source/Dev ZIPs with automatic compilation &amp; relaunch!).
+        /// </summary>
+        public static void ApplyLocalZipAsync(
+            string localZipPath,
+            string installRoot,
+            bool fa,
+            Action<int, string> onProgress,
+            Action<bool, string> onCompleted)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string stagingDir = "";
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(localZipPath) || !File.Exists(localZipPath))
+                    {
+                        SafeComplete(onCompleted, false, fa ? "فایل ZIP انتخاب‌شده یافت نشد." : "Selected ZIP file was not found.");
+                        return;
+                    }
+
+                    stagingDir = Path.Combine(Path.GetTempPath(), "SyncFrameLocalUpd_" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                    string extractDir = Path.Combine(stagingDir, "extracted");
+                    Directory.CreateDirectory(extractDir);
+
+                    SafeProgress(onProgress, 20, fa ? "در حال استخراج فایل ZIP..." : "Extracting local ZIP package...");
+                    ZipFile.ExtractToDirectory(localZipPath, extractDir);
+
+                    SafeProgress(onProgress, 65, fa ? "در حال تشخیص نوع بسته (Portable یا Source)..." : "Inspecting package contents...");
+                    string payloadRoot;
+                    string kind = DetectExtractedPackageKind(extractDir, out payloadRoot);
+                    if (string.IsNullOrEmpty(kind) || string.IsNullOrEmpty(payloadRoot))
+                    {
+                        try { Directory.Delete(stagingDir, true); } catch { }
+                        SafeComplete(onCompleted, false, fa
+                            ? "این فایل ZIP بسته معتبر SyncFrame نیست (نه SyncFrame.exe و نه پوشه src/dev داخل آن پیدا شد)."
+                            : "Invalid SyncFrame ZIP: neither SyncFrame.exe nor src/dev/Build.ps1 was found inside.");
+                        return;
+                    }
+
+                    string normInstall = Path.GetFullPath(installRoot ?? AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
+                    string exePath = Path.Combine(normInstall, "SyncFrame.exe");
+                    int pid = Process.GetCurrentProcess().Id;
+
+                    string cmdPath = Path.Combine(stagingDir, "apply_local_update.cmd");
+                    bool isSource = (kind == "Source");
+                    string script = isSource
+                        ? BuildApplySourceZipScript(pid, payloadRoot, normInstall, exePath, stagingDir)
+                        : BuildApplyUpdateScript(pid, payloadRoot, normInstall, exePath, stagingDir);
+                    File.WriteAllText(cmdPath, script, new UTF8Encoding(false));
+
+                    SafeProgress(onProgress, 92, isSource
+                        ? (fa ? "بسته سورس شناسایی شد — در حال جایگزینی، بیلد و اجرای نسخه جدید..." : "Source ZIP detected — updating, building & restarting...")
+                        : (fa ? "بسته پرتابل شناسایی شد — در حال اعمال آپدیت و راه‌اندازی مجدد..." : "Portable ZIP detected — applying update & restarting..."));
+
+                    ProcessStartInfo psi = new ProcessStartInfo
+                    {
+                        FileName = "cmd.exe",
+                        Arguments = "/c \"" + cmdPath + "\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = !isSource,
+                        WindowStyle = isSource ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden
+                    };
+                    Process.Start(psi);
+
+                    SafeProgress(onProgress, 100, fa ? "در حال بستن نسخه فعلی و اعمال آپدیت..." : "Closing current instance & applying update...");
+                    SafeComplete(onCompleted, true, fa ? "آپدیت از فایل ZIP شروع شد!" : "Local ZIP update launched!");
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Exception("Updater", ex);
+                    try { if (!string.IsNullOrEmpty(stagingDir) && Directory.Exists(stagingDir)) Directory.Delete(stagingDir, true); } catch { }
+                    SafeComplete(onCompleted, false, (fa ? "خطا در اعمال فایل ZIP: " : "Local ZIP update failed: ") + ex.Message);
                 }
             });
         }

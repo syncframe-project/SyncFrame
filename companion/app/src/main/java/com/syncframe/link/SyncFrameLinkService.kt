@@ -1,4 +1,4 @@
-package com.syncframe.link
+﻿package com.syncframe.link
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -26,6 +26,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
@@ -98,6 +99,7 @@ class SyncFrameLinkService : Service() {
     private var lastMediaJsonSig: String = ""
     private var lastSentVol: Int = -1
     private var volumeReceiverRegistered: Boolean = false
+    private var sessionWakeLock: PowerManager.WakeLock? = null
 
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -365,6 +367,7 @@ class SyncFrameLinkService : Service() {
                 failedRetriesAfterDrop = 0
                 lastArtTrackKey = ""
                 lastMediaJsonSig = ""
+                acquireSessionWakeLock()
                 updateStatusNotification(true)
                 postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
                 notifyUi()
@@ -396,6 +399,7 @@ class SyncFrameLinkService : Service() {
                 activeSocket = null
                 synchronized(writeLock) { writer = null }
                 try { sock?.close() } catch (_: Throwable) {}
+                releaseSessionWakeLock()
                 if (wasConn) {
                     updateStatusNotification(false)
                     notifyUi()
@@ -704,7 +708,26 @@ class SyncFrameLinkService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun acquireSessionWakeLock() {
+        try {
+            if (sessionWakeLock?.isHeld == true) return
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            sessionWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SyncFrameLink::ActiveBridge").apply {
+                setReferenceCounted(false)
+                acquire(60L * 60L * 1000L)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun releaseSessionWakeLock() {
+        try {
+            if (sessionWakeLock?.isHeld == true) sessionWakeLock?.release()
+        } catch (_: Throwable) {}
+        sessionWakeLock = null
+    }
+
     override fun onDestroy() {
+        releaseSessionWakeLock()
         running.set(false)
         isConnected = false
         if (activeInstance === this) activeInstance = null

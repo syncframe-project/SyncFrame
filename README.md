@@ -12,7 +12,7 @@
   <a href="https://github.com/syncframe-project/SyncFrame/releases"><img src="https://img.shields.io/badge/Version-v0.2.1-10B981" alt="v0.2.1" /></a>
   <img src="https://img.shields.io/badge/Design-Lumina%20Frame%20v0.2.1-06B6D4" alt="Lumina Frame" />
   <img src="https://img.shields.io/badge/Core-Native%20C%23%20WPF%20%2B%20Kotlin-512BD4" alt="C# WPF + Kotlin" />
-  <img src="https://img.shields.io/badge/Tests-242%20Compiled%20Unit%20Tests-2563EB" alt="242 Tests" />
+  <img src="https://img.shields.io/badge/Tests-262%20Compiled%20Unit%20Tests-2563EB" alt="262 Tests" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT" />
 </p>
 
@@ -49,7 +49,7 @@
 ## ✨ Highlights (`v0.2.1`)
 
 * **4 Bespoke Crystal Dark-Glass Wallpapers + Exact Optical Contour Lighting:** Upgraded **Full-Wave SyncFrame Crystal Logo**, **Full-Bloom Crystal Rose**, **Peacock &amp; Swan Feathers**, and **Crystal Owl &amp; Feather** — each paired with a zero-border-bleed contour mask so live music colors flow natively through the glass lines.
-* **True Frosty Glass vs. Material 3 Expressive DeX Separation:** Taskbar capsules, Dynamic Island, Expanded Command Hub, App Drawer, Quick Settings, Right-Click Context Menus, and all 14 Lumina Widgets now render with distinct Frosty Glass vs. Material 3 geometry, surfaces, borders, and icon weights — switchable live right inside DeX Quick Settings or Launcher.
+* **True Frosty Glass vs. Material 3 Expressive DeX Separation:** Taskbar capsules, Dynamic Island, Expanded Command Hub, App Drawer, Quick Settings, Right-Click Context Menus, and all 20 Lumina Widgets now render with distinct Frosty Glass vs. Material 3 geometry, surfaces, borders, and icon weights — switchable live right inside DeX Quick Settings or Launcher.
 * **Unified Lumina Redesign &amp; Kinetic Motion:** Redesigned Launcher Command Deck, DeX App Menu, 2×2 Quick Settings Tiles, Expanded Dynamic Hub, and Lumina Vector Right-Click Menus with unified spring/lift/stagger animations across the entire suite. Retired the legacy Classic DeX Bar cleanly.
 * **Redesigned `SyncFrame Link` Android Companion (`versionCode = 23`):**
   * Fixed Android Adaptive Icons (`mipmap-anydpi-v26` + `#0A0E1E` background, zero white border) and pure transparent Notification Center silhouette icon (`ic_stat_syncframe.xml`, zero white square).
@@ -60,8 +60,13 @@
   * **Android 1-Tap In-Place Update Installer:** Fixed Release signing + Scoped-Storage-safe app external updates + `FileProvider` + `REQUEST_INSTALL_PACKAGES` + instant phone notification &amp; top banner update `SyncFrame Link` directly over the existing version while keeping all granted permissions.
 * **Rock-Solid Core &amp; CI:** Fixed GitHub Actions `secrets` workflow syntax, added Windows Sleep/Wake auto-reconnection in `CompanionBridgeService`, cleaner HyperOS install diagnostics, BOM/zero-width-safe bilingual LRC parsing, and expanded Stage 3/4 `SyncFrameCoreBridge` contract.
 
+* **DeX Experience &amp; 60fps Polish:**
+  * **Redesigned 3-Tab Dynamic Bar Flyout:** Clicking the center Dynamic Bar morphs the pill itself directly into the redesigned Lumina Dynamic Hub (Hero Music Card with live cover/seekbar, Spotlight search, and 2×3 tactile control grid).
+  * **Interactive Clock &amp; Dual Persian/Gregorian Calendar:** Clicking the taskbar clock opens a live ticking clock + full calendar with 1-click **Jalali ↔ Gregorian** switching, official Solar/Lunar/International holidays, and dynamic first-day-of-week alignment (Saturday / Monday).
+  * **Unified App Menu, Instant Cover Sync &amp; Clean Disconnect:** Single-piece App Drawer without filter tabs, instant 25ms chromatic sync across all taskbar icons/widgets, gentler wallpaper music lighting, Companion install reminder in DeX, automatic phone Recents cleanup on DeX disconnect, and GPU `BitmapCache` + coalesced icon rendering for smooth 60fps animations.
+
 ## 🚀 Build &amp; Release (Zero Visual Studio Required)
 
-1. **Compile `SyncFrame.exe` + Run All 242 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
+1. **Compile `SyncFrame.exe` + Run All 262 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
 2. **Build Portable GitHub Release ZIP + `SHA256SUMS.txt`:** Run `dev\Build-PortableZip.ps1` (upload both files to GitHub Releases to power the 1-Click Self-Updater).
 3. **Build Android Companion APK (`SyncFrameLink.apk`):** Push to GitHub → **Actions** → **Build SyncFrame Link Companion APK** → download **`SyncFrameLink-APK`** → place `SyncFrameLink.apk` inside `app\bin\`.

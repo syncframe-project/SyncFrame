@@ -79,7 +79,8 @@ namespace SyncFrame.Core.Scrcpy
             string border = cfg.Borderless ? " --window-borderless" : "";
             string scrOff = cfg.ScreenOff ? " --turn-screen-off" : "";
             string audioArg = (cfg.AudioRoute == "Phone") ? " --no-audio" : (cfg.AudioRoute == "Both" ? " --audio-dup" : "");
-            string uhid = (dev != null && dev.HasUhid) ? " --keyboard=uhid" : "";
+            bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
+            string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
             string tail = awake + scrOff + audioArg + border + " --window-title=\"" + title + "\"";
 
             return new ScrcpyLaunchPlan
@@ -177,7 +178,8 @@ namespace SyncFrame.Core.Scrcpy
             string isolateVd = (cfg != null && cfg.DeskIsolatedVd && sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "";
             string flexArg = (cfg != null && cfg.DeskFlexDisplay && sc != null && sc.HasFlexDisplay) ? " --flex-display" : "";
             string border = (cfg != null && cfg.Borderless) ? " --window-borderless" : "";
-            string uhid = (dev != null && dev.HasUhid) ? " --keyboard=uhid" : "";
+            bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
+            string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
 
             int wbW, wbH, wbX, wbY;
             ComputeFittedDesktopBounds(profile, out wbW, out wbH, out wbX, out wbY);
@@ -205,8 +207,10 @@ namespace SyncFrame.Core.Scrcpy
             string connFlag = target.Contains(":") ? ("--tcpip=" + target) : ("-s " + target);
             string awake = (sc != null && sc.HasKeepActive) ? "--keep-active" : "--stay-awake";
             string safeLabel = string.IsNullOrEmpty(appLabel) ? packageName : appLabel.Replace("\"", "");
-            string isolateApp = (sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "";
-            string uhid = (dev != null && dev.HasUhid) ? " --keyboard=uhid" : "";
+            // FIX (#1): NEVER pass --no-vd-system-decorations on AppWindow virtual displays so Android 14..17 attaches IME/keyboard focus cleanly!
+            string isolateApp = "";
+            bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
+            string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
             bool useFlex = (sc != null && sc.HasFlexDisplay);
 
             string winMode = !string.IsNullOrEmpty(forceWindowMode) ? forceWindowMode : (cfg != null ? cfg.ResolveAppWindowMode(packageName) : "Desktop");

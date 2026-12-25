@@ -1,4 +1,10 @@
-# Runtime & user personal files
+# Runtime, logs & user personal files (NEVER tracked in Git)
+*.log
+*.pdb
+logs/
+dev/logs/
+dev/syncframe_error.log
+dev/SyncFrame.Tests.exe
 app/syncframe_config.json
 app/syncframe_config.migrated.bak
 app/syncframe_error.log
@@ -8,7 +14,6 @@ app/backups/
 SyncFrame_BugReport_*.md
 SHA256SUMS.txt
 portable.flag
-dev/SyncFrame.Tests.exe
 dist/
 
 # Android Gradle local build & secret artifacts

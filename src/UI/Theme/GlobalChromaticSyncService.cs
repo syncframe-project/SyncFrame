@@ -156,7 +156,7 @@ namespace SyncFrame.UI.Theme
             }
             if (cached != null && cached.Length == 2)
             {
-                PublishPaletteDebounced(cached[0], cached[1], key, true, isPlaying);
+                PublishPaletteImmediate(cached[0], cached[1], key, true, isPlaying);
                 return;
             }
 
@@ -204,13 +204,23 @@ namespace SyncFrame.UI.Theme
             RaisePaletteChangedOnUi();
         }
 
+        private static void PublishPaletteImmediate(string primaryHex, string secondaryHex, string trackKey, bool active, bool isPlaying)
+        {
+            Interlocked.Increment(ref _debounceSeq);
+            CurrentPrimaryHex = primaryHex;
+            CurrentSecondaryHex = secondaryHex;
+            IsMusicPaletteActive = active;
+            IsMusicPlaying = isPlaying;
+            ActiveTrackKey = trackKey ?? "";
+            RaisePaletteChangedOnUi();
+        }
+
         private static void PublishPaletteDebounced(string primaryHex, string secondaryHex, string trackKey, bool active, bool isPlaying)
         {
             int seq = Interlocked.Increment(ref _debounceSeq);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                // 180ms debounce avoids jarring flashes when rapidly skipping through tracks!
-                Thread.Sleep(180);
+                Thread.Sleep(25);
                 if (seq != _debounceSeq) return;
                 CurrentPrimaryHex = primaryHex;
                 CurrentSecondaryHex = secondaryHex;

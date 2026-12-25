@@ -16,6 +16,7 @@ namespace SyncFrame.Core.Logging
         private static int _writeCount = 0;
 
         public static bool QuietMode { get; set; }
+        public static bool DisableFileLogging { get; set; }
         public static string LastErrorMessage { get; private set; }
 
         public static void Initialize(string appDir)
@@ -70,6 +71,8 @@ namespace SyncFrame.Core.Logging
                 {
                     if (TraceBuffer.Count >= 250) TraceBuffer.RemoveAt(0);
                     TraceBuffer.Add(line);
+
+                    if (DisableFileLogging) return;
 
                     if (string.IsNullOrEmpty(_logFile))
                     {

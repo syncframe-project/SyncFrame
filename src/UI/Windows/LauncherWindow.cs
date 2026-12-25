@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using SyncFrame.Core.Adb;
 using SyncFrame.Core.Device;
 using SyncFrame.Core.Events;
@@ -86,6 +87,7 @@ namespace SyncFrame.UI.Windows
             Background = Brushes.Transparent;
             Topmost = false;
             ShowInTaskbar = true;
+            AllowDrop = true;
             FontFamily = new FontFamily("Segoe UI, Tahoma");
 
             StackPanel root = new StackPanel();
@@ -386,17 +388,10 @@ namespace SyncFrame.UI.Windows
 
             _btnUpdatePill = UiFactory.CreatePillButton(fa ? "بررسی آپدیت..." : "Checking updates...", _t.SurfaceLow, _t.OnSurfaceVar, 28, 10, 8.8);
             _btnUpdatePill.Padding = new Thickness(10, 0, 10, 0);
-            _btnUpdatePill.ToolTip = UpdateCheckService.ReleasesUrl;
+            _btnUpdatePill.ToolTip = fa ? "باز کردن مرکز آپدیت (آنلاین یا نصب از فایل ZIP محلی)" : "Open Update Hub (Online or Install from Local .zip)";
             _btnUpdatePill.Click += delegate
             {
-                if (_latestUpdateResult != null && _latestUpdateResult.UpdateAvailable)
-                {
-                    OpenSelfUpdateDialog(_latestUpdateResult);
-                }
-                else
-                {
-                    try { Process.Start(new ProcessStartInfo(_updateReleaseUrl) { UseShellExecute = true }); } catch { }
-                }
+                OpenSelfUpdateDialog(_latestUpdateResult, null);
             };
             Grid.SetColumn(_btnUpdatePill, 2);
             footBar.Children.Add(_btnUpdatePill);
@@ -406,6 +401,33 @@ namespace SyncFrame.UI.Windows
 
             Content = UiFactory.CreateGlassShell(_t, new Thickness(20, 18, 20, 14), root);
             GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
+
+            PreviewDragOver += delegate(object s, DragEventArgs e)
+            {
+                if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (files != null && files.Length > 0 && files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        e.Effects = DragDropEffects.Copy;
+                        e.Handled = true;
+                        return;
+                    }
+                }
+                e.Effects = DragDropEffects.None;
+            };
+            Drop += delegate(object s, DragEventArgs e)
+            {
+                if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (files != null && files.Length > 0 && File.Exists(files[0]) && files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        e.Handled = true;
+                        OpenSelfUpdateDialog(_latestUpdateResult, files[0]);
+                    }
+                }
+            };
 
             Loaded += delegate
             {
@@ -563,14 +585,16 @@ namespace SyncFrame.UI.Windows
             }
         }
 
-        private void OpenSelfUpdateDialog(UpdateCheckResult upd)
+        private void OpenSelfUpdateDialog(UpdateCheckResult upd, string preselectedZipPath = null)
         {
-            if (upd == null) return;
             bool fa = (_cfg.Lang == "FA");
+            bool hasOnlineUpd = (upd != null && upd.UpdateAvailable);
+            string releaseUrl = (upd != null && !string.IsNullOrWhiteSpace(upd.ReleaseUrl)) ? upd.ReleaseUrl : _updateReleaseUrl;
+
             Window dlg = new Window
             {
-                Title = fa ? "به‌روزرسانی خودکار SyncFrame" : "SyncFrame 1-Click Update",
-                Width = 430,
+                Title = fa ? "مرکز آپدیت SyncFrame (آنلاین + فایل ZIP)" : "SyncFrame Update Hub (Online + Local ZIP)",
+                Width = 452,
                 SizeToContent = SizeToContent.Height,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
@@ -592,8 +616,14 @@ namespace SyncFrame.UI.Windows
                 Child = VectorIcons.Create("Download", 15, _t.OnPrimaryCont)
             });
             StackPanel hTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            hTxt.Children.Add(new TextBlock { Text = fa ? ("آپدیت جدید " + upd.LatestVersion + " آماده است") : ("Update " + upd.LatestVersion + " Available"), Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 13.0, FontWeight = FontWeights.Bold });
-            hTxt.Children.Add(new TextBlock { Text = _appVersion + "  →  " + upd.LatestVersion, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.4, FontWeight = FontWeights.SemiBold });
+            string hdrTitle = hasOnlineUpd
+                ? (fa ? ("آپدیت جدید " + upd.LatestVersion + " آماده است") : ("Update " + upd.LatestVersion + " Available"))
+                : (fa ? "مرکز آپدیت SyncFrame" : "SyncFrame Update Hub");
+            string hdrSub = hasOnlineUpd
+                ? (_appVersion + "  →  " + upd.LatestVersion)
+                : ((fa ? "نسخه فعلی: " : "Current version: ") + _appVersion + (fa ? "  •  آپدیت آنلاین یا با فایل ZIP" : "  •  Online or Local .zip"));
+            hTxt.Children.Add(new TextBlock { Text = hdrTitle, Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 13.0, FontWeight = FontWeights.Bold });
+            hTxt.Children.Add(new TextBlock { Text = hdrSub, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.2, FontWeight = FontWeights.SemiBold });
             hLeft.Children.Add(hTxt);
             hdr.Children.Add(hLeft);
 
@@ -614,15 +644,15 @@ namespace SyncFrame.UI.Windows
                 Child = new TextBlock
                 {
                     Text = fa
-                        ? "تمام تنظیمات، تاریخچه اتصال، ویجت‌ها و فایل‌های ADB/Scrcpy شما به‌طور کامل حفظ می‌شوند و نیازی به حذف نسخه قبلی نیست."
-                        : "All your settings, saved devices, DeX widgets, and ADB/Scrcpy binaries are 100% preserved — no uninstall required.",
+                        ? "می‌توانی هم آنلاین آپدیت کنی و هم مستقیم فایل ZIP نسخه جدید (پرتابل یا سورس) را انتخاب کنی یا روی لانچر بندازی — تمام تنظیمات، پوشه .git، اسکرین‌شات‌ها و ADB/Scrcpy حفظ می‌شوند."
+                        : "Update online or select/drag-drop any SyncFrame .zip (Portable or Source). All settings, .git, screenshots & ADB/Scrcpy are 100% preserved.",
                     Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
-                    FontSize = 9.6,
+                    FontSize = 9.4,
                     TextWrapping = TextWrapping.Wrap
                 }
             });
 
-            if (!string.IsNullOrWhiteSpace(upd.ReleaseNotes))
+            if (hasOnlineUpd && !string.IsNullOrWhiteSpace(upd.ReleaseNotes))
             {
                 sp.Children.Add(new Border
                 {
@@ -636,7 +666,7 @@ namespace SyncFrame.UI.Windows
                         Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
                         FontSize = 8.9,
                         TextWrapping = TextWrapping.Wrap,
-                        MaxHeight = 110
+                        MaxHeight = 100
                     }
                 });
             }
@@ -654,9 +684,11 @@ namespace SyncFrame.UI.Windows
 
             TextBlock txtProg = new TextBlock
             {
-                Text = upd.CanSelfUpdate
-                    ? (fa ? ("بسته آماده دانلود: " + upd.DownloadAssetName) : ("Package ready: " + upd.DownloadAssetName))
-                    : (fa ? "این انتشار بسته ZIP مستقیم ندارد — از صفحه گیت‌هاب دانلود کنید." : "No direct ZIP asset on this release — open GitHub Releases."),
+                Text = !string.IsNullOrEmpty(preselectedZipPath)
+                    ? ((fa ? "فایل آماده اعمال: " : "ZIP ready to apply: ") + Path.GetFileName(preselectedZipPath))
+                    : (hasOnlineUpd && upd.CanSelfUpdate
+                        ? (fa ? ("بسته آنلاین آماده دانلود: " + upd.DownloadAssetName) : ("Online package ready: " + upd.DownloadAssetName))
+                        : (fa ? "برای آپدیت دستی، فایل ZIP نسخه جدید را انتخاب کن." : "Choose a local SyncFrame .zip package to apply an in-place update.")),
                 Foreground = ThemeTokens.BrushOf(_t.Primary),
                 FontSize = 9.2,
                 TextWrapping = TextWrapping.Wrap,
@@ -664,47 +696,49 @@ namespace SyncFrame.UI.Windows
             };
             sp.Children.Add(txtProg);
 
+            Button bLocalZip = UiFactory.CreatePillButton(
+                !string.IsNullOrEmpty(preselectedZipPath)
+                    ? (fa ? "اعمال این فایل ZIP و راه‌اندازی مجدد" : "Apply Dropped ZIP & Restart")
+                    : (fa ? "نصب آپدیت از فایل ZIP محلی (.zip)..." : "Install Update from Local ZIP (.zip)..."),
+                (!hasOnlineUpd || !string.IsNullOrEmpty(preselectedZipPath)) ? _t.Primary : _t.PrimaryCont,
+                (!hasOnlineUpd || !string.IsNullOrEmpty(preselectedZipPath)) ? _t.OnPrimary : _t.OnPrimaryCont,
+                35, _t.IsGlass ? 11 : 17, 10.0);
+            bLocalZip.Margin = new Thickness(0, 0, 0, 8);
+
             Grid btns = new Grid();
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             Button bInstall = UiFactory.CreatePillButton(
-                upd.CanSelfUpdate
-                    ? (fa ? "آپدیت خودکار و راه‌اندازی مجدد" : "Update & Restart Now")
-                    : (fa ? "باز کردن صفحه دانلود گیت‌هاب ↗" : "Open GitHub Release ↗"),
-                _t.Primary, _t.OnPrimary, 34, _t.IsGlass ? 11 : 17, 10.2);
+                (hasOnlineUpd && upd.CanSelfUpdate)
+                    ? (fa ? "آپدیت آنلاین خودکار" : "1-Click Online Update")
+                    : (fa ? "صفحه انتشارهای گیت‌هاب ↗" : "GitHub Releases ↗"),
+                (hasOnlineUpd && upd.CanSelfUpdate) ? _t.Primary : _t.SurfaceHigh,
+                (hasOnlineUpd && upd.CanSelfUpdate) ? _t.OnPrimary : _t.OnSurface,
+                33, _t.IsGlass ? 11 : 17, 9.8);
 
-            Button bGitHub = UiFactory.CreatePillButton(fa ? "صفحه گیت‌هاب ↗" : "GitHub ↗", _t.SurfaceHigh, _t.OnSurface, 34, _t.IsGlass ? 11 : 17, 9.6);
+            Button bGitHub = UiFactory.CreatePillButton(fa ? "گیت‌هاب ↗" : "GitHub ↗", _t.SurfaceHigh, _t.OnSurface, 33, _t.IsGlass ? 11 : 17, 9.4);
             bGitHub.Padding = new Thickness(12, 0, 12, 0);
             bGitHub.Click += delegate
             {
-                try { Process.Start(new ProcessStartInfo(upd.ReleaseUrl) { UseShellExecute = true }); } catch { }
+                try { Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true }); } catch { }
             };
 
-            bInstall.Click += delegate
+            Action<string> runLocalZip = delegate(string chosenZip)
             {
-                if (!upd.CanSelfUpdate)
-                {
-                    try { Process.Start(new ProcessStartInfo(upd.ReleaseUrl) { UseShellExecute = true }); } catch { }
-                    dlg.Close();
-                    return;
-                }
+                bLocalZip.IsEnabled = false;
                 bInstall.IsEnabled = false;
                 bX.IsEnabled = false;
                 pb.Visibility = Visibility.Visible;
                 string installRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-                SelfUpdateService.DownloadAndApplyAsync(
-                    upd,
+                SelfUpdateService.ApplyLocalZipAsync(
+                    chosenZip,
                     installRoot,
                     fa,
                     delegate(int pct, string msg)
                     {
-                        dlg.Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            pb.Value = pct;
-                            txtProg.Text = msg;
-                        }));
+                        dlg.Dispatcher.BeginInvoke(new Action(delegate { pb.Value = pct; txtProg.Text = msg; }));
                     },
                     delegate(bool ok, string msg)
                     {
@@ -720,6 +754,7 @@ namespace SyncFrame.UI.Windows
                             }
                             else
                             {
+                                bLocalZip.IsEnabled = true;
                                 bInstall.IsEnabled = true;
                                 bX.IsEnabled = true;
                             }
@@ -727,9 +762,71 @@ namespace SyncFrame.UI.Windows
                     });
             };
 
+            bLocalZip.Click += delegate
+            {
+                if (!string.IsNullOrEmpty(preselectedZipPath) && File.Exists(preselectedZipPath))
+                {
+                    runLocalZip(preselectedZipPath);
+                    return;
+                }
+                OpenFileDialog ofd = new OpenFileDialog
+                {
+                    Title = fa ? "انتخاب فایل ZIP آپدیت SyncFrame" : "Select SyncFrame Update ZIP",
+                    Filter = "SyncFrame Update Package (*.zip)|*.zip|All Files (*.*)|*.*"
+                };
+                if (ofd.ShowDialog() == true && File.Exists(ofd.FileName))
+                {
+                    runLocalZip(ofd.FileName);
+                }
+            };
+
+            bInstall.Click += delegate
+            {
+                if (!hasOnlineUpd || !upd.CanSelfUpdate)
+                {
+                    try { Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true }); } catch { }
+                    dlg.Close();
+                    return;
+                }
+                bLocalZip.IsEnabled = false;
+                bInstall.IsEnabled = false;
+                bX.IsEnabled = false;
+                pb.Visibility = Visibility.Visible;
+                string installRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                SelfUpdateService.DownloadAndApplyAsync(
+                    upd,
+                    installRoot,
+                    fa,
+                    delegate(int pct, string msg)
+                    {
+                        dlg.Dispatcher.BeginInvoke(new Action(delegate { pb.Value = pct; txtProg.Text = msg; }));
+                    },
+                    delegate(bool ok, string msg)
+                    {
+                        dlg.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            txtProg.Text = msg;
+                            txtProg.Foreground = ThemeTokens.BrushOf(ok ? _t.OkGreen : _t.OnErrCont);
+                            if (ok)
+                            {
+                                SelectedMode = "Exit";
+                                dlg.Close();
+                                Close();
+                            }
+                            else
+                            {
+                                bLocalZip.IsEnabled = true;
+                                bInstall.IsEnabled = true;
+                                bX.IsEnabled = true;
+                            }
+                        }));
+                    });
+            };
+
+            sp.Children.Add(bLocalZip);
             Grid.SetColumn(bInstall, 0); Grid.SetColumn(bGitHub, 2);
             btns.Children.Add(bInstall);
-            if (upd.CanSelfUpdate) btns.Children.Add(bGitHub);
+            if (hasOnlineUpd && upd.CanSelfUpdate) btns.Children.Add(bGitHub);
             sp.Children.Add(btns);
 
             dlg.Content = UiFactory.CreateGlassShell(_t, new Thickness(18, 16, 18, 16), sp);

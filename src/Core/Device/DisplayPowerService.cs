@@ -6,16 +6,18 @@ using SyncFrame.Core.Models;
 
 namespace SyncFrame.Core.Device
 {
-    /// <summary>
-    /// Idempotent physical display power controller.
-    /// Reads real wakefulness & Display Power state first, NEVER sends blind toggle KEYCODE_POWER (26).
-    /// </summary>
     public class DisplayPowerService
     {
         private readonly AdbRunner _adb;
         private bool _panelBlankedBySyncFrame = false;
+        private bool _keepAwakeActive = false;
+        private string _savedScreenTimeout = "";
+        private string _savedStayOn = "";
+        private string _savedBrightness = "";
+        private bool _dimmedFallbackActive = false;
 
         public bool IsBlankedBySyncFrame { get { return _panelBlankedBySyncFrame; } }
+        public bool IsKeepAwakeActive { get { return _keepAwakeActive; } }
 
         public DisplayPowerService(AdbRunner adb)
         {
@@ -43,37 +45,70 @@ namespace SyncFrame.Core.Device
             return ParsePowerState(r.Output);
         }
 
+        public void AcquireSessionKeepAwake(string target)
+        {
+            if (_keepAwakeActive || string.IsNullOrWhiteSpace(target)) return;
+            try
+            {
+                AdbResult rTo = _adb.Shell(target, "settings get system screen_off_timeout 2>/dev/null", 1500);
+                string curTo = (rTo.Output ?? "").Trim();
+                int parsedTo;
+                if (int.TryParse(curTo, out parsedTo) && parsedTo >= 5000 && parsedTo < 1800000)
+                    _savedScreenTimeout = curTo;
+
+                AdbResult rSo = _adb.Shell(target, "settings get global stay_on_while_plugged_in 2>/dev/null", 1500);
+                string curSo = (rSo.Output ?? "").Trim();
+                int parsedSo;
+                if (int.TryParse(curSo, out parsedSo) && parsedSo >= 0 && parsedSo <= 7)
+                    _savedStayOn = curSo;
+
+                _adb.Shell(target,
+                    "svc power stayon true 2>/dev/null; " +
+                    "settings put system screen_off_timeout 1800000 2>/dev/null; " +
+                    "dumpsys deviceidle whitelist +com.syncframe.link 2>/dev/null; true",
+                    2200);
+                _keepAwakeActive = true;
+                AppLogger.Info("DisplayPower", "Session Keep-Awake guard active (saved timeout=" + (_savedScreenTimeout == "" ? "default" : _savedScreenTimeout) + "ms)");
+            }
+            catch { }
+        }
+
         public bool SetPanelPower(string target, bool turnOn, DeviceCapabilities caps)
         {
             if (string.IsNullOrWhiteSpace(target)) return false;
 
             DisplayPowerReading cur = ReadCurrentState(target);
             if (!turnOn && cur.IsPanelOn.HasValue && !cur.IsPanelOn.Value && _panelBlankedBySyncFrame)
-            {
-                return true; // Idempotent: already off
-            }
+                return true;
             if (turnOn && cur.IsPanelOn.HasValue && cur.IsPanelOn.Value && !_panelBlankedBySyncFrame)
-            {
-                return true; // Idempotent: already on
-            }
+                return true;
 
             bool hasDisplayCmd = caps != null && caps.HasDisplayPowerCmd;
             if (!turnOn)
             {
+                AcquireSessionKeepAwake(target);
                 if (hasDisplayCmd)
                 {
                     AdbResult r = _adb.Shell(target, "cmd display power-off 0 2>&1", 2000);
                     if (r.Success && r.Output.IndexOf("Exception", StringComparison.OrdinalIgnoreCase) < 0)
                     {
                         _panelBlankedBySyncFrame = true;
-                        AppLogger.Info("DisplayPower", "Main panel powered off via cmd display power-off 0");
+                        AppLogger.Info("DisplayPower", "Main panel powered off via cmd display power-off 0 (device stays awake)");
                         return true;
                     }
                 }
-                // Explicit SET-sleep (KEYCODE_SLEEP=223), never blind toggle 26
-                _adb.Shell(target, "input keyevent 223", 1800);
+                try
+                {
+                    AdbResult rb = _adb.Shell(target, "settings get system screen_brightness 2>/dev/null", 1400);
+                    string bStr = (rb.Output ?? "").Trim();
+                    int bVal;
+                    if (int.TryParse(bStr, out bVal) && bVal > 5 && bVal <= 255) _savedBrightness = bStr;
+                    _adb.Shell(target, "settings put system screen_brightness 1 2>/dev/null; true", 1500);
+                    _dimmedFallbackActive = true;
+                }
+                catch { }
                 _panelBlankedBySyncFrame = true;
-                AppLogger.Info("DisplayPower", "Main panel put to sleep via KEYCODE_SLEEP (223)");
+                AppLogger.Info("DisplayPower", "Main panel dimmed to minimum (non-locking fallback)");
                 return true;
             }
             else
@@ -82,7 +117,11 @@ namespace SyncFrame.Core.Device
                 {
                     _adb.Shell(target, "cmd display power-reset 0 2>/dev/null; cmd display power-on 0 2>/dev/null || true", 2000);
                 }
-                // Explicit SET-wakeup (KEYCODE_WAKEUP=224) only if user explicitly asked to turn screen on
+                if (_dimmedFallbackActive && !string.IsNullOrEmpty(_savedBrightness))
+                {
+                    _adb.Shell(target, "settings put system screen_brightness " + _savedBrightness + " 2>/dev/null || true", 1500);
+                    _dimmedFallbackActive = false;
+                }
                 _adb.Shell(target, "input keyevent 224", 1800);
                 _panelBlankedBySyncFrame = false;
                 AppLogger.Info("DisplayPower", "Main panel restored/woken");
@@ -90,9 +129,21 @@ namespace SyncFrame.Core.Device
             }
         }
 
-        /// <summary>
-        /// Restores physical phone Display #0 size/density to factory defaults without touching user settings.
-        /// Prevents Android 15/16/17 Virtual Display sessions from leaving home screen widgets scaled/distorted.
+        public void EnforceBlankedPanelIfNeeded(string target, DeviceCapabilities caps)
+        {
+            if (!_panelBlankedBySyncFrame || string.IsNullOrWhiteSpace(target)) return;
+            if (caps == null || !caps.HasDisplayPowerCmd) return;
+            try
+            {
+                DisplayPowerReading cur = ReadCurrentState(target);
+                if (!cur.IsPanelOn.HasValue || cur.IsPanelOn.Value)
+                {
+                    _adb.Shell(target, "cmd display power-off 0 2>/dev/null || true", 1600);
+                }
+            }
+            catch { }
+        }
+
         public void RepairPhoneDisplayLayout(string target)
         {
             if (string.IsNullOrWhiteSpace(target)) return;
@@ -104,18 +155,36 @@ namespace SyncFrame.Core.Device
             catch { }
         }
 
-        /// Zero-footprint restore on exit without causing unwanted wake flash if screen was merely power-off'd.
-        /// </summary>
         public void RestoreSilentlyOnExit(string target, DeviceCapabilities caps)
         {
-            if (!_panelBlankedBySyncFrame || string.IsNullOrWhiteSpace(target)) return;
+            if (string.IsNullOrWhiteSpace(target)) return;
             try
             {
-                if (caps != null && caps.HasDisplayPowerCmd)
+                if (_keepAwakeActive)
                 {
-                    _adb.Shell(target, "cmd display power-reset 0 2>/dev/null || true", 1800);
+                    string restoreCmd = "";
+                    if (!string.IsNullOrEmpty(_savedScreenTimeout))
+                        restoreCmd += "settings put system screen_off_timeout " + _savedScreenTimeout + " 2>/dev/null; ";
+                    if (!string.IsNullOrEmpty(_savedStayOn))
+                        restoreCmd += "settings put global stay_on_while_plugged_in " + _savedStayOn + " 2>/dev/null; ";
+                    else
+                        restoreCmd += "svc power stayon false 2>/dev/null; ";
+                    _adb.Shell(target, restoreCmd + "true", 2000);
+                    _keepAwakeActive = false;
                 }
-                _panelBlankedBySyncFrame = false;
+                if (_dimmedFallbackActive && !string.IsNullOrEmpty(_savedBrightness))
+                {
+                    _adb.Shell(target, "settings put system screen_brightness " + _savedBrightness + " 2>/dev/null || true", 1500);
+                    _dimmedFallbackActive = false;
+                }
+                if (_panelBlankedBySyncFrame)
+                {
+                    if (caps != null && caps.HasDisplayPowerCmd)
+                    {
+                        _adb.Shell(target, "cmd display power-reset 0 2>/dev/null || true", 1800);
+                    }
+                    _panelBlankedBySyncFrame = false;
+                }
             }
             catch { }
         }

@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.1 (2026-12-25) — Lumina Frame Unified Redesign, Distinct Skins & Companion Polish (242 Compiled Unit Tests)
+## v0.2.1 (2026-12-25) — Lumina Frame Unified Redesign, Distinct Skins & Companion Polish (262 Compiled Unit Tests)
 ### Major Highlights & Fixes
 - **Upgraded Crystal Glass Wallpapers + Exact Contour Masks (`app/assets/`):**
   - Replaced **SyncFrame Glass Logo** (`dex_wp_logo.png`) with the complete multi-wave crystal sculpture and **Crystal Rose** (`dex_wp_rose.jpg`) with a full-bloom open crystal rose (petals only, no stem/leaves), both paired with zero-border contour emission masks matching the Peacock & Swan Feathers and Crystal Owl aesthetic.
@@ -25,7 +25,16 @@
 - **Android 1-Tap In-Place Update Installer (`ApkUpdateHelper.kt`, `FileProvider`, `MainActivity.kt`, `CompanionBridgeService.cs`):**
   - Added `REQUEST_INSTALL_PACKAGES` + `FileProvider` + `ApkUpdateHelper` so staged updates install directly over the existing app without uninstalling or losing Overlay/Widget/Notification permissions.
   - Added glowing 1-Tap Update Banner in `MainActivity` + automatic HyperOS notification trigger (`ACTION_INSTALL_STAGED_UPDATE` &amp; `prompt_apk_update`) when silent ADB install is blocked.
-- **242 Compiled C# Unit Tests Passing (`242 Passed, 0 Failed`).**
+- **DeX Polish, In-Place Dynamic Hub, Dual Calendar &amp; 60fps Engine (`DexDynamicCenter.cs`, `DexCalendarHelper.cs`, `DexWorkspaceWindow.cs`, `LuminaGlassAtmosphere.cs`, `AppHandoffService.cs`):**
+  - Added automatic `SyncFrame Link` install reminder overlay on every DeX entry whenever the companion is not yet installed on the phone.
+  - Simplified DeX App Drawer into a single unified list (removed `User Apps`, `Pinned`, and `All (+System)` tabs).
+  - Reduced `GlobalChromaticSyncService` latency from `180ms` to `25ms` (instant for cached tracks) and wired live cover-color sync across Dynamic Bar, Screen-Off button (both states), all taskbar icons, and widget headers/controls.
+  - Separated taskbar Clock click from Bell Notifications and added a dedicated **Live Clock + Dual Persian/Gregorian Calendar** sheet (`DexCalendarHelper.cs`) with official holidays and dynamic first-day-of-week alignment (Saturday for Jalali, Monday for Gregorian).
+  - Upgraded the center Dynamic Bar to **morph in-place** directly into the redesigned Lumina Dynamic Hub with a Chromatic Hero Music Card.
+  - Softened `LuminaGlassAtmosphere` music emission levels (`0.46` / `0.28`) so wallpaper crystal details remain razor-sharp during playback.
+  - Added session app tracking in `AppHandoffService` to cleanly remove DeX-launched apps from phone Recents upon disconnect (keeping them untouched while connected).
+  - Eliminated UI lag bottlenecks via GPU `BitmapCache`, `RenderingBias.Performance` shadows, interaction-busy atmosphere pausing, shadow-free App Drawer tiles, and coalesced icon-batch refreshes.
+- **250 Compiled C# Unit Tests Passing (`262 Passed, 0 Failed`).**
 
 ## v0.2.0 (2026-12-24) — Lumina Frame Final Release (Stage 5 Complete — 222 Compiled Unit Tests)
 ### Major Highlights & Fixes

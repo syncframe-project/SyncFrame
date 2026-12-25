@@ -83,6 +83,8 @@ namespace SyncFrame.Services
             { "com.syncframe.link", "SyncFrame Link" }
         };
 
+        private static readonly Regex RxScrcpyAppLine = new Regex(@"^\s*([*-])\s+(.+?)\s+\[?([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\]?\s*$", RegexOptions.Compiled);
+        private static readonly Regex RxActivityPkg = new Regex(@"([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/", RegexOptions.Compiled);
         private static readonly HashSet<string> GenericTailWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "android", "app", "client", "mobile", "pro", "free", "lite", "global", "main", "release", "beta", "safe", "player", "audioplayer", "chat", "messenger", "browser"
@@ -285,11 +287,10 @@ namespace SyncFrame.Services
             if (string.IsNullOrWhiteSpace(raw)) return list;
 
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Regex rx = new Regex(@"^\s*([*-])\s+(.+?)\s+\[?([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\]?\s*$");
             string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             for (int i = 0; i < lines.Length; i++)
             {
-                Match m = rx.Match(lines[i]);
+                Match m = RxScrcpyAppLine.Match(lines[i]);
                 if (!m.Success) continue;
                 bool isSys = (m.Groups[1].Value == "*");
                 string name = m.Groups[2].Value.Trim();
@@ -307,8 +308,7 @@ namespace SyncFrame.Services
             List<PhoneAppEntry> list = new List<PhoneAppEntry>();
             if (string.IsNullOrWhiteSpace(raw)) return list;
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Regex rx = new Regex(@"([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/");
-            foreach (Match m in rx.Matches(raw))
+            foreach (Match m in RxActivityPkg.Matches(raw))
             {
                 string pkg = m.Groups[1].Value;
                 if (!seen.Add(pkg)) continue;

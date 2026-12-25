@@ -97,6 +97,7 @@ namespace SyncFrame.UI.Windows
         // Live Real Phone Widget Image Hosts + Persistent Frame Cache (never wiped on RebuildDesktopCanvas!)
         private readonly Dictionary<int, Border> _phoneWidgetVisuals = new Dictionary<int, Border>();
         private readonly Dictionary<int, ImageSource> _phoneWidgetFramesCache = new Dictionary<int, ImageSource>();
+        private readonly Dictionary<string, ImageBrush> _wpThumbCache = new Dictionary<string, ImageBrush>(StringComparer.OrdinalIgnoreCase);
 
         // Left & Right Capsule Controls (ALL wired for instant album-cover chromatic sync!)
         private readonly Button _tbBtnAllApps;
@@ -128,6 +129,9 @@ namespace SyncFrame.UI.Windows
         private bool _pendingIconRefresh = false;
         private string _widgetGalleryTab = "Lumina";
         private int _lastFgKbLangId = 0;
+        private bool _wasChildScrcpyFocused = false;
+        private bool? _androidKnownPersian = null;
+        private volatile bool _kbSyncInFlight = false;
         private DateTime _lastLangSwitchSentUtc = DateTime.MinValue;
 
         // Floating Independent Lyrics Capsule (NEVER auto-hides!)
@@ -750,7 +754,7 @@ namespace SyncFrame.UI.Windows
                                 bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = ms; bi.EndInit(); bi.Freeze();
                                 _phoneWidgetFramesCache[frame.WidgetId] = bi;
                                 host.Child = null;
-                                host.Background = new ImageBrush { ImageSource = bi, Stretch = Stretch.Uniform };
+                                ImageBrush fIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.Uniform }; if (fIb.CanFreeze) fIb.Freeze(); host.Background = fIb;
                                 host.BorderBrush = Brushes.Transparent;
                                 host.BorderThickness = new Thickness(0);
                             }
@@ -1614,7 +1618,7 @@ namespace SyncFrame.UI.Windows
             if (cached != null)
             {
                 sq.Child = null;
-                sq.Background = new ImageBrush { ImageSource = cached, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                ImageBrush icIb = new ImageBrush { ImageSource = cached, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; if (icIb.CanFreeze) icIb.Freeze(); sq.Background = icIb;
             }
             else if (!_companion.IsConnected)
             {
@@ -1779,17 +1783,28 @@ namespace SyncFrame.UI.Windows
                     ClipToBounds = true,
                     Margin = new Thickness(0, 0, 0, 4)
                 };
-                string fp = Path.Combine(_baseDir, "assets", file);
-                if (File.Exists(fp))
+                ImageBrush cachedThumb;
+                if (_wpThumbCache.TryGetValue(file, out cachedThumb) && cachedThumb != null)
                 {
-                    try
+                    thumb.Background = cachedThumb;
+                }
+                else
+                {
+                    string fp = Path.Combine(_baseDir, "assets", file);
+                    if (File.Exists(fp))
                     {
-                        BitmapImage bi = new BitmapImage();
-                        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 220;
-                        bi.UriSource = new Uri(fp, UriKind.Absolute); bi.EndInit(); bi.Freeze();
-                        thumb.Background = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                        try
+                        {
+                            BitmapImage bi = new BitmapImage();
+                            bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 220;
+                            bi.UriSource = new Uri(fp, UriKind.Absolute); bi.EndInit(); bi.Freeze();
+                            ImageBrush ib = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                            if (ib.CanFreeze) ib.Freeze();
+                            _wpThumbCache[file] = ib;
+                            thumb.Background = ib;
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
                 cardSp.Children.Add(thumb);
                 cardSp.Children.Add(new TextBlock { Text = (act ? "✓ " : "") + lbl, Foreground = Brushes.White, FontSize = 9.4, FontWeight = act ? FontWeights.Bold : FontWeights.SemiBold, TextAlignment = TextAlignment.Center });
@@ -1894,13 +1909,16 @@ namespace SyncFrame.UI.Windows
                 _cfg.DexGlassLightIntensity = Math.Round(sLight.Value, 2);
                 lightPctTxt.Text = Math.Round(_cfg.DexGlassLightIntensity * 100.0) + "%";
                 if (_glassAtmosphere != null) _glassAtmosphere.SetIntensity(_cfg.DexGlassLightIntensity);
-                ConfigStore.SaveAtomic(_cfgPath, _cfg);
             };
+            sLight.PreviewMouseLeftButtonUp += delegate { ConfigStore.SaveAtomic(_cfgPath, _cfg); };
+            sLight.LostMouseCapture += delegate { ConfigStore.SaveAtomic(_cfgPath, _cfg); };
             sp.Children.Add(sLight);
 
             sp.Children.Add(new TextBlock { Text = fa ? "تیرگی ملایم پس‌زمینه (خوانایی بیشتر آیکون‌ها)" : "Wallpaper Dimmer", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, Margin = new Thickness(2, 0, 0, 3) });
             Slider sDim = new Slider { Minimum = 0.0, Maximum = 0.65, Value = _cfg.DexWallpaperDim, Style = UiFactory.BuildSlimSliderStyle(_t) };
-            sDim.ValueChanged += delegate { _cfg.DexWallpaperDim = Math.Round(sDim.Value, 2); _wallpaperDimLayer.Opacity = _cfg.DexWallpaperDim; ConfigStore.SaveAtomic(_cfgPath, _cfg); };
+            sDim.ValueChanged += delegate { _cfg.DexWallpaperDim = Math.Round(sDim.Value, 2); _wallpaperDimLayer.Opacity = _cfg.DexWallpaperDim; };
+            sDim.PreviewMouseLeftButtonUp += delegate { ConfigStore.SaveAtomic(_cfgPath, _cfg); };
+            sDim.LostMouseCapture += delegate { ConfigStore.SaveAtomic(_cfgPath, _cfg); };
             sp.Children.Add(sDim);
             return sp;
         }
@@ -2095,16 +2113,30 @@ namespace SyncFrame.UI.Windows
             bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: UHID (تغییر زبان خودکار)" : "Keyboard: UHID (Auto Language Switch)", 2.2); _morphSheet.Child = BuildQuickSettingsSheet(); };
             Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (متن مستقیم)" : "SDK (Direct Text)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.7);
             bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
-            Button bKbPhone = UiFactory.CreatePillButton(fa ? "زبان گوشی ↗" : "Layouts ↗", _t.SurfaceHigh, _t.Primary, 27, isGlass ? 9 : 13, 8.6);
-            bKbPhone.Padding = new Thickness(8, 0, 8, 0);
-            bKbPhone.ToolTip = fa ? "افزودن زبان فارسی به کیبورد فیزیکی اندروید (یک بار برای همیشه)" : "Add Persian/Other layouts to Android Physical Keyboard";
+            Button bKbFlip = UiFactory.CreatePillButton(fa ? "⇄ هم‌تراز" : "⇄ Align", _t.SurfaceHigh, _t.Primary, 27, isGlass ? 9 : 13, 8.6);
+            bKbFlip.Padding = new Thickness(8, 0, 8, 0);
+            bKbFlip.Margin = new Thickness(0, 0, 4, 0);
+            bKbFlip.ToolTip = fa ? "اگر زبان گوشی با ویندوز برعکس شد، یک بار کلیک کن تا هم‌تراز شوند" : "Flip Android keyboard once to align with Windows language";
+            bKbFlip.Click += delegate
+            {
+                _adb.RunShellAsync(_target, "input keyevent 204 2>/dev/null || true");
+                uint pTmp; int curWin = Win32Native.GetForegroundKeyboardLangId(out pTmp);
+                _androidKnownPersian = ((curWin & 0x3FF) == 0x29);
+                ShowToast(fa ? "⇄ زبان کیبورد گوشی با ویندوز هم‌تراز شد" : "⇄ Aligned phone keyboard with Windows", 2.2);
+            };
+            Button bKbPhone = UiFactory.CreatePillButton(fa ? "زبان ↗" : "Layouts ↗", _t.SurfaceHigh, _t.OnSurfaceVar, 27, isGlass ? 9 : 13, 8.4);
+            bKbPhone.Padding = new Thickness(7, 0, 7, 0);
+            bKbPhone.ToolTip = fa ? "تنظیمات زبان کیبورد فیزیکی اندروید" : "Android Physical Keyboard Layouts";
             bKbPhone.Click += delegate
             {
                 _adb.RunShellAsync(_target, "am start -a android.settings.HARD_KEYBOARD_SETTINGS 2>/dev/null || am start -a android.settings.INPUT_METHOD_SETTINGS 2>/dev/null || true");
-                ShowToast(fa ? "تنظیمات کیبورد فیزیکی روی گوشی باز شد — فارسی را اضافه کن" : "Opened Phone Physical Keyboard settings", 3.2);
+                ShowToast(fa ? "تنظیمات کیبورد فیزیکی روی گوشی باز شد" : "Opened Phone Physical Keyboard settings", 3.0);
             };
-            Grid.SetColumn(bKbUhid, 0); Grid.SetColumn(bKbSdk, 2); Grid.SetColumn(bKbPhone, 4);
-            kbGrid.Children.Add(bKbUhid); kbGrid.Children.Add(bKbSdk); kbGrid.Children.Add(bKbPhone);
+            StackPanel kbRightSp = new StackPanel { Orientation = Orientation.Horizontal };
+            kbRightSp.Children.Add(bKbFlip);
+            kbRightSp.Children.Add(bKbPhone);
+            Grid.SetColumn(bKbUhid, 0); Grid.SetColumn(bKbSdk, 2); Grid.SetColumn(kbRightSp, 4);
+            kbGrid.Children.Add(bKbUhid); kbGrid.Children.Add(bKbSdk); kbGrid.Children.Add(kbRightSp);
             sp.Children.Add(kbGrid);
 
             CheckBox chkAutoHide = UiFactory.CreateToggleSwitch(_t, fa ? "مخفی شدن خودکار کپسول‌ها" : "Auto-Hide Floating Capsules", _cfg.DexTaskbarAutoHide, true);
@@ -2517,7 +2549,7 @@ namespace SyncFrame.UI.Windows
             {
                 BitmapImage bi = new BitmapImage();
                 bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.UriSource = new Uri(filePath, UriKind.Absolute); bi.EndInit(); bi.Freeze();
-                _wallpaperLayer.Background = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                ImageBrush wpIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; if (wpIb.CanFreeze) wpIb.Freeze(); _wallpaperLayer.Background = wpIb;
                 return true;
             }
             catch { return false; }
@@ -3192,7 +3224,7 @@ namespace SyncFrame.UI.Windows
             ShowToast("▶ " + lbl + "...", 2.2);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                if (_power != null) _power.AcquireSessionKeepAwake(_target);
+                if (_power != null) _power.EnsureAwakeBeforeAppLaunch(_target, _dev, _phoneScreenOff);
                 bool ok = _handoff.SpawnIndependentAppWindow(_target, pkg, lbl, _cfg, _dev, _scCaps, null, UiFactory.AppIconPath, _t.Primary);
                 if (!ok)
                 {
@@ -3264,9 +3296,9 @@ namespace SyncFrame.UI.Windows
             {
                 try
                 {
-                    if (_phoneScreenOff && _power != null && (_pollTicks % 2) == 0)
+                    if (_power != null && (_pollTicks % 3) == 0)
                     {
-                        _power.EnforceBlankedPanelIfNeeded(_target, _dev);
+                        _power.PulseKeepAwakeAndEnforceBlank(_target, _dev, _phoneScreenOff);
                     }
 
                     if (!_audioStarting && _cfg.AudioRoute != "Phone" && !_sc.IsRunning)
@@ -3438,8 +3470,9 @@ namespace SyncFrame.UI.Windows
             if ((_uiTicks % 4) == 0)
             {
                 _handoff.SyncForegroundActiveApp();
-                SyncWindowsKeyboardLanguageToAndroid();
-                _dynamicCenter.UpdateOpenAppsBubble(_handoff.GetOpenAppWindows());
+                List<ChildAppWindowInfo> openApps = _handoff.GetOpenAppWindows();
+                SyncWindowsKeyboardLanguageToAndroid(openApps);
+                _dynamicCenter.UpdateOpenAppsBubble(openApps);
                 _dynamicCenter.TickRefresh(AdbFileSyncService.IsAnyTransferActive || VirtualDragOutService.IsTransferActive);
             }
 
@@ -3476,9 +3509,24 @@ namespace SyncFrame.UI.Windows
             }
         }
 
-        private void SyncWindowsKeyboardLanguageToAndroid()
+        public static bool? ParseAndroidSubtypeIsPersian(string dumpsysIme)
         {
-            if (_isClosed || string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrWhiteSpace(dumpsysIme)) return null;
+            // Match mCurrentSubtype / mCurrentInputMethodSubtype locale (e.g. locale=fa_IR or locale=fa or locale=en_US)
+            Match m = Regex.Match(dumpsysIme, @"mCurrent(?:InputMethod)?Subtype[^
+]*?locale=([A-Za-z_-]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) m = Regex.Match(dumpsysIme, @"subtype=[^
+]*?locale=([A-Za-z_-]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            string loc = m.Groups[1].Value.Trim().ToLowerInvariant();
+            if (loc.StartsWith("fa") || loc.Contains("persian")) return true;
+            if (loc.StartsWith("en") || loc.Contains("latin")) return false;
+            return null;
+        }
+
+        private void SyncWindowsKeyboardLanguageToAndroid(List<ChildAppWindowInfo> openApps = null)
+        {
+            if (_isClosed || _kbSyncInFlight || string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase)) return;
             try
             {
                 uint fgPid;
@@ -3486,7 +3534,7 @@ namespace SyncFrame.UI.Windows
                 if (langId == 0 || fgPid == 0) return;
 
                 bool isChildScrcpy = false;
-                List<ChildAppWindowInfo> openApps = _handoff.GetOpenAppWindows();
+                if (openApps == null) openApps = _handoff.GetOpenAppWindows();
                 for (int i = 0; i < openApps.Count; i++)
                 {
                     if (openApps[i].Session != null && openApps[i].Session.ActiveProcessId == (int)fgPid)
@@ -3497,19 +3545,49 @@ namespace SyncFrame.UI.Windows
                 }
                 if (!isChildScrcpy)
                 {
-                    _lastFgKbLangId = langId;
+                    _wasChildScrcpyFocused = false;
                     return;
                 }
-                if (_lastFgKbLangId != 0 && _lastFgKbLangId != langId)
-                {
-                    DateTime now = DateTime.UtcNow;
-                    if ((now - _lastLangSwitchSentUtc).TotalMilliseconds > 350.0)
-                    {
-                        _lastLangSwitchSentUtc = now;
-                        _adb.RunShellAsync(_target, "input keyevent 204 2>/dev/null || true");
-                    }
-                }
+
+                // Windows Primary LANGID for Persian/Farsi is 0x29 (0x0429)
+                bool winIsPersian = ((langId & 0x3FF) == 0x29);
+                bool justFocused = !_wasChildScrcpyFocused;
+                bool langChanged = (_lastFgKbLangId != 0 && _lastFgKbLangId != langId);
+                _wasChildScrcpyFocused = true;
                 _lastFgKbLangId = langId;
+
+                if (!justFocused && !langChanged) return;
+                if ((DateTime.UtcNow - _lastLangSwitchSentUtc).TotalMilliseconds < 420.0) return;
+
+                _kbSyncInFlight = true;
+                bool desiredPersian = winIsPersian;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        // Query Android's ACTUAL active keyboard subtype first so Windows & Android can NEVER stay inverted!
+                        AdbResult r = _adb.Shell(_target, "dumpsys input_method 2>/dev/null | grep -iE 'mCurrent(InputMethod)?Subtype|locale=' | head -n 4", 1200);
+                        bool? realAndroidFa = ParseAndroidSubtypeIsPersian(r.Output);
+                        if (realAndroidFa.HasValue)
+                        {
+                            _androidKnownPersian = realAndroidFa.Value;
+                        }
+                        else if (!_androidKnownPersian.HasValue)
+                        {
+                            // Default assumption when ROM omits locale: Android UHID starts on English (false)
+                            _androidKnownPersian = false;
+                        }
+
+                        if (_androidKnownPersian.Value != desiredPersian)
+                        {
+                            _lastLangSwitchSentUtc = DateTime.UtcNow;
+                            _adb.Shell(_target, "input keyevent 204 2>/dev/null || true", 1200);
+                            _androidKnownPersian = desiredPersian;
+                        }
+                    }
+                    catch { }
+                    finally { _kbSyncInFlight = false; }
+                });
             }
             catch { }
         }

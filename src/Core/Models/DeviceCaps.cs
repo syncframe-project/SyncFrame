@@ -16,6 +16,7 @@ namespace SyncFrame.Core.Models
         public bool HasKeepActive { get; set; }
         public bool HasFlexDisplay { get; set; }
         public bool HasListApps { get; set; }
+        public bool HasDisplayImePolicy { get; set; }
 
         public ScrcpyCapabilities()
         {
@@ -26,6 +27,7 @@ namespace SyncFrame.Core.Models
             HasH265 = true;
             HasCameraSource = true;
             HasNoVdSysDec = true;
+            HasDisplayImePolicy = true;
         }
     }
 

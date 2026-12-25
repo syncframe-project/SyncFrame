@@ -176,6 +176,7 @@ namespace SyncFrame.Core.Scrcpy
             string vdName = (sc != null && sc.HasVdName) ? " --vd-name=SyncFrame" : "";
             string keepApps = (cfg != null && cfg.DeskKeepApps && sc != null && sc.HasNoVdDestroy) ? " --no-vd-destroy-content" : "";
             string isolateVd = (cfg != null && cfg.DeskIsolatedVd && sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "";
+            string imeLocal = (sc != null && sc.HasDisplayImePolicy) ? " --display-ime-policy=local" : "";
             string flexArg = (cfg != null && cfg.DeskFlexDisplay && sc != null && sc.HasFlexDisplay) ? " --flex-display" : "";
             string border = (cfg != null && cfg.Borderless) ? " --window-borderless" : "";
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
@@ -193,7 +194,7 @@ namespace SyncFrame.Core.Scrcpy
             return new ScrcpyLaunchPlan
             {
                 Mode = "Desktop",
-                PrimaryArgs = connFlag + " --new-display=" + profile + vdName + flexArg + keepApps + isolateVd + " " + q.PrimaryVideoArgs + " " + tail + uhid,
+                PrimaryArgs = connFlag + " --new-display=" + profile + vdName + flexArg + keepApps + isolateVd + imeLocal + " " + q.PrimaryVideoArgs + " " + tail + uhid,
                 FallbackArgs = connFlag + " --new-display=" + profile + isolateVd + " " + q.SafeH264Args + " " + tail,
                 RescueArgs = connFlag + " --new-display=1280x720/160" + isolateVd + " " + q.Rescue720Args + " " + tail,
                 HideWindow = false,
@@ -207,8 +208,10 @@ namespace SyncFrame.Core.Scrcpy
             string connFlag = target.Contains(":") ? ("--tcpip=" + target) : ("-s " + target);
             string awake = (sc != null && sc.HasKeepActive) ? "--keep-active" : "--stay-awake";
             string safeLabel = string.IsNullOrEmpty(appLabel) ? packageName : appLabel.Replace("\"", "");
-            // FIX (#1): NEVER pass --no-vd-system-decorations on AppWindow virtual displays so Android 14..17 attaches IME/keyboard focus cleanly!
-            string isolateApp = "";
+            // FIX (#1): Pass BOTH --no-vd-system-decorations (hides Android bottom taskbar bar completely!)
+            // AND --display-ime-policy=local (attaches keyboard/IME focus directly to this virtual display so typing works in every app!)
+            string isolateApp = ((sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "") +
+                                ((sc != null && sc.HasDisplayImePolicy) ? " --display-ime-policy=local" : "");
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
             string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
             bool useFlex = (sc != null && sc.HasFlexDisplay);

@@ -46,6 +46,10 @@ namespace SyncFrame.UI.Dex
     /// </summary>
     public static class DexCalendarHelper
     {
+        private static readonly PersianCalendar SharedPersian = new PersianCalendar();
+        private static readonly UmAlQuraCalendar SharedUmAlQura = new UmAlQuraCalendar();
+        private static readonly HijriCalendar SharedHijri = new HijriCalendar();
+
         private static readonly string[] PersianMonths = new string[]
         {
             "", "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
@@ -73,7 +77,7 @@ namespace SyncFrame.UI.Dex
         {
             if (persianMode)
             {
-                PersianCalendar pc = new PersianCalendar();
+                PersianCalendar pc = SharedPersian;
                 year = pc.GetYear(dt);
                 month = pc.GetMonth(dt);
             }
@@ -118,7 +122,7 @@ namespace SyncFrame.UI.Dex
             {
                 try
                 {
-                    PersianCalendar pc = new PersianCalendar();
+                    PersianCalendar pc = SharedPersian;
                     int pm = pc.GetMonth(dt);
                     int pd = pc.GetDayOfMonth(dt);
                     if (pm == 1 && pd >= 1 && pd <= 4) return faUi ? "تعطیلات عید نوروز" : "Nowruz Holiday";
@@ -155,14 +159,14 @@ namespace SyncFrame.UI.Dex
                 int daysInHMonth;
                 try
                 {
-                    UmAlQuraCalendar uc = new UmAlQuraCalendar();
+                    UmAlQuraCalendar uc = SharedUmAlQura;
                     hm = uc.GetMonth(dt);
                     hd = uc.GetDayOfMonth(dt);
                     daysInHMonth = uc.GetDaysInMonth(uc.GetYear(dt), hm);
                 }
                 catch
                 {
-                    HijriCalendar hc = new HijriCalendar();
+                    HijriCalendar hc = SharedHijri;
                     hm = hc.GetMonth(dt);
                     hd = hc.GetDayOfMonth(dt);
                     daysInHMonth = hc.GetDaysInMonth(hc.GetYear(dt), hm);
@@ -205,7 +209,7 @@ namespace SyncFrame.UI.Dex
 
             if (persianMode)
             {
-                PersianCalendar pc = new PersianCalendar();
+                PersianCalendar pc = SharedPersian;
                 daysInMonth = pc.GetDaysInMonth(year, month);
                 firstDate = pc.ToDateTime(year, month, 1, 0, 0, 0, 0);
                 data.MonthTitle = (faUi ? PersianMonths[month] : PersianMonthsEn[month]) + " " + year;
@@ -253,7 +257,7 @@ namespace SyncFrame.UI.Dex
             {
                 try
                 {
-                    PersianCalendar pc = new PersianCalendar();
+                    PersianCalendar pc = SharedPersian;
                     return string.Format("{0}/{1:00}/{2:00}", pc.GetYear(dt), pc.GetMonth(dt), pc.GetDayOfMonth(dt));
                 }
                 catch { }
@@ -267,7 +271,7 @@ namespace SyncFrame.UI.Dex
             {
                 try
                 {
-                    PersianCalendar pc = new PersianCalendar();
+                    PersianCalendar pc = SharedPersian;
                     int y = pc.GetYear(dt);
                     int m = pc.GetMonth(dt);
                     int d = pc.GetDayOfMonth(dt);

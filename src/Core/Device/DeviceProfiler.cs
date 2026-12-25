@@ -47,6 +47,7 @@ namespace SyncFrame.Core.Device
                     caps.HasKeepActive = helpOut.Contains("--keep-active");
                     caps.HasFlexDisplay = helpOut.Contains("--flex-display");
                     caps.HasListApps = helpOut.Contains("--list-apps");
+                    caps.HasDisplayImePolicy = helpOut.Contains("--display-ime-policy");
                 }
             }
             catch { }

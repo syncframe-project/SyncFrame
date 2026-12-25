@@ -69,6 +69,8 @@ namespace SyncFrame.UI.Dex
         private readonly StackPanel _eqHost;
         private readonly Border[] _eqBars = new Border[7];
         private readonly DispatcherTimer _vizTimer;
+        private static readonly double[] VizWeights = new double[] { 0.54, 0.78, 0.94, 1.0, 0.92, 0.76, 0.52 };
+        private static readonly double[] VizFreqs = new double[] { 1.38, 1.88, 1.18, 2.12, 1.56, 1.96, 1.28 };
         private double _vizPhase = 0.0;
         private double _vizBurst = 0.0;
 
@@ -450,7 +452,7 @@ namespace SyncFrame.UI.Dex
             if (_lastCover != null)
             {
                 _musicDropletCircle.Child = null;
-                _musicDropletCircle.Background = new ImageBrush { ImageSource = _lastCover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                _musicDropletCircle.Background = MakeFrozenFillBrush(_lastCover);
             }
             else
             {
@@ -470,12 +472,10 @@ namespace SyncFrame.UI.Dex
             }
             _vizPhase += 0.36;
             if (_vizBurst > 0.01) _vizBurst *= 0.84;
-            double[] weights = new double[] { 0.54, 0.78, 0.94, 1.0, 0.92, 0.76, 0.52 };
-            double[] freqs = new double[] { 1.38, 1.88, 1.18, 2.12, 1.56, 1.96, 1.28 };
             for (int i = 0; i < 7; i++)
             {
-                double wave = 0.5 + 0.5 * Math.Sin(_vizPhase * freqs[i] + i * 0.95) * Math.Cos(_vizPhase * 0.58 - i * 0.42);
-                double h = 3.5 + (16.5 * weights[i] * Math.Min(1.0, wave + (_vizBurst * 0.35)));
+                double wave = 0.5 + 0.5 * Math.Sin(_vizPhase * VizFreqs[i] + i * 0.95) * Math.Cos(_vizPhase * 0.58 - i * 0.42);
+                double h = 3.5 + (16.5 * VizWeights[i] * Math.Min(1.0, wave + (_vizBurst * 0.35)));
                 _eqBars[i].Height = Math.Max(3.0, Math.Min(21.0, h));
             }
         }
@@ -772,7 +772,7 @@ namespace SyncFrame.UI.Dex
             if (cached != null)
             {
                 circle.Child = null;
-                circle.Background = new ImageBrush { ImageSource = cached, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                circle.Background = MakeFrozenFillBrush(cached);
                 return;
             }
             string accent = AppConfig.PickAppAccentHex(pkg);
@@ -795,7 +795,7 @@ namespace SyncFrame.UI.Dex
             {
                 _lastCover = cover;
                 _coverBox.Child = null;
-                _coverBox.Background = new ImageBrush { ImageSource = cover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                _coverBox.Background = MakeFrozenFillBrush(cover);
             }
             bool playing = (_lastMedia.Active && _lastMedia.IsPlaying);
             if (!_lastRenderedPlaying.HasValue || _lastRenderedPlaying.Value != playing)
@@ -825,7 +825,7 @@ namespace SyncFrame.UI.Dex
                 if (_hubCoverBox != null && _lastCover != null)
                 {
                     _hubCoverBox.Child = null;
-                    _hubCoverBox.Background = new ImageBrush { ImageSource = _lastCover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                    _hubCoverBox.Background = MakeFrozenFillBrush(_lastCover);
                 }
                 if (_hubSeekSlider != null && !_hubSeekSlider.IsMouseCaptureWithin)
                 {
@@ -1122,7 +1122,7 @@ namespace SyncFrame.UI.Dex
             };
             if (_lastCover != null)
             {
-                _hubCoverBox.Background = new ImageBrush { ImageSource = _lastCover, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                _hubCoverBox.Background = MakeFrozenFillBrush(_lastCover);
             }
             else
             {
@@ -1575,6 +1575,13 @@ namespace SyncFrame.UI.Dex
             sp.Children.Add(searchResults);
             renderHits("");
             return sp;
+        }
+
+        private static ImageBrush MakeFrozenFillBrush(ImageSource src)
+        {
+            ImageBrush ib = new ImageBrush { ImageSource = src, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+            if (ib.CanFreeze) ib.Freeze();
+            return ib;
         }
 
         private static string FormatMmSs(double sec)

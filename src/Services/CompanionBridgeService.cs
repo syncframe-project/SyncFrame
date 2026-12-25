@@ -74,6 +74,12 @@ namespace SyncFrame.Services
         private readonly string _target;
         private readonly string _baseDir;
         private readonly object _writeLock = new object();
+        [ThreadStatic] private static JavaScriptSerializer _tlsSerializer;
+        private static JavaScriptSerializer GetSerializer()
+        {
+            if (_tlsSerializer == null) _tlsSerializer = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+            return _tlsSerializer;
+        }
         private readonly object _listenLock = new object();
 
         private TcpListener _listener;
@@ -670,7 +676,7 @@ namespace SyncFrame.Services
                 {
                     foreach (KeyValuePair<string, object> kv in extra) msg[kv.Key] = kv.Value;
                 }
-                JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
+                JavaScriptSerializer ser = GetSerializer();
                 string json = ser.Serialize(msg);
                 lock (_writeLock)
                 {
@@ -685,7 +691,7 @@ namespace SyncFrame.Services
         {
             try
             {
-                JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+                JavaScriptSerializer ser = GetSerializer();
                 Dictionary<string, object> obj = ser.DeserializeObject(jsonLine) as Dictionary<string, object>;
                 if (obj == null || !obj.ContainsKey("type")) return;
                 string type = Convert.ToString(obj["type"]);

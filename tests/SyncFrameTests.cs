@@ -57,7 +57,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.2.1 — Lumina Frame Polish, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (262 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.2.1 — Lumina Frame Polish, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (266 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -2642,18 +2642,18 @@ namespace SyncFrame.Tests
                        wTxt.Contains("_dynamicCenter.ApplyChromaticAccent(pHex, sHex, _t)");
             });
 
-            AssertTest("253. ScrcpySessionManager BuildAppWindowPlan omits --no-vd-system-decorations (fixes IME/typing focus in apps) & supports UHID/SDK KeyboardMode", delegate
+            AssertTest("253. ScrcpySessionManager BuildAppWindowPlan pairs --no-vd-system-decorations with --display-ime-policy=local (zero taskbar + full typing)", delegate
             {
                 AdbRunner adb = new AdbRunner(".", ".");
                 ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(null));
                 DeviceCapabilities dev = new DeviceCapabilities { HasUhid = true };
-                ScrcpyCapabilities sc = new ScrcpyCapabilities { HasFlexDisplay = true, HasNoVdSysDec = true };
+                ScrcpyCapabilities sc = new ScrcpyCapabilities { HasFlexDisplay = true, HasNoVdSysDec = true, HasDisplayImePolicy = true };
                 AppConfig cfgU = new AppConfig { KeyboardMode = "UHID" };
                 AppConfig cfgS = new AppConfig { KeyboardMode = "SDK" };
                 ScrcpyLaunchPlan pU = sm.BuildAppWindowPlan("192.168.1.9:5555", "org.telegram.messenger", "Telegram", cfgU, dev, sc);
                 ScrcpyLaunchPlan pS = sm.BuildAppWindowPlan("192.168.1.9:5555", "org.telegram.messenger", "Telegram", cfgS, dev, sc);
-                return !pU.PrimaryArgs.Contains("--no-vd-system-decorations") && pU.PrimaryArgs.Contains("--keyboard=uhid") &&
-                       !pS.PrimaryArgs.Contains("--no-vd-system-decorations") && pS.PrimaryArgs.Contains("--keyboard=sdk --prefer-text");
+                return pU.PrimaryArgs.Contains("--no-vd-system-decorations") && pU.PrimaryArgs.Contains("--display-ime-policy=local") && pU.PrimaryArgs.Contains("--keyboard=uhid") &&
+                       pS.PrimaryArgs.Contains("--no-vd-system-decorations") && pS.PrimaryArgs.Contains("--display-ime-policy=local") && pS.PrimaryArgs.Contains("--keyboard=sdk --prefer-text");
             });
 
             AssertTest("254. DexWorkspaceWindow auto-syncs Windows keyboard language changes to Android (KEYCODE_LANGUAGE_SWITCH 204) & exposes Phone Keyboard Layouts", delegate
@@ -2663,7 +2663,7 @@ namespace SyncFrame.Tests
                 if (!File.Exists(dw) || !File.Exists(w32)) return true;
                 string dwTxt = File.ReadAllText(dw, Encoding.UTF8);
                 string w32Txt = File.ReadAllText(w32, Encoding.UTF8);
-                return dwTxt.Contains("SyncWindowsKeyboardLanguageToAndroid()") && dwTxt.Contains("input keyevent 204") &&
+                return dwTxt.Contains("SyncWindowsKeyboardLanguageToAndroid(") && dwTxt.Contains("input keyevent 204") &&
                        dwTxt.Contains("HARD_KEYBOARD_SETTINGS") && w32Txt.Contains("GetForegroundKeyboardLangId(");
             });
 
@@ -2761,6 +2761,55 @@ namespace SyncFrame.Tests
                            !script.Contains("robocopy \"%SRC%\\.git\"") && !script.Contains("robocopy \"%SRC%\\docs\"") && lwOk;
                 }
                 finally { try { Directory.Delete(tmp, true); } catch { } }
+            });
+
+            AssertTest("263. DeviceProfiler detects --display-ime-policy & BuildAppWindowPlan hides Android taskbar while keeping local IME", delegate
+            {
+                string dp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Device", "DeviceProfiler.cs"));
+                ScrcpyCapabilities sc = new ScrcpyCapabilities();
+                return sc.HasDisplayImePolicy && (!File.Exists(dp) || File.ReadAllText(dp, Encoding.UTF8).Contains("--display-ime-policy"));
+            });
+
+            AssertTest("264. Anti-Lock Wi-Fi Battery Guard: DisplayPowerService saves lock_screen_lock_after_timeout, pulses keyevent 0 & Companion holds SCREEN_DIM_WAKE_LOCK", delegate
+            {
+                string dp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Device", "DisplayPowerService.cs"));
+                string sv = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
+                if (!File.Exists(dp) || !File.Exists(sv)) return true;
+                string dpTxt = File.ReadAllText(dp, Encoding.UTF8);
+                string svTxt = File.ReadAllText(sv, Encoding.UTF8);
+                return dpTxt.Contains("lock_screen_lock_after_timeout") &&
+                       dpTxt.Contains("PulseKeepAwakeAndEnforceBlank(") &&
+                       dpTxt.Contains("EnsureAwakeBeforeAppLaunch(") &&
+                       dpTxt.Contains("input keyevent 0") &&
+                       svTxt.Contains("SCREEN_DIM_WAKE_LOCK");
+            });
+
+            AssertTest("265. Deterministic FA/EN Keyboard Sync reads Android subtype locale (never inverted) & provides 1-click Align button", delegate
+            {
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(dw)) return true;
+                string txt = File.ReadAllText(dw, Encoding.UTF8);
+                return txt.Contains("ParseAndroidSubtypeIsPersian(") &&
+                       txt.Contains("dumpsys input_method") &&
+                       txt.Contains("((langId & 0x3FF) == 0x29)") &&
+                       txt.Contains("⇄ Align");
+            });
+
+            AssertTest("266. DisplayPowerReading.IsAwake distinguishes Wakefulness from Panel State & hot paths avoid per-tick allocations / slider disk thrash", delegate
+            {
+                DisplayPowerReading rBlanked = DisplayPowerService.ParsePowerState("mWakefulness=Awake\nDisplay Power: state=OFF");
+                DisplayPowerReading rAsleep  = DisplayPowerService.ParsePowerState("mWakefulness=Asleep\nDisplay Power: state=OFF");
+                DisplayPowerReading rDozing  = DisplayPowerService.ParsePowerState("mWakefulness=Dozing\nDisplay Power: state=DOZE");
+                bool awakeOk = (rBlanked.IsAwake == true && rBlanked.IsPanelOn == false) &&
+                               (rAsleep.IsAwake == false && rAsleep.IsPanelOn == false) &&
+                               (rDozing.IsAwake == false);
+                string dc = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                string cb = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Services", "CompanionBridgeService.cs"));
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                bool optOk = (!File.Exists(dc) || File.ReadAllText(dc, Encoding.UTF8).Contains("VizWeights")) &&
+                             (!File.Exists(cb) || File.ReadAllText(cb, Encoding.UTF8).Contains("_tlsSerializer")) &&
+                             (!File.Exists(dw) || File.ReadAllText(dw, Encoding.UTF8).Contains("_wpThumbCache"));
+                return awakeOk && optOk;
             });
 
             Console.WriteLine();

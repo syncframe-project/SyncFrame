@@ -102,6 +102,20 @@ namespace SyncFrame.Core.Models
         public string Wakefulness { get; set; }
         public string DisplayState { get; set; }
 
+        public bool? IsAwake
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(Wakefulness))
+                {
+                    string wk = Wakefulness.ToLowerInvariant();
+                    if (wk == "awake" || wk == "dreaming") return true;
+                    if (wk == "asleep" || wk == "dozing") return false;
+                }
+                return null;
+            }
+        }
+
         public bool? IsPanelOn
         {
             get

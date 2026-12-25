@@ -712,7 +712,13 @@ class SyncFrameLinkService : Service() {
         try {
             if (sessionWakeLock?.isHeld == true) return
             val pm = getSystemService(POWER_SERVICE) as PowerManager
-            sessionWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SyncFrameLink::ActiveBridge").apply {
+            @Suppress("DEPRECATION")
+            val lock = try {
+                pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "SyncFrameLink::ActiveBridge")
+            } catch (_: Throwable) {
+                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SyncFrameLink::ActiveBridge")
+            }
+            sessionWakeLock = lock.apply {
                 setReferenceCounted(false)
                 acquire(60L * 60L * 1000L)
             }

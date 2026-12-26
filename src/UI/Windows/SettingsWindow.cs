@@ -133,6 +133,40 @@ namespace SyncFrame.UI.Windows
             palRow.Children.Add(swatches);
             sec1.Children.Add(palRow);
 
+            // Call Answer Route selector (Phone vs PC via Bluetooth HFP)
+            StackPanel callSec = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            callSec.Children.Add(new TextBlock
+            {
+                Text = (lang == "FA") ? "شیوه پاسخ به تماس ورودی" : "Incoming Call Answer Mode",
+                Foreground = ThemeTokens.BrushOf(t.OnSurfaceVar),
+                FontSize = 9.4, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 5)
+            });
+            Grid callRow = new Grid();
+            callRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            callRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            callRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bool callOnPc = string.Equals(cfg.CallAnswerMode, "PC", StringComparison.OrdinalIgnoreCase);
+            Button bCallPh = UiFactory.CreatePillButton((lang == "FA") ? "پاسخ روی گوشی" : "Answer on Phone", !callOnPc ? t.Primary : t.SurfaceHigh, !callOnPc ? t.OnPrimary : t.OnSurface, 28, 10, 9.2);
+            Button bCallPc = UiFactory.CreatePillButton((lang == "FA") ? "پاسخ روی سیستم (HFP)" : "Answer on PC (HFP)", callOnPc ? t.Primary : t.SurfaceHigh, callOnPc ? t.OnPrimary : t.OnSurface, 28, 10, 9.2);
+            bCallPh.Click += delegate
+            {
+                _cfg.CallAnswerMode = "Phone";
+                bCallPh.Background = ThemeTokens.BrushOf(t.Primary); bCallPh.Foreground = ThemeTokens.BrushOf(t.OnPrimary);
+                bCallPc.Background = ThemeTokens.BrushOf(t.SurfaceHigh); bCallPc.Foreground = ThemeTokens.BrushOf(t.OnSurface);
+                _txtMsg.Text = (lang == "FA") ? "تماس‌ها روی گوشی پاسخ داده می‌شوند." : "Calls will be answered on Phone.";
+            };
+            bCallPc.Click += delegate
+            {
+                _cfg.CallAnswerMode = "PC";
+                bCallPc.Background = ThemeTokens.BrushOf(t.Primary); bCallPc.Foreground = ThemeTokens.BrushOf(t.OnPrimary);
+                bCallPh.Background = ThemeTokens.BrushOf(t.SurfaceHigh); bCallPh.Foreground = ThemeTokens.BrushOf(t.OnSurface);
+                _txtMsg.Text = (lang == "FA") ? "تماس‌ها روی سیستم (از طریق بلوتوث HFP) پاسخ داده می‌شوند." : "Calls will route to PC (Bluetooth HFP).";
+            };
+            Grid.SetColumn(bCallPh, 0); Grid.SetColumn(bCallPc, 2);
+            callRow.Children.Add(bCallPh); callRow.Children.Add(bCallPc);
+            callSec.Children.Add(callRow);
+            sec1.Children.Add(callSec);
+
             root.Children.Add(new Border
             {
                 Background = ThemeTokens.BrushOf(t.SurfaceCont),

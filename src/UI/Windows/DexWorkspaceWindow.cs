@@ -65,6 +65,9 @@ namespace SyncFrame.UI.Windows
         private Action<string> _compWidStatusHandler;
         private Action<string> _compAutoUpdHandler;
         private Action<string> _compClipHandler;
+        private Action<BatteryThermalSnapshot> _compTelemetryHandler;
+        private Action<IncomingCallState> _compCallHandler;
+        private ConnectionSupervisor _supervisor;
         private Action<int> _unifiedVolHandler;
         private AudioStudioWindow _floatingAudioWin;
         private FileExplorerWindow _floatingFilesWin;
@@ -273,7 +276,7 @@ namespace SyncFrame.UI.Windows
                 Visibility = Visibility.Collapsed,
                 CornerRadius = new CornerRadius(isGlassInit ? 22 : 26),
                 Padding = new Thickness(16, 14, 16, 14),
-                Background = ThemeTokens.BrushOf(isGlassInit ? "#DC091020" : _t.SurfaceOverlay),
+                Background = ThemeTokens.BrushOf(isGlassInit ? _t.GlassSheetBg : _t.SurfaceOverlay),
                 BorderBrush = ThemeTokens.BrushOf(isGlassInit ? (_t.LuminaRim ?? "#58FFFFFF") : _t.WinBorder),
                 BorderThickness = new Thickness(isGlassInit ? 1.0 : 1.55),
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlassInit ? 24 : 28, ShadowDepth = 6, Opacity = isGlassInit ? 0.52 : 0.64, RenderingBias = RenderingBias.Performance }
@@ -328,7 +331,7 @@ namespace SyncFrame.UI.Windows
             {
                 Height = isGlassInit ? 46 : 48, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 CornerRadius = new CornerRadius(isGlassInit ? 23 : 24), Padding = new Thickness(6, 0, 8, 0),
-                Background = ThemeTokens.BrushOf(isGlassInit ? "#B80A1122" : _t.WinBg),
+                Background = ThemeTokens.BrushOf(isGlassInit ? _t.GlassCapsuleBg : _t.WinBg),
                 BorderBrush = ThemeTokens.BrushOf(isGlassInit ? (_t.LuminaRim ?? "#52FFFFFF") : _t.WinBorder), BorderThickness = new Thickness(isGlassInit ? 1.0 : 1.55),
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlassInit ? 18 : 22, ShadowDepth = 4, Opacity = isGlassInit ? 0.42 : 0.56, RenderingBias = RenderingBias.Performance },
                 Child = leftRow
@@ -357,7 +360,16 @@ namespace SyncFrame.UI.Windows
                     ToggleDnd = delegate { _lastQs.DndOn = !_lastQs.DndOn; _qsSvc.SetDnd(_target, _lastQs.DndOn); PushSnapshotToWidgets(); ShowToast(_lastQs.DndOn ? "🔕 DND ON" : "🔔 DND OFF", 1.8); },
                     LaunchApp = OnWindowsNotificationClicked,
                     FocusOpenApp = FocusOpenAppByPackage,
-                    CloseOpenApp = CloseOpenAppByPackage
+                    CloseOpenApp = CloseOpenAppByPackage,
+                    AnswerCall = delegate(string route)
+                    {
+                        if (_lastMedia != null && _lastMedia.IsPlaying) TogglePhoneMediaPlayPause();
+                        CallRoutingService.AnswerCallAsync(_target, route, _adb, _companion, delegate(string fb)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ShowToast(fb, 2.5); }));
+                        });
+                    },
+                    DeclineCall = delegate { CallRoutingService.DeclineCallAsync(_target, _adb, _companion); }
                 });
             _centerGroup = _dynamicCenter.View;
             _centerGroup.HorizontalAlignment = HorizontalAlignment.Center;
@@ -428,7 +440,7 @@ namespace SyncFrame.UI.Windows
             {
                 Height = isGlassInit ? 46 : 48, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
                 CornerRadius = new CornerRadius(isGlassInit ? 23 : 24), Padding = new Thickness(8, 0, 8, 0),
-                Background = ThemeTokens.BrushOf(isGlassInit ? "#B80A1122" : _t.WinBg),
+                Background = ThemeTokens.BrushOf(isGlassInit ? _t.GlassCapsuleBg : _t.WinBg),
                 BorderBrush = ThemeTokens.BrushOf(isGlassInit ? (_t.LuminaRim ?? "#52FFFFFF") : _t.WinBorder), BorderThickness = new Thickness(isGlassInit ? 1.0 : 1.55),
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlassInit ? 18 : 22, ShadowDepth = 4, Opacity = isGlassInit ? 0.42 : 0.56, RenderingBias = RenderingBias.Performance },
                 Child = rightRow
@@ -520,6 +532,8 @@ namespace SyncFrame.UI.Windows
                 }
                 PollPhoneAsync();
                 BackgroundPrewarmAppsAndIcons();
+                _supervisor = new ConnectionSupervisor(_adb, _target);
+                _supervisor.Start();
                 _uiTimer.Start();
                 _pollTimer.Start();
                 CheckAndPromptCompanionInstallAsync();
@@ -544,6 +558,7 @@ namespace SyncFrame.UI.Windows
                 _uiTimer.Stop();
                 _pollTimer.Stop();
                 _iconRefreshTimer.Stop();
+                if (_supervisor != null) { try { _supervisor.Dispose(); } catch { } _supervisor = null; }
                 CloseContextPopup();
                 CloseLyricsCapsule();
                 if (_floatingAudioWin != null) { try { _floatingAudioWin.Close(); } catch { } _floatingAudioWin = null; }
@@ -832,8 +847,32 @@ namespace SyncFrame.UI.Windows
                     ShowToast((_cfg.Lang == "FA") ? "کلیپ‌بورد از گوشی دریافت شد" : "Clipboard received from Phone", 2.0);
                 }));
             };
+            _compTelemetryHandler = delegate(BatteryThermalSnapshot snap)
+            {
+                if (_isClosed || snap == null) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    _lastBat = snap;
+                    _tbBatTxt.Text = snap.ShortChipText;
+                    _tbBatTxt.Foreground = ThemeTokens.BrushOf(snap.ShouldThrottle ? _t.OnErrCont : (snap.IsWarm ? _t.WarnAmber : _t.OkGreen));
+                    _dynamicCenter.UpdateTelemetry(snap);
+                    PushSnapshotToWidgets();
+                }));
+            };
+            _compCallHandler = delegate(IncomingCallState call)
+            {
+                if (_isClosed || call == null) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    _dynamicCenter.ShowIncomingCall(call);
+                }));
+            };
             _companion.CompanionAutoUpdated += _compAutoUpdHandler;
             _companion.PhoneClipboardReceived += _compClipHandler;
+            _companion.TelemetryReceived += _compTelemetryHandler;
+            _companion.CallStateReceived += _compCallHandler;
         }
 
         private void UnwireCompanionEvents()
@@ -849,6 +888,8 @@ namespace SyncFrame.UI.Windows
             if (_compWidStatusHandler != null) _companion.WidgetStatusChanged -= _compWidStatusHandler;
             if (_compAutoUpdHandler != null) _companion.CompanionAutoUpdated -= _compAutoUpdHandler;
             if (_compClipHandler != null) _companion.PhoneClipboardReceived -= _compClipHandler;
+            if (_compTelemetryHandler != null) _companion.TelemetryReceived -= _compTelemetryHandler;
+            if (_compCallHandler != null) _companion.CallStateReceived -= _compCallHandler;
         }
 
         // =========================================================================
@@ -1671,9 +1712,9 @@ namespace SyncFrame.UI.Windows
                     new Point(0, 0), new Point(1, 1));
                 capRim.Freeze();
                 Brush effRim = isGlassNow ? (Brush)capRim : (Brush)ThemeTokens.BrushOf(_t.WinBorder);
-                _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? "#B80A1122" : _t.WinBg);
-                _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? "#B80A1122" : _t.WinBg);
-                _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? "#DC091020" : _t.SurfaceOverlay);
+                _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
+                _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
+                _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
                 _leftCapsule.BorderBrush = effRim;
                 _rightCapsule.BorderBrush = effRim;
                 _morphSheet.BorderBrush = effRim;
@@ -2100,6 +2141,39 @@ namespace SyncFrame.UI.Windows
                 Grid.SetColumn(br, i * 2); audGrid.Children.Add(br);
             }
             sp.Children.Add(audGrid);
+
+            // Call Answer Route Selector (Phone vs PC via Bluetooth HFP)
+            sp.Children.Add(new TextBlock { Text = fa ? "شیوه پاسخ به تماس ورودی" : "Incoming Call Answer Route", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
+            Grid callGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bool callPc = string.Equals(_cfg.CallAnswerMode, "PC", StringComparison.OrdinalIgnoreCase);
+            Button bCallPh = UiFactory.CreatePillButton(fa ? "روی گوشی" : "On Phone", !callPc ? _t.PrimaryCont : _t.SurfaceHigh, !callPc ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.9);
+            bCallPh.Click += delegate
+            {
+                _cfg.CallAnswerMode = "Phone";
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                ShowToast(fa ? "پاسخ تماس: روی گوشی" : "Call Answer: On Phone", 2.0);
+                _morphSheet.Child = BuildQuickSettingsSheet();
+            };
+            Button bCallPc = UiFactory.CreatePillButton(fa ? "روی سیستم (HFP)" : "On PC (HFP)", callPc ? _t.PrimaryCont : _t.SurfaceHigh, callPc ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.9);
+            bCallPc.Click += delegate
+            {
+                _cfg.CallAnswerMode = "PC";
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                ShowToast(fa ? "پاسخ تماس: روی سیستم (بلوتوث HFP)" : "Call Answer: On PC (Bluetooth HFP)", 2.4);
+                _morphSheet.Child = BuildQuickSettingsSheet();
+            };
+            Button bCallBt = UiFactory.CreatePillButton(fa ? "بلوتوث ↗" : "BT ↗", _t.SurfaceHigh, _t.Primary, 27, isGlass ? 9 : 13, 8.5);
+            bCallBt.Padding = new Thickness(8, 0, 8, 0);
+            bCallBt.ToolTip = fa ? "باز کردن تنظیمات بلوتوث ویندوز برای اتصال صدای دوطرفه تماس" : "Open Windows Bluetooth settings for HFP two-way call audio";
+            bCallBt.Click += delegate { CallRoutingService.OpenWindowsBluetoothSettings(); };
+            Grid.SetColumn(bCallPh, 0); Grid.SetColumn(bCallPc, 2); Grid.SetColumn(bCallBt, 4);
+            callGrid.Children.Add(bCallPh); callGrid.Children.Add(bCallPc); callGrid.Children.Add(bCallBt);
+            sp.Children.Add(callGrid);
 
             sp.Children.Add(new TextBlock { Text = fa ? "حالت کیبورد و تغییر زبان (فارسی / انگلیسی)" : "Keyboard Mode & Language Switch", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
             Grid kbGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
@@ -2645,7 +2719,7 @@ namespace SyncFrame.UI.Windows
             {
                 Width = pin.W, Height = pin.H,
                 CornerRadius = new CornerRadius(18),
-                Background = ThemeTokens.BrushOf("#840D1426"),
+                Background = ThemeTokens.BrushOf(_t.GlassWidgetBg),
                 BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#48FFFFFF"),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
@@ -3291,6 +3365,8 @@ namespace SyncFrame.UI.Windows
             // Single Source of Truth: when Companion is streaming live MediaSession, skip redundant ADB dumpsys media_session!
             bool companionHasLiveMedia = (_companion != null && _companion.IsConnected && _companion.HasMediaSessionAccess &&
                                           (DateTime.UtcNow - _companion.LastMediaReceivedUtc).TotalSeconds < 12.0);
+            bool companionHasLiveTelemetry = (_companion != null && _companion.IsConnected &&
+                                              (DateTime.UtcNow - _companion.LastTelemetryReceivedUtc).TotalSeconds < 24.0);
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -3307,7 +3383,7 @@ namespace SyncFrame.UI.Windows
                         _sc.PollWatchdog(_target);
                     }
 
-                    BatteryThermalSnapshot bat = _batSvc.Poll(_target);
+                    BatteryThermalSnapshot bat = companionHasLiveTelemetry ? _lastBat : _batSvc.Poll(_target);
                     List<PhoneNotificationItem> notifs = _notifSvc.PollActive(_target);
                     WindowsNotificationBridge.PublishBatch(notifs);
                     PhoneNowPlaying media = companionHasLiveMedia ? null : _audSvc.ReadPhoneNowPlaying(_target);

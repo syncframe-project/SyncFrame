@@ -215,9 +215,14 @@ namespace SyncFrame.UI.Dex
                 SolidColorBrush priBrush = ThemeTokens.BrushOf(_t.Primary);
 
                 Brush effRim = (_t != null && !_t.IsGlass) ? (Brush)ThemeTokens.BrushOf(_t.WinBorder) : (Brush)rim;
+                Brush effBg = ThemeTokens.BrushOf((_t == null || _t.IsGlass) ? _t.GlassWidgetBg : _t.SurfaceElevated);
                 for (int i = 0; i < _liveWidgetBorders.Count; i++)
                 {
-                    if (_liveWidgetBorders[i] != null) _liveWidgetBorders[i].BorderBrush = effRim;
+                    if (_liveWidgetBorders[i] != null)
+                    {
+                        _liveWidgetBorders[i].BorderBrush = effRim;
+                        _liveWidgetBorders[i].Background = effBg;
+                    }
                 }
                 SolidColorBrush onPriBrush = ThemeTokens.BrushOf(_t.OnPrimary);
                 for (int i = 0; i < _liveAccentHeaders.Count; i++)
@@ -477,7 +482,7 @@ namespace SyncFrame.UI.Dex
             {
                 CornerRadius = new CornerRadius(rad),
                 Padding = pad,
-                Background = ThemeTokens.BrushOf(isGlass ? "#920B1222" : _t.SurfaceElevated),
+                Background = ThemeTokens.BrushOf(isGlass ? _t.GlassWidgetBg : _t.SurfaceElevated),
                 BorderBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#4CFFFFFF") : _t.WinBorder),
                 BorderThickness = new Thickness(isGlass ? 1.0 : 1.45),
                 Cursor = Cursors.SizeAll,
@@ -494,7 +499,7 @@ namespace SyncFrame.UI.Dex
             if (tokens == null) return;
             _t = tokens;
             bool isGlass = _t.IsGlass;
-            Brush bg = ThemeTokens.BrushOf(isGlass ? "#920B1222" : _t.SurfaceElevated);
+            Brush bg = ThemeTokens.BrushOf(isGlass ? _t.GlassWidgetBg : _t.SurfaceElevated);
             Brush bdBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#4CFFFFFF") : _t.WinBorder);
             Thickness th = new Thickness(isGlass ? 1.0 : 1.45);
             for (int i = 0; i < _liveWidgetBorders.Count; i++)
@@ -623,7 +628,7 @@ namespace SyncFrame.UI.Dex
             Border clkBd = new Border
             {
                 Width = sz, Height = sz, CornerRadius = new CornerRadius(sz / 2.0),
-                Background = _t.IsGlass ? (Brush)ThemeTokens.GradientOf("#C80B1120", "#BE16213A") : (Brush)ThemeTokens.BrushOf(_t.SurfaceElevated),
+                Background = ThemeTokens.BrushOf(_t.IsGlass ? _t.GlassWidgetBg : _t.SurfaceElevated),
                 BorderBrush = ThemeTokens.BrushOf(_t.IsGlass ? (_t.LuminaRim ?? "#55FFFFFF") : _t.WinBorder),
                 BorderThickness = new Thickness(_t.IsGlass ? 1.15 : 1.6),
                 Cursor = Cursors.SizeAll,
@@ -1018,7 +1023,7 @@ namespace SyncFrame.UI.Dex
             Border photoBox = new Border
             {
                 CornerRadius = new CornerRadius(ThemeTokens.ConcentricRadius(22.0, 6.0)),
-                Background = ThemeTokens.GradientOf(_t.SurfaceHigh, "#FF0B1120"),
+                Background = ThemeTokens.GradientOf(_t.SurfaceHigh, _t.SurfaceLow),
                 Child = new StackPanel
                 {
                     VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,

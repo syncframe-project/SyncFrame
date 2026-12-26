@@ -1,0 +1,37 @@
+name: Build SyncFrame v0.3.0 (.NET 10 LTS + WebView2)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'next-gen/**'
+      - '.github/workflows/build-windows-net10.yml'
+
+jobs:
+  build-net10:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout SyncFrame repository
+        uses: actions/checkout@v6
+
+      - name: Set up .NET 10 LTS SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore & Test SyncFrame.Net10 Solution
+        working-directory: next-gen/SyncFrame.Net10
+        run: |
+          dotnet restore SyncFrame.Net10.sln
+          dotnet test SyncFrame.Tests/SyncFrame.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish Self-Contained Single-File SyncFrame.NextGen.exe
+        working-directory: next-gen/SyncFrame.Net10
+        run: |
+          dotnet publish SyncFrame.App/SyncFrame.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ../../dist-net10
+
+      - name: Upload SyncFrame .NET 10 WebView2 Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SyncFrame-Net10-WebView2-win-x64
+          path: dist-net10/

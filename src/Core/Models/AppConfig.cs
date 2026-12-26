@@ -157,6 +157,7 @@ namespace SyncFrame.Core.Models
         public string DexNoteText { get; set; }
         public string DexPhotoFramePath { get; set; }
         public string AudioRoute { get; set; }
+        public string CallAnswerMode { get; set; }      // "Phone" | "PC"
         public string WebcamFacing { get; set; }
         public string WebcamSize { get; set; }
         public int WebcamFps { get; set; }
@@ -225,6 +226,7 @@ namespace SyncFrame.Core.Models
             DexNoteText = "";
             DexPhotoFramePath = "";
             AudioRoute = "PC";
+            CallAnswerMode = "Phone";
             WebcamFacing = "back";
             WebcamSize = "1920x1080";
             WebcamFps = 30;
@@ -335,6 +337,7 @@ namespace SyncFrame.Core.Models
             if (string.IsNullOrWhiteSpace(AudioPcPlayer)) AudioPcPlayer = "BuiltIn";
             if (AudioPhonePlayerPkg == null) AudioPhonePlayerPkg = "";
             if (AudioRoute != "PC" && AudioRoute != "Phone" && AudioRoute != "Both") AudioRoute = "PC";
+            if (CallAnswerMode != "Phone" && CallAnswerMode != "PC") CallAnswerMode = "Phone";
             if (AudioVolume < 0.0 || AudioVolume > 1.0) AudioVolume = 0.78;
             if (AudioCacheMaxMB < 0) AudioCacheMaxMB = 500;
             if (History == null) History = new List<string>();

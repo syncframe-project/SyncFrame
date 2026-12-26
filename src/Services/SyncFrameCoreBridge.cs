@@ -66,6 +66,7 @@ namespace SyncFrame.Services
             _state.ThemeSkin = _cfg.Theme;
             _state.DockPosition = _cfg.DexWorkspaceDockPos;
             _state.AudioRoute = _cfg.AudioRoute;
+            _state.CallAnswerMode = _cfg.CallAnswerMode;
             _state.AppDpi = _cfg.DexAppDpi;
             _state.Chromatics.WallpaperKey = _cfg.DexWallpaper;
             _state.Chromatics.WallpaperDim = _cfg.DexWallpaperDim;
@@ -200,6 +201,32 @@ namespace SyncFrame.Services
                     if (_onToggleScreenOff != null) _onToggleScreenOff();
                     res.Ok = true;
                     res.Message = "Toggled phone screen";
+                    return res;
+                }
+                if (cmd == "set_call_mode")
+                {
+                    string mode = obj.ContainsKey("mode") ? Convert.ToString(obj["mode"]) : "Phone";
+                    string norm = CallRoutingService.NormalizeMode(mode);
+                    _cfg.CallAnswerMode = norm;
+                    if (!string.IsNullOrEmpty(_cfgPath)) ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    PublishState(delegate(WorkspaceStateSnapshot s) { s.CallAnswerMode = norm; });
+                    res.Ok = true;
+                    res.Message = "Call answer route set to " + norm;
+                    return res;
+                }
+                if (cmd == "answer_call")
+                {
+                    string route = obj.ContainsKey("route") ? Convert.ToString(obj["route"]) : _cfg.CallAnswerMode;
+                    CallRoutingService.AnswerCallAsync(_target, route, _adb, CompanionBridgeService.Current);
+                    res.Ok = true;
+                    res.Message = "Answering call on " + CallRoutingService.NormalizeMode(route);
+                    return res;
+                }
+                if (cmd == "decline_call")
+                {
+                    CallRoutingService.DeclineCallAsync(_target, _adb, CompanionBridgeService.Current);
+                    res.Ok = true;
+                    res.Message = "Call declined";
                     return res;
                 }
                 if (cmd == "set_skin")

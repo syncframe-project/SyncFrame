@@ -18,6 +18,9 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
+import android.os.BatteryManager
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -99,6 +102,8 @@ class SyncFrameLinkService : Service() {
     private var lastMediaJsonSig: String = ""
     private var lastSentVol: Int = -1
     private var volumeReceiverRegistered: Boolean = false
+    private var telemetryReceiverRegistered: Boolean = false
+    private var lastPushedBatSig: String = ""
     private var sessionWakeLock: PowerManager.WakeLock? = null
 
     private val volumeReceiver = object : BroadcastReceiver() {
@@ -368,6 +373,7 @@ class SyncFrameLinkService : Service() {
                 lastArtTrackKey = ""
                 lastMediaJsonSig = ""
                 acquireSessionWakeLock()
+                registerTelemetryAndCallReceiver()
                 updateStatusNotification(true)
                 postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
                 notifyUi()
@@ -400,6 +406,7 @@ class SyncFrameLinkService : Service() {
                 synchronized(writeLock) { writer = null }
                 try { sock?.close() } catch (_: Throwable) {}
                 releaseSessionWakeLock()
+                unregisterTelemetryAndCallReceiver()
                 if (wasConn) {
                     updateStatusNotification(false)
                     notifyUi()
@@ -518,6 +525,9 @@ class SyncFrameLinkService : Service() {
                         try { Thread.sleep(160) } catch (_: Throwable) {}
                         pushActiveMediaState(forceArt = false)
                     }
+                }
+                "call_control" -> {
+                    executeCallControl(obj.optString("action", "answer"), obj.optString("route", "Phone"))
                 }
                 "media_control" -> {
                     executeMediaControl(obj.optString("action"))
@@ -727,7 +737,113 @@ class SyncFrameLinkService : Service() {
         sessionWakeLock = null
     }
 
+    private val telemetryAndCallReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!isConnected || intent == null) return
+            when (intent.action) {
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    val pct = if (lvl >= 0) (lvl * 100) / scale else 0
+                    val tempC = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0
+                    val volt = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                    val src = when (plugged) {
+                        BatteryManager.BATTERY_PLUGGED_AC -> "AC"
+                        BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                        BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+                        else -> "Battery"
+                    }
+                    val sig = "$pct|$src|${tempC.toInt()}"
+                    if (sig != lastPushedBatSig) {
+                        lastPushedBatSig = sig
+                        sendJson(JSONObject().apply {
+                            put("type", "telemetry_push")
+                            put("level", pct)
+                            put("temp_c", tempC)
+                            put("voltage_mv", volt)
+                            put("source", src)
+                            put("charging", plugged != 0)
+                        })
+                    }
+                }
+                TelephonyManager.ACTION_PHONE_STATE_CHANGED -> {
+                    val st = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: "IDLE"
+                    @Suppress("DEPRECATION")
+                    val num = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) ?: ""
+                    val am = getSystemService(AUDIO_SERVICE) as? AudioManager
+                    @Suppress("DEPRECATION")
+                    val btOn = am?.isBluetoothScoOn == true
+                    sendJson(JSONObject().apply {
+                        put("type", "call_state")
+                        put("state", st)
+                        put("number", num)
+                        put("caller", num)
+                        put("bt_hfp", btOn)
+                    })
+                }
+            }
+        }
+    }
+
+    private fun registerTelemetryAndCallReceiver() {
+        if (telemetryReceiverRegistered) return
+        try {
+            val f = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(telemetryAndCallReceiver, f, RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(telemetryAndCallReceiver, f)
+            }
+            telemetryReceiverRegistered = true
+        } catch (_: Throwable) {}
+    }
+
+    private fun unregisterTelemetryAndCallReceiver() {
+        if (!telemetryReceiverRegistered) return
+        try { unregisterReceiver(telemetryAndCallReceiver) } catch (_: Throwable) {}
+        telemetryReceiverRegistered = false
+        lastPushedBatSig = ""
+    }
+
+    @Suppress("DEPRECATION")
+    private fun executeCallControl(action: String, route: String) {
+        try {
+            val tm = getSystemService(TELECOM_SERVICE) as? TelecomManager
+            val am = getSystemService(AUDIO_SERVICE) as? AudioManager
+            when (action.lowercase()) {
+                "answer" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        try { tm?.acceptRingingCall() } catch (_: SecurityException) {}
+                    }
+                    if (am != null) {
+                        if (route.equals("PC", ignoreCase = true)) {
+                            am.isSpeakerphoneOn = false
+                            try { am.startBluetoothSco(); am.isBluetoothScoOn = true } catch (_: Throwable) {}
+                        } else {
+                            try { am.isBluetoothScoOn = false; am.stopBluetoothSco() } catch (_: Throwable) {}
+                        }
+                    }
+                }
+                "decline" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        try { tm?.endCall() } catch (_: SecurityException) {}
+                    }
+                }
+                "silence" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        try { tm?.silenceRinger() } catch (_: SecurityException) {}
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
     override fun onDestroy() {
+        unregisterTelemetryAndCallReceiver()
         releaseSessionWakeLock()
         running.set(false)
         isConnected = false

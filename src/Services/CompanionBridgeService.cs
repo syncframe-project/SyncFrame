@@ -115,6 +115,8 @@ namespace SyncFrame.Services
         public bool HasWidgetBindPermission { get { return _hasWidgetBindPermission; } }
         public string WidgetStatusHint { get { return _widgetStatusHint; } }
         public DateTime LastMediaReceivedUtc { get { return _lastMediaReceivedUtc; } }
+        private DateTime _lastTelemetryReceivedUtc = DateTime.MinValue;
+        public DateTime LastTelemetryReceivedUtc { get { return _lastTelemetryReceivedUtc; } }
         public CompanionMediaState LastMediaState { get { lock (_writeLock) { return _lastMediaState; } } }
         public List<CompanionPhoneWidgetInfo> AvailablePhoneWidgets
         {
@@ -131,6 +133,8 @@ namespace SyncFrame.Services
         public event Action<string> WidgetStatusChanged;
         public event Action<string> CompanionAutoUpdated;
         public event Action<string> PhoneClipboardReceived;
+        public event Action<BatteryThermalSnapshot> TelemetryReceived;
+        public event Action<IncomingCallState> CallStateReceived;
         private bool _powerHooked = false;
 
         public CompanionBridgeService(AdbRunner adb, string target, string baseDir, bool setAsCurrent = true)
@@ -646,6 +650,14 @@ namespace SyncFrame.Services
             return SendCommand("media_seek", p);
         }
 
+        public bool SendCallAction(string action, string routeMode = "Phone")
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["action"] = action ?? "answer";
+            d["route"] = CallRoutingService.NormalizeMode(routeMode);
+            return SendCommand("call_control", d);
+        }
+
         public bool SendMediaControl(string action)
         {
             Dictionary<string, object> p = new Dictionary<string, object>();
@@ -743,6 +755,30 @@ namespace SyncFrame.Services
                     {
                         _widgetStatusHint = "";
                     }
+                }
+                else if (type == "telemetry_push")
+                {
+                    _lastTelemetryReceivedUtc = DateTime.UtcNow;
+                    BatteryThermalSnapshot snap = new BatteryThermalSnapshot
+                    {
+                        BatteryLevel = obj.ContainsKey("level") ? Convert.ToInt32(obj["level"]) : 0,
+                        TemperatureC = obj.ContainsKey("temp_c") ? Convert.ToDouble(obj["temp_c"]) : 0.0,
+                        VoltageMv = obj.ContainsKey("voltage_mv") ? Convert.ToInt32(obj["voltage_mv"]) : 0,
+                        ChargeSource = obj.ContainsKey("source") ? Convert.ToString(obj["source"]) : "Battery",
+                        IsCharging = obj.ContainsKey("charging") && Convert.ToBoolean(obj["charging"])
+                    };
+                    if (TelemetryReceived != null) { try { TelemetryReceived(snap); } catch { } }
+                }
+                else if (type == "call_state")
+                {
+                    IncomingCallState cs = new IncomingCallState
+                    {
+                        State = obj.ContainsKey("state") ? (Convert.ToString(obj["state"]) ?? "IDLE") : "IDLE",
+                        CallerName = obj.ContainsKey("caller") ? (Convert.ToString(obj["caller"]) ?? "") : "",
+                        PhoneNumber = obj.ContainsKey("number") ? (Convert.ToString(obj["number"]) ?? "") : "",
+                        BluetoothHfpActive = obj.ContainsKey("bt_hfp") && Convert.ToBoolean(obj["bt_hfp"])
+                    };
+                    if (CallStateReceived != null) { try { CallStateReceived(cs); } catch { } }
                 }
                 else if (type == "phone_volume_changed")
                 {

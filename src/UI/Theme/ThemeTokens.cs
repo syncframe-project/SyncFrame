@@ -23,6 +23,9 @@ namespace SyncFrame.UI.Theme
         public string SurfaceHigh { get; private set; }
         public string SurfaceElevated { get; private set; }
         public string SurfaceOverlay { get; private set; }
+        public string GlassCapsuleBg { get; private set; }
+        public string GlassSheetBg { get; private set; }
+        public string GlassWidgetBg { get; private set; }
         public string LuminaRim { get; private set; }
         public string Primary { get; private set; }
         public string PrimaryBeam { get; private set; }
@@ -57,15 +60,22 @@ namespace SyncFrame.UI.Theme
                 t.ButtonRadius = 11.0;
                 t.IconStroke = 1.50;
                 t.IconFillHex = "Transparent";
-                t.WinBg = "#180D1526";
-                t.WinBg2 = "#200D1526";
+                // Dynamic Tinted Obsidian Glass: derives EVERY panel/capsule/widget surface from live cover/theme Hue `h`
+                // (ZERO hardcoded dark navy — warm covers yield warm smoked glass, emerald yields deep jade glass, etc.!)
+                double gs = Math.Min(0.32, s * 0.42);
+                double gsHigh = Math.Min(0.38, s * 0.48);
+                t.WinBg = ColorMath.HslToHex(h, gs, 0.09, "18");
+                t.WinBg2 = ColorMath.HslToHex(h, gs, 0.10, "24");
                 t.WinBorder = "#7CFFFFFF";
                 t.WinBorder2 = "#38FFFFFF";
-                t.SurfaceLow = "#18080E1A";
-                t.SurfaceCont = "#22101B30";
-                t.SurfaceHigh = "#341B2D4D";
-                t.SurfaceElevated = "#940D1426";
-                t.SurfaceOverlay = "#D40B1120";
+                t.SurfaceLow = ColorMath.HslToHex(h, gs * 0.85, 0.06, "36");
+                t.SurfaceCont = ColorMath.HslToHex(h, gs, 0.11, "42");
+                t.SurfaceHigh = ColorMath.HslToHex(h, gsHigh, 0.16, "54");
+                t.SurfaceElevated = ColorMath.HslToHex(h, gs, 0.09, "A4");
+                t.SurfaceOverlay = ColorMath.HslToHex(h, gs, 0.08, "DC");
+                t.GlassCapsuleBg = ColorMath.HslToHex(h, gs, 0.08, "C6");
+                t.GlassSheetBg = ColorMath.HslToHex(h, gs, 0.07, "E2");
+                t.GlassWidgetBg = ColorMath.HslToHex(h, gs * 0.90, 0.08, "9E");
                 t.LuminaRim = "#52FFFFFF";
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");
@@ -98,6 +108,9 @@ namespace SyncFrame.UI.Theme
                 t.SurfaceHigh = ColorMath.HslToHex(h, 0.26, 0.22, "FF");
                 t.SurfaceElevated = ColorMath.HslToHex(h, 0.26, 0.14, "FA");
                 t.SurfaceOverlay = ColorMath.HslToHex(h, 0.24, 0.11, "FF");
+                t.GlassCapsuleBg = t.WinBg;
+                t.GlassSheetBg = t.SurfaceOverlay;
+                t.GlassWidgetBg = t.SurfaceElevated;
                 t.LuminaRim = ColorMath.HslToHex(h, 0.36, 0.36, "FF");
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.96, s + 0.16), 0.78, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(0.95, s + 0.12), 0.72, "2A");

@@ -260,3 +260,27 @@
 
   renderTrack();
 })();
+
+
+// Phase 1 Core Bridge: Call Answer Route ("Phone" | "PC") + Live State Push v2
+window.syncFrameSetCallMode = function(mode) {
+  callAnswerMode = (mode === "PC") ? "PC" : "Phone";
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage(JSON.stringify({ cmd: "set_call_mode", mode: callAnswerMode }));
+  }
+};
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener("message", function(ev) {
+    try {
+      const st = (typeof ev.data === "string") ? JSON.parse(ev.data) : ev.data;
+      if (!st) return;
+      if (st.Chromatics && st.Chromatics.PrimaryHex) {
+        const p = "#" + st.Chromatics.PrimaryHex.replace(/^#([0-9A-Fa-f]{2})?/, "");
+        const s = st.Chromatics.SecondaryHex ? ("#" + st.Chromatics.SecondaryHex.replace(/^#([0-9A-Fa-f]{2})?/, "")) : p;
+        document.documentElement.style.setProperty("--accent-primary", p);
+        document.documentElement.style.setProperty("--accent-secondary", s);
+      }
+      if (st.CallAnswerMode) callAnswerMode = st.CallAnswerMode;
+    } catch (_) {}
+  });
+}

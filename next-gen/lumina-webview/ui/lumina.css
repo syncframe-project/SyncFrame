@@ -1,9 +1,10 @@
-:root {
+﻿:root {
   --accent-primary: #38bdf8;
   --accent-secondary: #8b5cf6;
   --on-primary: #06101d;
-  --glass-bg: rgba(10, 17, 34, 0.72);
-  --glass-popup: rgba(9, 16, 30, 0.92);
+  --glass-bg: color-mix(in srgb, var(--accent-primary) 13%, rgba(8, 8, 12, 0.76));
+  --glass-popup: color-mix(in srgb, var(--accent-primary) 11%, rgba(8, 8, 11, 0.88));
+  --glass-widget: color-mix(in srgb, var(--accent-primary) 11%, rgba(9, 9, 13, 0.68));
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
 }

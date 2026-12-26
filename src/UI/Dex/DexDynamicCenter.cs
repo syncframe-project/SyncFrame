@@ -35,6 +35,8 @@ namespace SyncFrame.UI.Dex
         public Action<string, string> LaunchApp;
         public Action<string> FocusOpenApp;
         public Action<string, string> CloseOpenApp;
+        public Action<string> AnswerCall;
+        public Action DeclineCall;
     }
 
     /// <summary>
@@ -86,6 +88,9 @@ namespace SyncFrame.UI.Dex
         private readonly Button _btnPlay;
         private readonly Button _btnLyrics;
         private readonly Button _btnOtpCopy;
+        private readonly StackPanel _callControls;
+        private readonly Button _btnCallAns;
+        private readonly Button _btnCallDec;
 
         // Live references to Redesigned Dynamic Bar Flyout controls for INSTANT zero-lag cover-color & playback sync!
         private Border _hubHeroCard;
@@ -189,7 +194,7 @@ namespace SyncFrame.UI.Dex
                 Height = 10,
                 CornerRadius = new CornerRadius(5),
                 Background = ThemeTokens.BrushOf(_t.OkGreen),
-                BorderBrush = ThemeTokens.BrushOf("#FF0A1122"),
+                BorderBrush = ThemeTokens.BrushOf(_t.SurfaceLow),
                 BorderThickness = new Thickness(1.4),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Bottom,
@@ -276,6 +281,29 @@ namespace SyncFrame.UI.Dex
             };
             row.Children.Add(_btnOtpCopy);
 
+            // Live Incoming Call Controls on Dynamic Bar (Answer according to CallAnswerMode + Decline)
+            _callControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            _btnCallAns = UiFactory.CreatePillButton(fa ? "پاسخ" : "Answer", _t.OkGreen, "#FF061014", 25, 11, 8.8);
+            _btnCallAns.Padding = new Thickness(9, 0, 9, 0);
+            _btnCallAns.Margin = new Thickness(4, 0, 4, 0);
+            _btnCallAns.Click += delegate(object s, RoutedEventArgs e)
+            {
+                e.Handled = true;
+                if (_cb.AnswerCall != null) _cb.AnswerCall(_cfg != null ? _cfg.CallAnswerMode : "Phone");
+            };
+            _btnCallDec = UiFactory.CreatePillButton(fa ? "رد" : "Decline", "#FFEF4444", "#FFFFFFFF", 25, 11, 8.8);
+            _btnCallDec.Padding = new Thickness(8, 0, 8, 0);
+            _btnCallDec.Click += delegate(object s, RoutedEventArgs e)
+            {
+                e.Handled = true;
+                if (_cb.DeclineCall != null) _cb.DeclineCall();
+                _overrideUntil = DateTime.MinValue;
+                RefreshState();
+            };
+            _callControls.Children.Add(_btnCallAns);
+            _callControls.Children.Add(_btnCallDec);
+            row.Children.Add(_callControls);
+
             _mediaControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
             Button bPrev = UiFactory.CreateIconButton("Prev", 10, "#FFF1F5F9", "Transparent", 24, fa ? "آهنگ قبلی" : "Previous");
             bPrev.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; _vizBurst = 1.0; if (_cb.MediaPrev != null) _cb.MediaPrev(); };
@@ -341,7 +369,7 @@ namespace SyncFrame.UI.Dex
                 Height = isGlassInit ? 46 : 48,
                 CornerRadius = new CornerRadius(isGlassInit ? 23 : 24),
                 Padding = new Thickness(11, 3, 12, 3),
-                Background = ThemeTokens.BrushOf(isGlassInit ? "#CC091020" : _t.WinBg),
+                Background = ThemeTokens.BrushOf(isGlassInit ? _t.GlassCapsuleBg : _t.WinBg),
                 BorderBrush = ThemeTokens.BrushOf(isGlassInit ? (_t.LuminaRim ?? "#58FFFFFF") : _t.WinBorder),
                 BorderThickness = new Thickness(isGlassInit ? 1.05 : 1.55),
                 Cursor = Cursors.Hand,
@@ -388,7 +416,7 @@ namespace SyncFrame.UI.Dex
             _appMorphCapsule = new Border
             {
                 Width = 44, Height = 44, CornerRadius = new CornerRadius(isGlassInit ? 22 : 16), Padding = new Thickness(3),
-                Background = ThemeTokens.BrushOf(isGlassInit ? "#B80A1122" : _t.SurfaceCont),
+                Background = ThemeTokens.BrushOf(isGlassInit ? _t.GlassCapsuleBg : _t.SurfaceCont),
                 BorderBrush = ThemeTokens.BrushOf(isGlassInit ? _t.Primary : _t.WinBorder), BorderThickness = new Thickness(isGlassInit ? 1.4 : 1.6),
                 ClipToBounds = true, Cursor = Cursors.Hand,
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 14, ShadowDepth = 3, Opacity = 0.44, RenderingBias = RenderingBias.Performance },
@@ -398,7 +426,7 @@ namespace SyncFrame.UI.Dex
             _appCountBadge = new Border
             {
                 MinWidth = 17, Height = 17, CornerRadius = new CornerRadius(8.5),
-                Background = ThemeTokens.BrushOf(_t.Primary), BorderBrush = ThemeTokens.BrushOf("#FF0A1122"), BorderThickness = new Thickness(1.2),
+                Background = ThemeTokens.BrushOf(_t.Primary), BorderBrush = ThemeTokens.BrushOf(_t.SurfaceLow), BorderThickness = new Thickness(1.2),
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -3, 0),
                 Visibility = Visibility.Collapsed, IsHitTestVisible = false, Child = _appCountTxt
             };
@@ -569,11 +597,11 @@ namespace SyncFrame.UI.Dex
             bool isGlass = _t.IsGlass;
             _pill.Height = isGlass ? 46 : 48;
             _pill.CornerRadius = new CornerRadius(isGlass ? 23 : 24);
-            _pill.Background = ThemeTokens.BrushOf(isGlass ? "#CC091020" : _t.WinBg);
+            _pill.Background = ThemeTokens.BrushOf(isGlass ? _t.GlassCapsuleBg : _t.WinBg);
             _pill.BorderBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#58FFFFFF") : _t.WinBorder);
             _pill.BorderThickness = new Thickness(isGlass ? 1.05 : 1.55);
             _appMorphCapsule.CornerRadius = new CornerRadius(isGlass ? 22 : 16);
-            _appMorphCapsule.Background = ThemeTokens.BrushOf(isGlass ? "#CC091020" : _t.SurfaceCont);
+            _appMorphCapsule.Background = ThemeTokens.BrushOf(isGlass ? _t.GlassCapsuleBg : _t.SurfaceCont);
             _appMorphCapsule.BorderBrush = ThemeTokens.BrushOf(isGlass ? _t.Primary : _t.WinBorder);
             _appMorphCapsule.BorderThickness = new Thickness(isGlass ? 1.4 : 1.6);
             _musicDropletCircle.Background = ThemeTokens.BrushOf(isGlass ? _t.PrimaryCont : _t.SurfaceHigh);
@@ -612,7 +640,9 @@ namespace SyncFrame.UI.Dex
                     new Point(0, 0), new Point(1, 1));
                 rimBrush.Freeze();
 
+                _pill.Background = ThemeTokens.BrushOf(_t.IsGlass ? _t.GlassCapsuleBg : _t.WinBg);
                 _pill.BorderBrush = (!_t.IsGlass) ? (Brush)ThemeTokens.BrushOf(_t.WinBorder) : (Brush)rimBrush;
+                _appMorphCapsule.Background = ThemeTokens.BrushOf(_t.IsGlass ? _t.GlassCapsuleBg : _t.SurfaceCont);
                 _btnPlay.Background = priBrush;
                 _btnPlay.Content = VectorIcons.Create((_lastMedia != null && _lastMedia.IsPlaying) ? "Pause" : "Play", 11, _t.OnPrimary);
                 _appMorphCapsule.BorderBrush = priBrush;
@@ -842,6 +872,45 @@ namespace SyncFrame.UI.Dex
             if (DateTime.Now > _overrideUntil) RefreshState();
         }
 
+        public void ShowIncomingCall(IncomingCallState call)
+        {
+            if (call == null) return;
+            bool fa = (_cfg != null && _cfg.Lang == "FA");
+            string st = (call.State ?? "IDLE").ToUpperInvariant();
+            if (st == "IDLE")
+            {
+                if (_activeMode == "Call")
+                {
+                    _overrideUntil = DateTime.MinValue;
+                    RefreshState();
+                }
+                return;
+            }
+            _activeMode = "Call";
+            _overrideUntil = DateTime.Now.AddSeconds(45.0);
+            ShowMusicDroplet(false);
+            _volHudBox.Visibility = Visibility.Collapsed;
+            _textSp.Visibility = Visibility.Visible;
+            _statusDot.Visibility = Visibility.Visible;
+            _statusDot.Background = ThemeTokens.BrushOf(st == "RINGING" ? _t.OkGreen : _t.Primary);
+            _coverBox.Visibility = Visibility.Collapsed;
+            _eqHost.Visibility = Visibility.Collapsed;
+            _vizTimer.Stop();
+            _mediaControls.Visibility = Visibility.Collapsed;
+            _btnOtpCopy.Visibility = Visibility.Collapsed;
+            _callControls.Visibility = Visibility.Visible;
+
+            bool isPcRoute = (_cfg != null && string.Equals(_cfg.CallAnswerMode, "PC", StringComparison.OrdinalIgnoreCase));
+            _btnCallAns.Visibility = (st == "RINGING") ? Visibility.Visible : Visibility.Collapsed;
+            _btnCallAns.Content = isPcRoute ? (fa ? "پاسخ روی سیستم" : "Answer (PC)") : (fa ? "پاسخ روی گوشی" : "Answer (Phone)");
+            _btnCallDec.Content = (st == "RINGING") ? (fa ? "رد" : "Decline") : (fa ? "قطع" : "End");
+            _txtMain.Text = (st == "RINGING" ? (fa ? "تماس ورودی: " : "Incoming: ") : (fa ? "در حال مکالمه: " : "In Call: ")) + call.DisplayLabel;
+            _txtSub.Text = isPcRoute
+                ? (fa ? "مسیر پاسخ: سیستم (Bluetooth HFP)" : "Route: PC (Bluetooth HFP)")
+                : (fa ? "مسیر پاسخ: گوشی" : "Route: Phone");
+            LuminaMotion.AnimateScalePop(_pill, 1.045, 220);
+        }
+
         public void ShowNotification(PhoneNotificationItem n)
         {
             if (n == null) return;
@@ -864,6 +933,7 @@ namespace SyncFrame.UI.Dex
             _eqHost.Visibility = Visibility.Collapsed;
             _vizTimer.Stop();
             _mediaControls.Visibility = Visibility.Collapsed;
+            _callControls.Visibility = Visibility.Collapsed;
 
             _txtMain.Text = _activeNotifApp + (string.IsNullOrEmpty(n.Title) ? "" : (" • " + n.Title));
             _txtSub.Text = !string.IsNullOrEmpty(n.Text) ? n.Text : (fa ? "کلیک برای باز کردن در پنجره DeX" : "Click to open in DeX window");
@@ -893,6 +963,7 @@ namespace SyncFrame.UI.Dex
             _vizTimer.Stop();
             _mediaControls.Visibility = Visibility.Collapsed;
             _btnOtpCopy.Visibility = Visibility.Collapsed;
+            _callControls.Visibility = Visibility.Collapsed;
             _txtMain.Text = message ?? "";
             _txtSub.Text = "SyncFrame Lumina";
             LuminaMotion.AnimateCrossFade(_contentHost, 180);
@@ -963,6 +1034,7 @@ namespace SyncFrame.UI.Dex
                 _eqHost.Visibility = Visibility.Visible;
                 _mediaControls.Visibility = Visibility.Visible;
                 _btnOtpCopy.Visibility = Visibility.Collapsed;
+                _callControls.Visibility = Visibility.Collapsed;
 
                 _txtMain.Text = _lastMedia.Title;
                 _txtSub.Text = string.IsNullOrWhiteSpace(_lastMedia.Artist) ? (fa ? "پخش زنده گوشی" : "Phone Audio") : _lastMedia.Artist;
@@ -984,6 +1056,7 @@ namespace SyncFrame.UI.Dex
                 _vizTimer.Stop();
                 _mediaControls.Visibility = Visibility.Collapsed;
                 _btnOtpCopy.Visibility = Visibility.Collapsed;
+                _callControls.Visibility = Visibility.Collapsed;
 
                 _txtMain.Text = _deviceLabel;
                 _txtSub.Text = _idleSubText;

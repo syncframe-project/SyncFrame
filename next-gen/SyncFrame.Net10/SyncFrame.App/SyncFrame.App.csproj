@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SyncFrame.NextGen</AssemblyName>
+    <ApplicationIcon>..\..\..\app\assets\SyncFrame.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+    <ProjectReference Include="..\SyncFrame.Core\SyncFrame.Core.csproj" />
+    <ProjectReference Include="..\SyncFrame.Win32\SyncFrame.Win32.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\lumina-webview\ui\**\*.*">
+      <Link>ui\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

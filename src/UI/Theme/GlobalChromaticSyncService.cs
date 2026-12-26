@@ -302,12 +302,15 @@ namespace SyncFrame.UI.Theme
                     PruneDeadShellsLocked();
                     snap = new List<LiveShellRef>(_liveShells);
                 }
+                ThemeTokens shellT = ThemeTokens.FromConfig(_cfg, primaryHex);
+                Brush liveShellBg = ThemeTokens.BrushOf(shellT.WinBg);
                 for (int i = 0; i < snap.Count; i++)
                 {
                     Border sh = snap[i].Shell.Target as Border;
                     if (sh != null && sh.IsLoaded)
                     {
                         sh.BorderBrush = liveBorder;
+                        sh.Background = liveShellBg;
                     }
                     Border rm = (snap[i].Rim != null) ? (snap[i].Rim.Target as Border) : null;
                     if (rm != null && rm.IsLoaded)

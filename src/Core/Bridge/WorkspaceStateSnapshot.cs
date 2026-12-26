@@ -34,6 +34,9 @@ namespace SyncFrame.Core.Bridge
         public string SecondaryHex { get; set; }
         public string WallpaperKey { get; set; }
         public double WallpaperDim { get; set; }
+        public double GlassLightIntensity { get; set; }
+        public string GlassCapsuleBg { get; set; }
+        public string GlassSheetBg { get; set; }
 
         public BridgeChromaticSnapshot()
         {
@@ -43,6 +46,9 @@ namespace SyncFrame.Core.Bridge
             SecondaryHex = "#FF8B5CF6";
             WallpaperKey = "DEFAULT";
             WallpaperDim = 0.08;
+            GlassLightIntensity = 0.75;
+            GlassCapsuleBg = "#CC14111B";
+            GlassSheetBg = "#E4120F18";
         }
     }
 
@@ -80,6 +86,9 @@ namespace SyncFrame.Core.Bridge
         public string ThemeSkin { get; set; }
         public string DockPosition { get; set; }
         public string AudioRoute { get; set; }
+        public string CallAnswerMode { get; set; }
+        public string IncomingCallState { get; set; }
+        public string IncomingCaller { get; set; }
         public int VolumePercent { get; set; }
         public int AppDpi { get; set; }
         public BridgeChromaticSnapshot Chromatics { get; set; }
@@ -98,6 +107,9 @@ namespace SyncFrame.Core.Bridge
             ChargeSource = "Battery";
             DockPosition = "Bottom";
             AudioRoute = "PC";
+            CallAnswerMode = "Phone";
+            IncomingCallState = "IDLE";
+            IncomingCaller = "";
             VolumePercent = 80;
             AppDpi = 160;
             Chromatics = new BridgeChromaticSnapshot();

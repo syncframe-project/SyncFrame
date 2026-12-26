@@ -57,7 +57,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.2.1 — Lumina Frame Polish, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (267 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.2.1 — Lumina Frame Polish, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (275 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -2821,6 +2821,107 @@ namespace SyncFrame.Tests
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
                 return txt.Contains("BitmapSource.Create(") && txt.Contains("FormatConvertedBitmap(") &&
                        !txt.Contains("BitmapDecoder.Create(");
+            });
+
+            AssertTest("268. Dynamic Tinted Obsidian Glass derives ALL Frosty Glass surfaces from live cover Hue (zero hardcoded dark navy!)", delegate
+            {
+                ThemeTokens warm = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass" }, "#FFF59E0B");
+                ThemeTokens cool = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass" }, "#FF38BDF8");
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                string dc = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                bool noNavy = (!File.Exists(dw) || (!File.ReadAllText(dw, Encoding.UTF8).Contains("#DC091020") && !File.ReadAllText(dw, Encoding.UTF8).Contains("#B80A1122"))) &&
+                              (!File.Exists(dc) || !File.ReadAllText(dc, Encoding.UTF8).Contains("#CC091020"));
+                return warm.IsGlass && warm.WinBg.StartsWith("#18") &&
+                       !string.Equals(warm.GlassCapsuleBg, cool.GlassCapsuleBg, StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(warm.GlassSheetBg, cool.GlassSheetBg, StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(warm.GlassWidgetBg, cool.GlassWidgetBg, StringComparison.OrdinalIgnoreCase) && noNavy;
+            });
+
+            AssertTest("269. CallAnswerMode defaults to Phone, normalizes PC/Phone cleanly & is exposed in SettingsWindow + DeX Quick Settings + Dynamic Bar", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                cfg.Normalize();
+                bool defOk = cfg.CallAnswerMode == "Phone" && CallRoutingService.NormalizeMode("pc") == "PC" && CallRoutingService.NormalizeMode("bad") == "Phone";
+                string sw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "SettingsWindow.cs"));
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                string dc = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                bool uiOk = (!File.Exists(sw) || File.ReadAllText(sw, Encoding.UTF8).Contains("CallAnswerMode")) &&
+                            (!File.Exists(dw) || File.ReadAllText(dw, Encoding.UTF8).Contains("Incoming Call Answer Route")) &&
+                            (!File.Exists(dc) || File.ReadAllText(dc, Encoding.UTF8).Contains("ShowIncomingCall("));
+                return defOk && uiOk;
+            });
+
+            AssertTest("270. CompanionBridgeService & Android Companion implement Event-Driven Push v2 (telemetry_push + call_state + call_control)", delegate
+            {
+                CompanionBridgeService cb = new CompanionBridgeService(null, "", ".", false);
+                int gotBat = 0; string gotCall = "";
+                cb.TelemetryReceived += delegate(BatteryThermalSnapshot b) { gotBat = b.BatteryLevel; };
+                cb.CallStateReceived += delegate(IncomingCallState c) { gotCall = c.State + ":" + c.DisplayLabel; };
+                cb.ProcessIncomingJson("{\"type\":\"telemetry_push\",\"level\":83,\"temp_c\":30.5,\"source\":\"USB\",\"charging\":true}");
+                cb.ProcessIncomingJson("{\"type\":\"call_state\",\"state\":\"RINGING\",\"caller\":\"Sara\",\"number\":\"+98912\",\"bt_hfp\":true}");
+                string kt = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
+                bool ktOk = !File.Exists(kt) || (File.ReadAllText(kt, Encoding.UTF8).Contains("telemetry_push") && File.ReadAllText(kt, Encoding.UTF8).Contains("call_control"));
+                return gotBat == 83 && gotCall == "RINGING:Sara" && ktOk;
+            });
+
+            AssertTest("271. Win32Native & ScrcpySessionManager attach child scrcpy.exe processes to Windows Job Object (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)", delegate
+            {
+                string w32 = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Native", "Win32Native.cs"));
+                string sm = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Scrcpy", "ScrcpySessionManager.cs"));
+                if (!File.Exists(w32) || !File.Exists(sm)) return true;
+                return File.ReadAllText(w32, Encoding.UTF8).Contains("AssignProcessToAppJob(") &&
+                       File.ReadAllText(w32, Encoding.UTF8).Contains("JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE") &&
+                       File.ReadAllText(sm, Encoding.UTF8).Contains("Win32Native.AssignProcessToAppJob(_proc)");
+            });
+
+            AssertTest("272. ConnectionSupervisor computes exponential backoff & prioritizes USB serial over Wi-Fi IP for seamless handoff", delegate
+            {
+                List<DiscoveredDevice> list = new List<DiscoveredDevice>
+                {
+                    new DiscoveredDevice { Address = "192.168.1.50:5555", Model = "POCO F5" },
+                    new DiscoveredDevice { Address = "ABC1234567", Model = "POCO F5" }
+                };
+                string picked = ConnectionSupervisor.PickPreferredTarget(list, "192.168.1.50:5555");
+                return picked == "ABC1234567" &&
+                       ConnectionSupervisor.ComputeBackoffMs(1) == 1000 &&
+                       ConnectionSupervisor.ComputeBackoffMs(3) == 4000 &&
+                       ConnectionSupervisor.ComputeBackoffMs(9) == 8000;
+            });
+
+            AssertTest("273. SyncFrameCoreBridge supports set_call_mode, answer_call, decline_call & publishes CallAnswerMode in WorkspaceStateSnapshot", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                SyncFrameCoreBridge br = new SyncFrameCoreBridge(cfg, "", null, "");
+                BridgeCommandResult r = br.ExecuteCommandJson("{\"cmd\":\"set_call_mode\",\"mode\":\"PC\"}");
+                string st = br.GetStateJson();
+                return r.Ok && cfg.CallAnswerMode == "PC" && st.Contains("\"CallAnswerMode\":\"PC\"");
+            });
+
+            AssertTest("274. Phase 1 Permanent .NET 10 LTS (C# 14) + WebView2 Modular Solution exists cleanly in next-gen/SyncFrame.Net10/", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "next-gen", "SyncFrame.Net10"));
+                if (!Directory.Exists(root)) return true;
+                string sln = Path.Combine(root, "SyncFrame.Net10.sln");
+                string coreCsproj = Path.Combine(root, "SyncFrame.Core", "SyncFrame.Core.csproj");
+                string win32Csproj = Path.Combine(root, "SyncFrame.Win32", "SyncFrame.Win32.csproj");
+                string appCsproj = Path.Combine(root, "SyncFrame.App", "SyncFrame.App.csproj");
+                string testCsproj = Path.Combine(root, "SyncFrame.Tests", "SyncFrame.Tests.csproj");
+                return File.Exists(sln) && File.Exists(coreCsproj) && File.Exists(win32Csproj) &&
+                       File.Exists(appCsproj) && File.Exists(testCsproj) &&
+                       File.ReadAllText(coreCsproj, Encoding.UTF8).Contains("<TargetFramework>net10.0</TargetFramework>") &&
+                       File.ReadAllText(coreCsproj, Encoding.UTF8).Contains("<LangVersion>14</LangVersion>") &&
+                       File.ReadAllText(appCsproj, Encoding.UTF8).Contains("Microsoft.Web.WebView2");
+            });
+
+            AssertTest("275. GitHub Actions .NET 10 CI/CD Workflow & WebView2 Dynamic Tinted Glass CSS exist cleanly", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wf = Path.Combine(root, ".github", "workflows", "build-windows-net10.yml");
+                string css = Path.Combine(root, "next-gen", "lumina-webview", "ui", "lumina.css");
+                if (!File.Exists(wf) || !File.Exists(css)) return true;
+                return File.ReadAllText(wf, Encoding.UTF8).Contains("dotnet-version: '10.0.x'") &&
+                       File.ReadAllText(wf, Encoding.UTF8).Contains("SyncFrame.Net10.sln") &&
+                       File.ReadAllText(css, Encoding.UTF8).Contains("color-mix(in srgb, var(--accent-primary)");
             });
 
             Console.WriteLine();

@@ -349,6 +349,7 @@ namespace SyncFrame.Core.Scrcpy
                 ProcessStartInfo psi = AdbRunner.NewHiddenPsi(_adb.ScrcpyPath, args, false, true);
                 _proc = Process.Start(psi);
                 if (_proc == null) return false;
+                Win32Native.AssignProcessToAppJob(_proc);
                 _errTask = _proc.StandardError.ReadToEndAsync();
                 if (probeMs > 0) Thread.Sleep(probeMs);
                 if (!_proc.HasExited) return true;

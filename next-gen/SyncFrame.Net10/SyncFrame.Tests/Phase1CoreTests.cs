@@ -53,6 +53,16 @@ public class Phase1CoreTests
     }
 
     [Fact]
+    public void Phase2_LayoutLockAndGlassBlurUpdateStateCleanly()
+    {
+        var engine = new EventDrivenCoreEngine();
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_layout_lock","locked":true}""");
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_glass_blur","blur":30}""");
+        Assert.True(engine.Snapshot.LayoutLocked);
+        Assert.Equal(30, engine.Snapshot.GlassBlurRadius);
+    }
+
+    [Fact]
     public void ProcessJobGuard_InitializesOnWindows()
     {
         using var guard = new ProcessJobGuard();

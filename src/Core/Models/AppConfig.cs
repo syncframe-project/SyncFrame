@@ -149,6 +149,8 @@ namespace SyncFrame.Core.Models
         public bool GlobalMusicColorSync { get; set; }
         public bool DexGlassLightMotion { get; set; }
         public double DexGlassLightIntensity { get; set; }
+        public int DexGlassBlurRadius { get; set; }
+        public bool DexLayoutLocked { get; set; }
         public string KeyboardMode { get; set; }        // "UHID" | "SDK"
         public string DexWorkspaceDockPos { get; set; } // "Bottom" | "Top"
         public string DexCalendarMode { get; set; }     // "Persian" | "Gregorian"
@@ -218,6 +220,8 @@ namespace SyncFrame.Core.Models
             GlobalMusicColorSync = true;
             DexGlassLightMotion = true;
             DexGlassLightIntensity = 0.75;
+            DexGlassBlurRadius = 24;
+            DexLayoutLocked = false;
             KeyboardMode = "UHID";
             DexWorkspaceDockPos = "Bottom";
             DexCalendarMode = "";
@@ -326,6 +330,7 @@ namespace SyncFrame.Core.Models
             if (DexWorkspaceDockPos != "Top" && DexWorkspaceDockPos != "Bottom") DexWorkspaceDockPos = "Bottom";
             if (DexCalendarMode != "Persian" && DexCalendarMode != "Gregorian") DexCalendarMode = (Lang == "FA") ? "Persian" : "Gregorian";
             if (DexGlassLightIntensity < 0.0 || DexGlassLightIntensity > 1.5 || double.IsNaN(DexGlassLightIntensity)) DexGlassLightIntensity = 0.75;
+            if (DexGlassBlurRadius < 0 || DexGlassBlurRadius > 36) DexGlassBlurRadius = 24;
             if (KeyboardMode != "UHID" && KeyboardMode != "SDK") KeyboardMode = "UHID";
             if (DexAppDpi < 100 || DexAppDpi > 280) DexAppDpi = 160;
             if (DexPhoneWidgets == null) DexPhoneWidgets = new List<DexPhoneWidgetPin>();
@@ -440,6 +445,7 @@ namespace SyncFrame.Core.Models
             EnsureWidget("QuickCalc",        false,  234, -340);
             EnsureWidget("QuickLauncher",    false,  234, -148);
             EnsureWidget("DailyQuote",       false,  234,  380);
+            EnsureWidget("SmartStack",       false,  234,  28);
         }
 
         private void EnsureWidget(string id, bool defaultVisible, double defaultX, double defaultY)

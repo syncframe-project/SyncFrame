@@ -149,7 +149,8 @@ namespace SyncFrame.Services
             sb.AppendLine("  if not exist \"%DST%\\app\\bin\" mkdir \"%DST%\\app\\bin\"");
             sb.AppendLine("  copy /Y \"%SRC%\\app\\bin\\SyncFrameLink.apk\" \"%DST%\\app\\bin\\SyncFrameLink.apk\" >NUL");
             sb.AppendLine(")");
-            sb.AppendLine("for %%F in (Build-SyncFrame.bat README.md CHANGELOG.md LICENSE .gitignore) do (");
+            sb.AppendLine("for %%F in (\"%SRC%\\*.bat\") do copy /Y \"%%~fF\" \"%DST%\\\" >NUL");
+            sb.AppendLine("for %%F in (README.md CHANGELOG.md LICENSE .gitignore) do (");
             sb.AppendLine("  if exist \"%SRC%\\%%F\" copy /Y \"%SRC%\\%%F\" \"%DST%\\%%F\" >NUL");
             sb.AppendLine(")");
             sb.AppendLine("if exist \"%DST%\\dev\\Build.ps1\" (");

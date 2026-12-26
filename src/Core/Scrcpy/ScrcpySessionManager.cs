@@ -271,14 +271,17 @@ namespace SyncFrame.Core.Scrcpy
             // - ALWAYS pass --no-window so scrcpy NEVER spawns an empty Android-icon SDL window!
             // - AudioRoute == "PC" MUST use --audio-source=output so Android mutes the phone speaker (zero dual-speaker leak!).
             // - AudioRoute == "Both" uses --audio-source=playback --audio-dup so both PC & phone play together.
+            bool isWifi = target.Contains(":");
+            string bufPrimary = isWifi ? "--audio-buffer=150 --audio-output-buffer=20" : "--audio-buffer=80 --audio-output-buffer=10";
+            string bufFallback = isWifi ? "--audio-buffer=180 --audio-output-buffer=25" : "--audio-buffer=100 --audio-output-buffer=15";
             if (dup)
             {
                 return new ScrcpyLaunchPlan
                 {
                     Mode = modeName,
-                    PrimaryArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-dup --audio-buffer=80",
-                    FallbackArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-dup --audio-codec=raw --audio-buffer=100",
-                    RescueArgs = connFlag + " --no-video --no-window --no-control --audio-dup --audio-buffer=100",
+                    PrimaryArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-dup " + bufPrimary,
+                    FallbackArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-dup --audio-codec=raw " + bufFallback,
+                    RescueArgs = connFlag + " --no-video --no-window --no-control --audio-dup " + bufFallback,
                     HideWindow = true,
                     ProbeMs = 1800
                 };
@@ -286,9 +289,9 @@ namespace SyncFrame.Core.Scrcpy
             return new ScrcpyLaunchPlan
             {
                 Mode = modeName,
-                PrimaryArgs = connFlag + " --no-video --no-window --no-control --audio-source=output --audio-buffer=80",
-                FallbackArgs = connFlag + " --no-video --no-window --no-control --audio-source=output --audio-codec=raw --audio-buffer=100",
-                RescueArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback --audio-buffer=80",
+                PrimaryArgs = connFlag + " --no-video --no-window --no-control --audio-source=output " + bufPrimary,
+                FallbackArgs = connFlag + " --no-video --no-window --no-control --audio-source=output --audio-codec=raw " + bufFallback,
+                RescueArgs = connFlag + " --no-video --no-window --no-control --audio-source=playback " + bufPrimary,
                 HideWindow = true,
                 ProbeMs = 1800
             };

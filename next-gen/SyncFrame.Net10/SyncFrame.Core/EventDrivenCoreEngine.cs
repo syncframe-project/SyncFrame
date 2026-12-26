@@ -20,6 +20,8 @@ public sealed record CoreWorkspaceState(
     bool Connected,
     bool IsUsb,
     string CallAnswerMode,
+    bool LayoutLocked,
+    int GlassBlurRadius,
     TelemetryEvent Telemetry,
     CallStateEvent CallState,
     DynamicGlassPalette Palette);
@@ -41,11 +43,13 @@ public sealed class EventDrivenCoreEngine
     {
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.3.0-alpha",
+            AppVersion: "v0.3.0-beta",
             Target: "",
             Connected: false,
             IsUsb: false,
             CallAnswerMode: "Phone",
+            LayoutLocked: false,
+            GlassBlurRadius: 24,
             Telemetry: new TelemetryEvent(0, 0.0, "Battery", false),
             CallState: new CallStateEvent("IDLE", "", "", false),
             Palette: DynamicGlassPalette.FromSeedHex(initialSeedHex));
@@ -139,6 +143,14 @@ public sealed class EventDrivenCoreEngine
                 case "decline_call":
                     CallActionRequested?.Invoke("decline", CallAnswerRoute.Phone);
                     return """{"ok":true,"cmd":"decline_call"}""";
+                case "set_layout_lock":
+                    bool locked = root.TryGetProperty("locked", out var lkEl) && lkEl.GetBoolean();
+                    UpdateState(s => s with { LayoutLocked = locked });
+                    return """{"ok":true,"cmd":"set_layout_lock"}""";
+                case "set_glass_blur":
+                    int blur = root.TryGetProperty("blur", out var blEl) ? Math.Clamp(blEl.GetInt32(), 0, 36) : 24;
+                    UpdateState(s => s with { GlassBlurRadius = blur });
+                    return """{"ok":true,"cmd":"set_glass_blur"}""";
                 case "set_cover_seed":
                     ApplyCoverSeed(root.TryGetProperty("hex", out var hEl) ? (hEl.GetString() ?? "#38BDF8") : "#38BDF8");
                     return """{"ok":true,"cmd":"set_cover_seed"}""";

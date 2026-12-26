@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.2.1";
+        public const string AppVersion = "v0.3.0";
 
         [STAThread]
         public static void Main()
@@ -157,6 +157,10 @@ namespace SyncFrame.UI
                                 }
                             };
                             compBridge.StartBridgeAndWakeCompanion();
+                            // Capture phone original settings (Auto-Rotate, Timeout, Stay-On, Brightness) BEFORE launching any mode!
+                            power.CaptureOriginalPhoneState(target);
+                            try
+                            {
                         if (mode == "Desktop")
                         {
                             SyncFrame.Services.WindowsNotificationBridge.ResetSession();
@@ -218,6 +222,11 @@ namespace SyncFrame.UI
                         {
                             mode = "Launcher";
                         }
+                            }
+                            finally
+                            {
+                                try { power.RestoreSilentlyOnExit(target, activeDev); } catch { }
+                            }
                         } // End GlobalClipboardSyncManager scope
                     }
                 }

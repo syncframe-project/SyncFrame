@@ -374,6 +374,7 @@ class SyncFrameLinkService : Service() {
                 lastMediaJsonSig = ""
                 acquireSessionWakeLock()
                 registerTelemetryAndCallReceiver()
+                ioPool.execute { pushPhoneMonetPalette() }
                 updateStatusNotification(true)
                 postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
                 notifyUi()
@@ -385,7 +386,7 @@ class SyncFrameLinkService : Service() {
                 } catch (_: Throwable) { 23 }
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.2.1")
+                    put("version", "0.3.0")
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())
@@ -407,6 +408,7 @@ class SyncFrameLinkService : Service() {
                 try { sock?.close() } catch (_: Throwable) {}
                 releaseSessionWakeLock()
                 unregisterTelemetryAndCallReceiver()
+                resetAudioScoSilently()
                 if (wasConn) {
                     updateStatusNotification(false)
                     notifyUi()
@@ -496,7 +498,17 @@ class SyncFrameLinkService : Service() {
                 "pc_disconnect" -> {
                     performSafeDisconnect("PC disconnected cleanly", notifyPc = false)
                 }
-                "get_apps_icons" -> ioPool.execute { pushExactAppIconsCatalog() }
+                "get_apps_icons" -> ioPool.execute {
+                    val skipSet = HashSet<String>()
+                    val arr = obj.optJSONArray("known_pkgs")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val p = arr.optString(i)
+                            if (p.isNotEmpty()) skipSet.add(p)
+                        }
+                    }
+                    pushExactAppIconsCatalog(skipSet)
+                }
                 "get_widgets" -> ioPool.execute { widgetBridge.streamInstalledWidgetsInBatches() }
                 "get_media" -> ioPool.execute { pushActiveMediaState(forceArt = true) }
                 "bind_widget" -> {
@@ -638,7 +650,20 @@ class SyncFrameLinkService : Service() {
         }
     }
 
-    private fun pushExactAppIconsCatalog() {
+    private fun pushPhoneMonetPalette() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val c = getColor(android.R.color.system_accent1_500)
+                val hex = String.format("#%06X", 0xFFFFFF and c)
+                sendJson(JSONObject().apply {
+                    put("type", "monet_palette")
+                    put("primary_hex", hex)
+                })
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun pushExactAppIconsCatalog(skipCachedPkgs: Set<String> = emptySet()) {
         try {
             val pm = packageManager
             val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -649,6 +674,7 @@ class SyncFrameLinkService : Service() {
             for (ri in resolved) {
                 if (!running.get() || !isConnected) break
                 val pkg = ri.activityInfo?.packageName ?: continue
+                if (skipCachedPkgs.contains(pkg)) continue
                 if (!seen.add(pkg)) continue
                 val label = ri.loadLabel(pm)?.toString() ?: pkg
                 val iconDrawable = try { ri.loadIcon(pm) } catch (_: Throwable) { null } ?: continue
@@ -842,8 +868,20 @@ class SyncFrameLinkService : Service() {
         } catch (_: Throwable) {}
     }
 
+    @Suppress("DEPRECATION")
+    private fun resetAudioScoSilently() {
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as? AudioManager
+            if (am != null && am.isBluetoothScoOn) {
+                am.isBluetoothScoOn = false
+                am.stopBluetoothSco()
+            }
+        } catch (_: Throwable) {}
+    }
+
     override fun onDestroy() {
         unregisterTelemetryAndCallReceiver()
+        resetAudioScoSilently()
         releaseSessionWakeLock()
         running.set(false)
         isConnected = false

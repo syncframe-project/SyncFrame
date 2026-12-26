@@ -64,7 +64,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 23;
+        public const int ExpectedCompanionVersionCode = 24;
         public const string CompanionPackage = "com.syncframe.link";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
@@ -135,6 +135,7 @@ namespace SyncFrame.Services
         public event Action<string> PhoneClipboardReceived;
         public event Action<BatteryThermalSnapshot> TelemetryReceived;
         public event Action<IncomingCallState> CallStateReceived;
+        public event Action<string> MonetAccentReceived;
         private bool _powerHooked = false;
 
         public CompanionBridgeService(AdbRunner adb, string target, string baseDir, bool setAsCurrent = true)
@@ -768,6 +769,14 @@ namespace SyncFrame.Services
                         IsCharging = obj.ContainsKey("charging") && Convert.ToBoolean(obj["charging"])
                     };
                     if (TelemetryReceived != null) { try { TelemetryReceived(snap); } catch { } }
+                }
+                else if (type == "monet_palette")
+                {
+                    string hex = obj.ContainsKey("primary_hex") ? (Convert.ToString(obj["primary_hex"]) ?? "") : "";
+                    if (!string.IsNullOrWhiteSpace(hex) && MonetAccentReceived != null)
+                    {
+                        try { MonetAccentReceived(hex); } catch { }
+                    }
                 }
                 else if (type == "call_state")
                 {

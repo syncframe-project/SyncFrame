@@ -1,0 +1,7 @@
+Place your 5 SyncFrame screenshots here named exactly:
+  1.png  (Row 1 — Full-width Hero Screenshot)
+  2.png  (Row 2 — Left)
+  3.png  (Row 2 — Right)
+  4.png  (Row 3 — Left)
+  5.png  (Row 3 — Right)
+You may delete this helper text file after adding your PNG images.

@@ -131,6 +131,13 @@ namespace SyncFrame.UI.Dex
         private TextBlock _pcUptimeTxt;
 
         private int _quoteIdx = 0;
+        private int _smartStackPage = 0;
+        private TextBlock _ssTitle;
+        private TextBlock _ssBig;
+        private TextBlock _ssSub;
+        private readonly Border[] _ssDots = new Border[4];
+        private string _ssLastBatStr = "--%";
+        private string _ssLastBatSub = "Battery";
         private Border _calTodayCell;
         private TextBlock _calTodayTxt;
         private QuickControlState _lastQsSnap;
@@ -159,7 +166,8 @@ namespace SyncFrame.UI.Dex
             new DexWidgetCatalogItem { Id = "DeviceStorage",    TitleEn = "Phone Storage & Link",   TitleFa = "حافظه گوشی و اتصال",         ShapeTag = "Wide",   Category = "System",       IconKey = "Storage" },
             new DexWidgetCatalogItem { Id = "ClipboardHistory", TitleEn = "Clipboard History",      TitleFa = "تاریخچه کلیپ‌بورد دوطرفه",   ShapeTag = "Wide",   Category = "System",       IconKey = "Clipboard" },
             new DexWidgetCatalogItem { Id = "PcMonitor",        TitleEn = "PC Live Pulse (RAM)",    TitleFa = "وضعیت زنده سیستم و رم",      ShapeTag = "Wide",   Category = "System",       IconKey = "Desktop" },
-            new DexWidgetCatalogItem { Id = "QuickLauncher",    TitleEn = "Speed Dock (4-Action)",  TitleFa = "داک سریع ۴ کلیدی",           ShapeTag = "Wide",   Category = "System",       IconKey = "Layers" }
+            new DexWidgetCatalogItem { Id = "QuickLauncher",    TitleEn = "Speed Dock (4-Action)",  TitleFa = "داک سریع ۴ کلیدی",           ShapeTag = "Wide",   Category = "System",       IconKey = "Layers" },
+            new DexWidgetCatalogItem { Id = "SmartStack",       TitleEn = "Smart Widget Stack",     TitleFa = "پشته هوشمند ویجت‌ها (اسکرول)", ShapeTag = "Wide",   Category = "Productivity", IconKey = "Layers" }
         };
 
         public DexWidgetHost(AppConfig cfg, ThemeTokens tokens, DeviceCapabilities dev, DexWidgetCallbacks callbacks)
@@ -191,6 +199,7 @@ namespace SyncFrame.UI.Dex
             _widTimerTxt = null; _widTimerStartBtn = null;
             _wcCityName = null; _wcCityTime = null; _wcLocalTime = null;
             _pcRamTxt = null; _pcRamFill = null; _pcRamHost = null; _pcUptimeTxt = null;
+            _ssTitle = null; _ssBig = null; _ssSub = null; for (int i = 0; i < _ssDots.Length; i++) _ssDots[i] = null;
             _calTodayCell = null;
             _calTodayTxt = null;
         }
@@ -300,6 +309,7 @@ namespace SyncFrame.UI.Dex
                 case "QuickCalc":        return BuildQuickCalcWidget(fa);
                 case "QuickLauncher":    return BuildQuickLauncherWidget(fa);
                 case "DailyQuote":       return BuildDailyQuoteWidget(fa);
+                case "SmartStack":       return BuildSmartStackWidget(fa);
                 default:                 return null;
             }
         }
@@ -318,6 +328,7 @@ namespace SyncFrame.UI.Dex
                 if (_digDate != null) _digDate.Text = FormatLocalizedDate(now, string.Equals(_cfg.DexCalendarMode, "Persian", StringComparison.OrdinalIgnoreCase));
             }
             TickExtraWidgets(now);
+            RefreshSmartStackView();
 
             if (_handHour != null && _handMin != null && _handSec != null)
             {
@@ -339,6 +350,9 @@ namespace SyncFrame.UI.Dex
         {
             if (bat != null)
             {
+                _ssLastBatStr = bat.BatteryLevel + "%";
+                _ssLastBatSub = string.Format("{0:0.0}°C  •  {1}", bat.TemperatureC, string.IsNullOrEmpty(bat.ChargeSource) ? "Battery" : bat.ChargeSource);
+                if (_smartStackPage == 1) RefreshSmartStackView();
                 if (_digBat != null) _digBat.Text = string.Format("{0}  •  {1}", bat.ShortChipText, bat.ChargeSource);
                 if (_batPct != null) _batPct.Text = bat.BatteryLevel + "%";
                 if (_batTemp != null) _batTemp.Text = bat.TemperatureC > 5.0 ? string.Format("{0:0.#}°C", bat.TemperatureC) : "--°C";
@@ -1362,6 +1376,110 @@ namespace SyncFrame.UI.Dex
             return WrapLuminaWidget(sp, 22.0, new Thickness(12, 10, 12, 11));
         }
 
+        private void RefreshSmartStackView()
+        {
+            if (_ssTitle == null || _ssBig == null || _ssSub == null) return;
+            bool fa = (_cfg.Lang == "FA");
+            DateTime now = DateTime.Now;
+            if (_smartStackPage == 0)
+            {
+                _ssTitle.Text = fa ? "پشته هوشمند • ساعت و تاریخ" : "Smart Stack • Clock";
+                _ssBig.Text = now.ToString("HH:mm");
+                _ssSub.Text = FormatLocalizedDate(now, string.Equals(_cfg.DexCalendarMode, "Persian", StringComparison.OrdinalIgnoreCase));
+            }
+            else if (_smartStackPage == 1)
+            {
+                _ssTitle.Text = fa ? "پشته هوشمند • باتری گوشی" : "Smart Stack • Battery";
+                _ssBig.Text = _ssLastBatStr;
+                _ssSub.Text = _ssLastBatSub;
+            }
+            else if (_smartStackPage == 2)
+            {
+                int load; double usedGb, totalGb;
+                _ssTitle.Text = fa ? "پشته هوشمند • رم کامپیوتر" : "Smart Stack • PC Pulse";
+                if (Win32Native.GetSystemMemoryStats(out load, out usedGb, out totalGb))
+                {
+                    _ssBig.Text = load + "% RAM";
+                    _ssSub.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0} / {1:0.0} GB Used", usedGb, totalGb);
+                }
+                else { _ssBig.Text = "PC Ready"; _ssSub.Text = "SyncFrame v0.3.0"; }
+            }
+            else
+            {
+                _ssTitle.Text = fa ? "پشته هوشمند • تمرکز روز" : "Smart Stack • Focus";
+                _ssBig.Text = fa ? "تمرکز روی یک هدف" : "Stay Focused";
+                _ssSub.Text = DailyQuotes[_quoteIdx, fa ? 1 : 0];
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                if (_ssDots[i] == null) continue;
+                bool active = (i == _smartStackPage);
+                _ssDots[i].Width = active ? 16 : 6;
+                _ssDots[i].Background = ThemeTokens.BrushOf(active ? _t.Primary : "#40FFFFFF");
+            }
+        }
+
+        private FrameworkElement BuildSmartStackWidget(bool fa)
+        {
+            StackPanel sp = new StackPanel { Width = 264 };
+            DockPanel hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            Button bFlip = UiFactory.CreatePillButton(fa ? "بعدی ⇅" : "Flip ⇅", "#24FFFFFF", "#FFE2E8F0", 21, 8, 8.0);
+            bFlip.Padding = new Thickness(7, 0, 7, 0);
+            DockPanel.SetDock(bFlip, Dock.Right);
+            hdr.Children.Add(bFlip);
+
+            _ssTitle = new TextBlock { Text = fa ? "پشته هوشمند" : "Smart Stack", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+            _liveAccentHeaders.Add(_ssTitle);
+            hdr.Children.Add(_ssTitle);
+            sp.Children.Add(hdr);
+
+            _ssBig = new TextBlock { Text = DateTime.Now.ToString("HH:mm"), Foreground = Brushes.White, FontSize = 22.0, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
+            _ssSub = new TextBlock { Text = fa ? "اسکرول موس برای ورق زدن" : "Scroll wheel to flip stack", Foreground = ThemeTokens.BrushOf("#CCD2DCEB"), FontSize = 9.2, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 8) };
+            sp.Children.Add(_ssBig);
+            sp.Children.Add(_ssSub);
+
+            StackPanel dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            for (int i = 0; i < 4; i++)
+            {
+                int page = i;
+                Border dot = new Border
+                {
+                    Width = (i == _smartStackPage) ? 16 : 6,
+                    Height = 6,
+                    CornerRadius = new CornerRadius(3),
+                    Margin = new Thickness(3, 0, 3, 0),
+                    Cursor = Cursors.Hand,
+                    Background = ThemeTokens.BrushOf((i == _smartStackPage) ? _t.Primary : "#40FFFFFF")
+                };
+                dot.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    e.Handled = true;
+                    _smartStackPage = page;
+                    RefreshSmartStackView();
+                };
+                _ssDots[i] = dot;
+                dots.Children.Add(dot);
+            }
+            sp.Children.Add(dots);
+
+            bFlip.Click += delegate
+            {
+                _smartStackPage = (_smartStackPage + 1) % 4;
+                RefreshSmartStackView();
+            };
+
+            Border wrap = WrapLuminaWidget(sp, 22.0, new Thickness(14, 10, 14, 10));
+            wrap.ToolTip = fa ? "با اسکرول موس بین ۴ کارت هوشمند ورق بزن" : "Scroll mouse wheel to flip between 4 stacked live cards";
+            wrap.MouseWheel += delegate(object s, MouseWheelEventArgs e)
+            {
+                e.Handled = true;
+                _smartStackPage = (_smartStackPage + (e.Delta > 0 ? 3 : 1)) % 4;
+                RefreshSmartStackView();
+            };
+            RefreshSmartStackView();
+            return wrap;
+        }
+
         private FrameworkElement BuildDailyQuoteWidget(bool fa)
         {
             StackPanel sp = new StackPanel { Width = 286, FlowDirection = fa ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
@@ -1407,7 +1525,7 @@ namespace SyncFrame.UI.Dex
 
             string[,] cats = new string[,]
             {
-                { "All",          fa ? "همه (۲۰)" : "All (20)" },
+                { "All",          fa ? "همه (۲۱)" : "All (21)" },
                 { "Time",         fa ? "ساعت و تقویم" : "Time & Cal" },
                 { "Productivity", fa ? "بهره‌وری" : "Productivity" },
                 { "Media",        fa ? "مدیا و عکس" : "Media" },
@@ -1641,6 +1759,16 @@ namespace SyncFrame.UI.Dex
                 for (int k = 0; k < 4; k++)
                     r.Children.Add(new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf("#24FFFFFF"), Margin = new Thickness(4, 0, 4, 0), Child = VectorIcons.Create(ics[k], 15, _t.Primary) });
                 return r;
+            }
+            if (id == "SmartStack")
+            {
+                StackPanel sp = new StackPanel { Width = 186, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new TextBlock { Text = "Smart Stack  •  1 / 4", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.2, FontWeight = FontWeights.Bold });
+                sp.Children.Add(new TextBlock { Text = DateTime.Now.ToString("HH:mm") + "  •  88%  •  RAM", Foreground = Brushes.White, FontSize = 10.6, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 3, 0, 5) });
+                StackPanel dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                for (int k = 0; k < 4; k++) dots.Children.Add(new Border { Width = k == 0 ? 14 : 5, Height = 5, CornerRadius = new CornerRadius(2.5), Margin = new Thickness(2, 0, 2, 0), Background = ThemeTokens.BrushOf(k == 0 ? _t.Primary : "#44FFFFFF") });
+                sp.Children.Add(dots);
+                return sp;
             }
             if (id == "DailyQuote")
             {

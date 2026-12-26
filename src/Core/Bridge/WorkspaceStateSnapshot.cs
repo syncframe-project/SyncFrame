@@ -35,6 +35,7 @@ namespace SyncFrame.Core.Bridge
         public string WallpaperKey { get; set; }
         public double WallpaperDim { get; set; }
         public double GlassLightIntensity { get; set; }
+        public int GlassBlurRadius { get; set; }
         public string GlassCapsuleBg { get; set; }
         public string GlassSheetBg { get; set; }
 
@@ -47,6 +48,7 @@ namespace SyncFrame.Core.Bridge
             WallpaperKey = "DEFAULT";
             WallpaperDim = 0.08;
             GlassLightIntensity = 0.75;
+            GlassBlurRadius = 24;
             GlassCapsuleBg = "#CC14111B";
             GlassSheetBg = "#E4120F18";
         }
@@ -83,6 +85,7 @@ namespace SyncFrame.Core.Bridge
         public double BatteryTempC { get; set; }
         public string ChargeSource { get; set; }
         public bool PhoneScreenOff { get; set; }
+        public bool LayoutLocked { get; set; }
         public string ThemeSkin { get; set; }
         public string DockPosition { get; set; }
         public string AudioRoute { get; set; }
@@ -100,7 +103,7 @@ namespace SyncFrame.Core.Bridge
         public WorkspaceStateSnapshot()
         {
             ProtocolVersion = "1.0";
-            AppVersion = "v0.2.1";
+            AppVersion = "v0.3.0";
             ThemeSkin = "Glass";
             DeviceModel = "Android Device";
             ConnectionState = "Idle";

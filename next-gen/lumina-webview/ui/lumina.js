@@ -284,3 +284,17 @@ if (window.chrome && window.chrome.webview) {
     } catch (_) {}
   });
 }
+
+window.syncFrameSetGlassBlur = function(px) {
+  const clamped = Math.max(0, Math.min(36, Number(px) || 24));
+  document.documentElement.style.setProperty("--glass-blur", clamped + "px");
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage(JSON.stringify({ cmd: "set_glass_blur", blur: clamped }));
+  }
+};
+window.syncFrameSetLayoutLock = function(locked) {
+  document.body.dataset.layoutLocked = locked ? "true" : "false";
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage(JSON.stringify({ cmd: "set_layout_lock", locked: !!locked }));
+  }
+};

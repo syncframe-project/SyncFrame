@@ -80,7 +80,8 @@ class WidgetHostBridge(
         val widthPx: Int,
         val heightPx: Int,
         var pendingCapture: Runnable? = null,
-        var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+        var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null,
+        var lastFrameHash: Int = 0
     )
 
     val activeWidgetCount: Int get() = activeViews.size
@@ -351,6 +352,9 @@ class WidgetHostBridge(
 
             if (pngB64 == null && allowPreviewFallback) pngB64 = captureSafePreviewBase64(entry.info)
             if (pngB64 == null) return
+            val h = pngB64.hashCode()
+            if (!allowPreviewFallback && h == entry.lastFrameHash) return
+            entry.lastFrameHash = h
 
             onSendJson(JSONObject()
                 .put("type", "widget_frame")

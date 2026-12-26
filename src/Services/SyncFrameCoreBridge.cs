@@ -72,6 +72,9 @@ namespace SyncFrame.Services
             _state.Chromatics.WallpaperDim = _cfg.DexWallpaperDim;
             _state.Chromatics.MusicSyncEnabled = _cfg.GlobalMusicColorSync;
             _state.Chromatics.GlassLightMotionEnabled = _cfg.DexGlassLightMotion;
+            _state.Chromatics.GlassLightIntensity = _cfg.DexGlassLightIntensity;
+            _state.Chromatics.GlassBlurRadius = _cfg.DexGlassBlurRadius;
+            _state.LayoutLocked = _cfg.DexLayoutLocked;
         }
 
         public void PublishState(Action<WorkspaceStateSnapshot> mutator)
@@ -201,6 +204,26 @@ namespace SyncFrame.Services
                     if (_onToggleScreenOff != null) _onToggleScreenOff();
                     res.Ok = true;
                     res.Message = "Toggled phone screen";
+                    return res;
+                }
+                if (cmd == "set_layout_lock")
+                {
+                    bool locked = obj.ContainsKey("locked") && Convert.ToBoolean(obj["locked"]);
+                    _cfg.DexLayoutLocked = locked;
+                    if (!string.IsNullOrEmpty(_cfgPath)) ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    PublishState(delegate(WorkspaceStateSnapshot s) { s.LayoutLocked = locked; });
+                    res.Ok = true;
+                    res.Message = locked ? "Desktop layout locked" : "Desktop layout unlocked";
+                    return res;
+                }
+                if (cmd == "set_glass_blur")
+                {
+                    int blur = obj.ContainsKey("blur") ? Math.Max(0, Math.Min(36, Convert.ToInt32(obj["blur"]))) : 24;
+                    _cfg.DexGlassBlurRadius = blur;
+                    if (!string.IsNullOrEmpty(_cfgPath)) ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    PublishState(delegate(WorkspaceStateSnapshot s) { s.Chromatics.GlassBlurRadius = blur; });
+                    res.Ok = true;
+                    res.Message = "Glass blur set to " + blur + "px";
                     return res;
                 }
                 if (cmd == "set_call_mode")

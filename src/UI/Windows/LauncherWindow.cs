@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -492,22 +493,55 @@ namespace SyncFrame.UI.Windows
         private void BuildHistoryChips()
         {
             _historyPanel.Children.Clear();
-            if (_cfg.History.Count == 0) { _historyPanel.Visibility = Visibility.Collapsed; return; }
-            _historyPanel.Visibility = Visibility.Visible;
-            for (int i = 0; i < _cfg.History.Count; i++)
+            int count = Math.Min(4, _cfg.History.Count);
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
             {
-                string h = _cfg.History[i];
-                string lbl = h;
-                DeviceProfileEntry prof;
-                if (_cfg.DeviceProfiles.TryGetValue(h, out prof) && !string.IsNullOrEmpty(prof.Name))
+                string addr = _cfg.History[i];
+                bool isSel = string.Equals((_txtIp.Text ?? "").Trim(), addr, StringComparison.OrdinalIgnoreCase);
+                bool isUsb = !addr.Contains(":");
+                string devModel = "";
+                if (_cfg.DeviceProfiles != null && _cfg.DeviceProfiles.ContainsKey(addr) && _cfg.DeviceProfiles[addr] != null)
                 {
-                    lbl = prof.Name + " • " + h;
+                    devModel = _cfg.DeviceProfiles[addr].Name ?? "";
                 }
-                Button chip = UiFactory.CreatePillButton(lbl, _t.SurfaceHigh, _t.OnSurface, 24, 11, 9.4);
-                chip.Margin = new Thickness(0, 0, 6, 0);
-                chip.Padding = new Thickness(9, 0, 9, 0);
-                chip.Click += delegate { _txtIp.Text = h; LuminaMotion.AnimateScalePop(chip, 1.06, 150); };
-                _historyPanel.Children.Add(chip);
+                string label = !string.IsNullOrWhiteSpace(devModel) ? devModel : addr;
+
+                StackPanel cardSp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                cardSp.Children.Add(new Border
+                {
+                    Width = 6, Height = 6, CornerRadius = new CornerRadius(3),
+                    Background = ThemeTokens.BrushOf(isSel ? _t.OkGreen : (isUsb ? _t.Primary : _t.OnSurfaceVar)),
+                    Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center
+                });
+                cardSp.Children.Add(new TextBlock
+                {
+                    Text = label,
+                    Foreground = ThemeTokens.BrushOf(isSel ? _t.OnPrimaryCont : _t.OnSurface),
+                    FontSize = 8.8, FontWeight = isSel ? FontWeights.Bold : FontWeights.Medium,
+                    MaxWidth = 104, TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                Border card = new Border
+                {
+                    Background = ThemeTokens.BrushOf(isSel ? _t.PrimaryCont : _t.SurfaceLow),
+                    BorderBrush = ThemeTokens.BrushOf(isSel ? _t.Primary : _t.WinBorder2),
+                    BorderThickness = new Thickness(isSel ? 1.1 : 0.8),
+                    CornerRadius = new CornerRadius(_t.IsGlass ? 10 : 14),
+                    Padding = new Thickness(8, 4, 9, 4),
+                    Margin = new Thickness(0, 0, 5, 0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = addr + (isUsb ? " (USB)" : " (Wi-Fi)"),
+                    Child = cardSp
+                };
+                card.MouseLeftButtonUp += delegate
+                {
+                    _txtIp.Text = addr;
+                    BuildHistoryChips();
+                };
+                _historyPanel.Children.Add(card);
             }
         }
 

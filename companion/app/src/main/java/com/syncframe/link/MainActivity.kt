@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var widPermBadge: TextView
     private lateinit var mediaPermBadge: TextView
     private lateinit var batPermBadge: TextView
+    private lateinit var callPermBadge: TextView
     private lateinit var syncNowBtn: TextView
     private lateinit var pushClipBtn: TextView
     private lateinit var sleepChip12: TextView
@@ -244,7 +245,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         })
         titleCol.addView(TextView(this).apply {
-            text = tr("Lumina Frame Companion • v0.2.1", "همراه لومینا فریم • نسخه 0.2.1")
+            text = tr("Lumina Frame Companion • v0.3.0-p4", "همراه لومینا فریم • نسخه 0.3.0-p4")
             textSize = 11.5f
             setTextColor(Color.parseColor("#94A3B8"))
         })
@@ -532,6 +533,22 @@ class MainActivity : Activity() {
                 try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Throwable) {}
             }
         })
+        permCard.addView(makeDivider())
+
+        callPermBadge = makeStatusChip()
+        permCard.addView(makeActionRow(
+            tr("Incoming Call Banner & PC Routing", "بنر تماس ورودی و پاسخ روی سیستم"),
+            tr("Shows live caller on Dynamic Bar & answers via Phone or PC Bluetooth HFP", "نمایش تماس روی داینامیک بار و پاسخ از گوشی یا سیستم (بلوتوث HFP)"),
+            callPermBadge
+        ) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS), 204)
+                } else {
+                    requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 204)
+                }
+            } catch (_: Throwable) {}
+        })
         rootLayout.addView(permCard)
 
         rootLayout.addView(makeSectionHeader(tr("PERFORMANCE & PRIVACY", "بهینه‌سازی و حریم خصوصی")))
@@ -611,7 +628,7 @@ class MainActivity : Activity() {
         rootLayout.addView(prefCard)
 
         rootLayout.addView(TextView(this).apply {
-            text = tr("100% Local ADB Bridge • Zero Cloud • SyncFrame Lumina v0.2.1", "پل کاملاً محلی ADB • بدون سرور ابری • SyncFrame Lumina v0.2.1")
+            text = tr("100% Local ADB Bridge • Zero Cloud • SyncFrame Lumina v0.3.0-p4", "پل کاملاً محلی ADB • بدون سرور ابری • SyncFrame Lumina v0.3.0-p4")
             textSize = 10.8f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER
@@ -766,6 +783,12 @@ class MainActivity : Activity() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val hasBat = pm.isIgnoringBatteryOptimizations(packageName)
         styleChip(batPermBadge, hasBat, if (hasBat) tr("Optimal", "بهینه") else tr("Allow", "مجاز"))
+
+        val hasPhoneState = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val hasAnswer = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        val hasCall = hasPhoneState && hasAnswer
+        styleChip(callPermBadge, hasCall, if (hasCall) tr("Granted", "فعال") else tr("Grant", "اعطا"))
 
         val prefs = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
         val curSleep = prefs.getInt(SyncFrameLinkService.PREF_AUTOSLEEP_SEC, 12)

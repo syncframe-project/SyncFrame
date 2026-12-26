@@ -1,8 +1,9 @@
-﻿# SyncFrame v0.2.1 Portable Release Packager (Generates GitHub Release ZIP + SHA256SUMS.txt for 1-Click Self-Updater)
+# SyncFrame v0.3.0-p4 Portable Release Packager (Release ZIP + SHA256SUMS.txt + WinGet/Scoop Hash)
+param([string]$Version = "v0.3.0-p4")
+
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path $PSScriptRoot -Parent
 $AppDir  = Join-Path $RootDir "app"
-$Version = "v0.2.1"
 $DistDir = Join-Path $RootDir "dist"
 $Stage   = Join-Path $DistDir ("SyncFrame_" + $Version)
 $ZipOut  = Join-Path $DistDir ("SyncFrame_" + $Version + "_Portable.zip")
@@ -17,6 +18,9 @@ New-Item -ItemType Directory -Path (Join-Path $Stage "app\bin") -Force | Out-Nul
 
 Copy-Item (Join-Path $RootDir "SyncFrame.exe") $Stage -Force
 Copy-Item (Join-Path $AppDir "assets\*") (Join-Path $Stage "app\assets") -Recurse -Force
+if (Test-Path (Join-Path $AppDir "plugins")) {
+    Copy-Item (Join-Path $AppDir "plugins") (Join-Path $Stage "app\plugins") -Recurse -Force
+}
 if (Test-Path (Join-Path $AppDir "bin\SyncFrameLink.apk")) {
     Copy-Item (Join-Path $AppDir "bin\SyncFrameLink.apk") (Join-Path $Stage "app\bin") -Force
 }
@@ -38,4 +42,5 @@ $sumPath = Join-Path $DistDir "SHA256SUMS.txt"
 
 Write-Host "[OK] Release ZIP : $ZipOut" -ForegroundColor Green
 Write-Host "[OK] Checksums   : $sumPath" -ForegroundColor Green
-Write-Host "Upload BOTH files to your GitHub Release so 1-Click In-App Self-Update works automatically!" -ForegroundColor Cyan
+Write-Host "[INFO] WinGet / Scoop SHA-256: $zipHash" -ForegroundColor Yellow
+Write-Host "Upload BOTH files to GitHub Releases so 1-Click Self-Update, WinGet & Scoop stay verified!" -ForegroundColor Cyan

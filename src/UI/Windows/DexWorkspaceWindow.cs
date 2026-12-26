@@ -252,6 +252,7 @@ namespace SyncFrame.UI.Windows
                 ShowToast = delegate(string msg) { ShowToast(msg, 2.4); }
             });
 
+            _widgetHost.ReloadPlugins(_baseDir);
             WireCompanionEvents();
 
             _rootGrid = new Grid();
@@ -1309,20 +1310,26 @@ namespace SyncFrame.UI.Windows
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             Grid tabSeg = new Grid();
-            tabSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            tabSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tabSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
+            tabSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
+            tabSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.90, GridUnitType.Star) });
 
-            bool isLuminaTab = (_widgetGalleryTab != "Phone");
+            bool isLuminaTab = (_widgetGalleryTab == "Lumina");
+            bool isPhoneTab = (_widgetGalleryTab == "Phone");
+            bool isPlugTab = (_widgetGalleryTab == "Plugins");
             bool compOn = _companion.IsConnected;
             int pwCnt = (compOn && _companion.AvailablePhoneWidgets != null) ? _companion.AvailablePhoneWidgets.Count : 0;
+            int plCnt = (_widgetHost.LoadedPlugins != null) ? _widgetHost.LoadedPlugins.Count : 0;
             string pwTabLbl = fa
                 ? ("ویجت‌های گوشی" + (pwCnt > 0 ? (" (" + pwCnt + ")") : ""))
                 : ("Phone Widgets" + (pwCnt > 0 ? (" (" + pwCnt + ")") : ""));
+            string plTabLbl = fa ? ("پلاگین‌ها (" + plCnt + ")") : ("Plugins (" + plCnt + ")");
 
-            Button bTabLum = UiFactory.CreatePillButton(fa ? "ویجت‌های Lumina (۲۱)" : "Lumina Widgets (21)", isLuminaTab ? _t.Primary : "Transparent", isLuminaTab ? _t.OnPrimary : _t.OnSurfaceVar, 30, isGlass ? 10 : 14, 9.6);
-            Button bTabPhn = UiFactory.CreatePillButton(pwTabLbl, !isLuminaTab ? _t.Primary : "Transparent", !isLuminaTab ? _t.OnPrimary : _t.OnSurfaceVar, 30, isGlass ? 10 : 14, 9.6);
-            Grid.SetColumn(bTabLum, 0); Grid.SetColumn(bTabPhn, 1);
-            tabSeg.Children.Add(bTabLum); tabSeg.Children.Add(bTabPhn);
+            Button bTabLum = UiFactory.CreatePillButton(fa ? "ویجت‌های Lumina (۲۱)" : "Lumina Widgets (21)", isLuminaTab ? _t.Primary : "Transparent", isLuminaTab ? _t.OnPrimary : _t.OnSurfaceVar, 30, isGlass ? 10 : 14, 9.3);
+            Button bTabPhn = UiFactory.CreatePillButton(pwTabLbl, isPhoneTab ? _t.Primary : "Transparent", isPhoneTab ? _t.OnPrimary : _t.OnSurfaceVar, 30, isGlass ? 10 : 14, 9.3);
+            Button bTabPlg = UiFactory.CreatePillButton(plTabLbl, isPlugTab ? _t.Primary : "Transparent", isPlugTab ? _t.OnPrimary : _t.OnSurfaceVar, 30, isGlass ? 10 : 14, 9.3);
+            Grid.SetColumn(bTabLum, 0); Grid.SetColumn(bTabPhn, 1); Grid.SetColumn(bTabPlg, 2);
+            tabSeg.Children.Add(bTabLum); tabSeg.Children.Add(bTabPhn); tabSeg.Children.Add(bTabPlg);
 
             Border segBorder = new Border
             {
@@ -1525,19 +1532,99 @@ namespace SyncFrame.UI.Windows
                 return pSp;
             };
 
+            Func<UIElement> buildPluginsTab = delegate
+            {
+                _widgetHost.ReloadPlugins(_baseDir);
+                StackPanel pSp = new StackPanel();
+                DockPanel hdrP = new DockPanel { Margin = new Thickness(2, 0, 2, 8) };
+                Button bOpenDir = UiFactory.CreatePillButton(fa ? "باز کردن پوشه پلاگین‌ها ↗" : "Open Plugins Folder ↗", _t.PrimaryCont, _t.OnPrimaryCont, 26, 9, 8.6);
+                bOpenDir.Padding = new Thickness(10, 0, 10, 0);
+                bOpenDir.Click += delegate
+                {
+                    string dir = WidgetPluginService.GetUserPluginsDirectory(_baseDir);
+                    try { Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true }); } catch { }
+                };
+                DockPanel.SetDock(bOpenDir, Dock.Right);
+                hdrP.Children.Add(bOpenDir);
+                hdrP.Children.Add(new TextBlock { Text = fa ? "پلاگین‌های ویجت سفارشی (JSON)" : "Community Widget Plugins (JSON)", Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 11.4, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+                pSp.Children.Add(hdrP);
+
+                pSp.Children.Add(new TextBlock
+                {
+                    Text = fa ? "هر فایل .json ویجت را در پوشه پلاگین‌ها قرار بده تا بدون کدنویسی به دسکتاپ Lumina اضافه شود." : "Drop any custom .json widget definition in the Plugins folder to pin it onto Lumina DeX.",
+                    Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 8)
+                });
+
+                List<WidgetPluginDefinition> plugs = _widgetHost.LoadedPlugins;
+                if (plugs == null || plugs.Count == 0)
+                {
+                    pSp.Children.Add(new TextBlock { Text = fa ? "هیچ پلاگینی یافت نشد." : "No JSON widget plugins found.", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, Margin = new Thickness(6, 14, 6, 14) });
+                    return pSp;
+                }
+
+                WrapPanel pg = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                for (int i = 0; i < plugs.Count; i++)
+                {
+                    WidgetPluginDefinition def = plugs[i];
+                    DexWidgetConfig wc = _cfg.GetWidgetConfig(def.Id);
+                    bool act = (wc != null && wc.Visible);
+                    DockPanel row = new DockPanel();
+                    TextBlock badge = new TextBlock { Text = act ? "✓" : "+", Foreground = ThemeTokens.BrushOf(act ? _t.OnPrimary : _t.OnSurfaceVar), FontSize = 11.0, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                    Border pill = new Border { Width = 23, Height = 23, CornerRadius = new CornerRadius(11.5), Background = ThemeTokens.BrushOf(act ? _t.OkGreen : "#28FFFFFF"), Child = badge };
+                    DockPanel.SetDock(pill, Dock.Right);
+                    row.Children.Add(pill);
+
+                    StackPanel meta = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 6, 0) };
+                    meta.Children.Add(new TextBlock { Text = def.Title, Foreground = Brushes.White, FontSize = 10.4, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis });
+                    meta.Children.Add(new TextBlock { Text = def.Subtitle + "  •  " + def.Items.Count + " items", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.2, TextTrimming = TextTrimming.CharacterEllipsis });
+                    row.Children.Add(meta);
+
+                    Border card = new Border
+                    {
+                        Width = 252, Margin = new Thickness(5), Padding = new Thickness(11, 10, 11, 10),
+                        CornerRadius = new CornerRadius(isGlass ? 15 : 19),
+                        Background = ThemeTokens.BrushOf(act ? ColorMath.SetAlpha(_t.Primary, "28") : _t.SurfaceCont),
+                        BorderBrush = ThemeTokens.BrushOf(act ? _t.Primary : "#2CFFFFFF"),
+                        BorderThickness = new Thickness(act ? 1.25 : 0.9), Cursor = Cursors.Hand, Child = row
+                    };
+                    LuminaMotion.AttachInteractiveSpring(card, 1.022, 0.97);
+                    card.MouseLeftButtonUp += delegate
+                    {
+                        if (wc == null) return;
+                        wc.Visible = !wc.Visible;
+                        bool on = wc.Visible;
+                        pill.Background = ThemeTokens.BrushOf(on ? _t.OkGreen : "#28FFFFFF");
+                        badge.Text = on ? "✓" : "+";
+                        badge.Foreground = ThemeTokens.BrushOf(on ? _t.OnPrimary : _t.OnSurfaceVar);
+                        card.Background = ThemeTokens.BrushOf(on ? ColorMath.SetAlpha(_t.Primary, "28") : _t.SurfaceCont);
+                        card.BorderBrush = ThemeTokens.BrushOf(on ? _t.Primary : "#2CFFFFFF");
+                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                        RebuildDesktopCanvas(false);
+                    };
+                    pg.Children.Add(card);
+                }
+                pSp.Children.Add(new ScrollViewer { MaxHeight = 310, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = pg });
+                return pSp;
+            };
+
             Action<bool> renderActiveTab = delegate(bool anim)
             {
-                bool lum = (_widgetGalleryTab != "Phone");
+                bool lum = (_widgetGalleryTab == "Lumina");
+                bool phn = (_widgetGalleryTab == "Phone");
+                bool plg = (_widgetGalleryTab == "Plugins");
                 bTabLum.Background = ThemeTokens.BrushOf(lum ? _t.Primary : "Transparent");
                 bTabLum.Foreground = ThemeTokens.BrushOf(lum ? _t.OnPrimary : _t.OnSurfaceVar);
-                bTabPhn.Background = ThemeTokens.BrushOf(!lum ? _t.Primary : "Transparent");
-                bTabPhn.Foreground = ThemeTokens.BrushOf(!lum ? _t.OnPrimary : _t.OnSurfaceVar);
-                bodyHost.Child = lum ? _widgetHost.BuildWidgetGalleryContent(_widgetSearchText) : buildPhoneWidgetsTab();
+                bTabPhn.Background = ThemeTokens.BrushOf(phn ? _t.Primary : "Transparent");
+                bTabPhn.Foreground = ThemeTokens.BrushOf(phn ? _t.OnPrimary : _t.OnSurfaceVar);
+                bTabPlg.Background = ThemeTokens.BrushOf(plg ? _t.Primary : "Transparent");
+                bTabPlg.Foreground = ThemeTokens.BrushOf(plg ? _t.OnPrimary : _t.OnSurfaceVar);
+                bodyHost.Child = lum ? _widgetHost.BuildWidgetGalleryContent(_widgetSearchText) : (phn ? buildPhoneWidgetsTab() : buildPluginsTab());
                 if (anim) LuminaMotion.AnimateSheetContentSwap(bodyHost, 160);
             };
 
             bTabLum.Click += delegate { if (_widgetGalleryTab != "Lumina") { _widgetGalleryTab = "Lumina"; renderActiveTab(true); } };
             bTabPhn.Click += delegate { if (_widgetGalleryTab != "Phone") { _widgetGalleryTab = "Phone"; renderActiveTab(true); } };
+            bTabPlg.Click += delegate { if (_widgetGalleryTab != "Plugins") { _widgetGalleryTab = "Plugins"; renderActiveTab(true); } };
 
             txtWidSearch.TextChanged += delegate
             {

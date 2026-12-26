@@ -107,7 +107,7 @@ namespace SyncFrame.Core.Bridge
         public WorkspaceStateSnapshot()
         {
             ProtocolVersion = "1.0";
-            AppVersion = "v0.3.0-p3";
+            AppVersion = "v0.3.0-p4";
             ThemeSkin = "Glass";
             DeviceModel = "Android Device";
             ConnectionState = "Idle";

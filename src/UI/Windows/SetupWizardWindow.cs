@@ -5,7 +5,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using SyncFrame.Core.Adb;
+using SyncFrame.Core.Device;
 using SyncFrame.Core.Models;
+using SyncFrame.Services;
 using SyncFrame.UI.Theme;
 
 namespace SyncFrame.UI.Windows
@@ -18,8 +20,11 @@ namespace SyncFrame.UI.Windows
         private readonly ThemeTokens _t;
         private readonly Button _tabUsb;
         private readonly Button _tabPair;
+        private readonly Button _tabHealth;
         private readonly StackPanel _panelUsb;
         private readonly StackPanel _panelPair;
+        private readonly StackPanel _panelHealth;
+        private readonly TextBlock _txtHealthReport;
         private readonly TextBox _txtPort;
         private readonly TextBox _txtPairAddr;
         private readonly TextBox _txtPairCode;
@@ -69,15 +74,21 @@ namespace SyncFrame.UI.Windows
             tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
             tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _tabUsb = UiFactory.CreatePillButton(AppStrings.Get(lang, "WizTabUsb"), _t.Primary, _t.OnPrimary, 30, 10, 10.2);
-            _tabPair = UiFactory.CreatePillButton(AppStrings.Get(lang, "WizTabPair"), "Transparent", _t.OnSurfaceVar, 30, 10, 10.2);
-            _tabUsb.Click += delegate { SwitchTab(false); };
-            _tabPair.Click += delegate { SwitchTab(true); };
+            _tabUsb = UiFactory.CreatePillButton(AppStrings.Get(lang, "WizTabUsb"), _t.Primary, _t.OnPrimary, 30, 10, 9.6);
+            _tabPair = UiFactory.CreatePillButton(AppStrings.Get(lang, "WizTabPair"), "Transparent", _t.OnSurfaceVar, 30, 10, 9.6);
+            _tabHealth = UiFactory.CreatePillButton((lang == "FA") ? "بررسی و بلوتوث" : "Health & BT", "Transparent", _t.OnSurfaceVar, 30, 10, 9.6);
+            _tabUsb.Click += delegate { SwitchTab(0); };
+            _tabPair.Click += delegate { SwitchTab(1); };
+            _tabHealth.Click += delegate { SwitchTab(2); };
             Grid.SetColumn(_tabUsb, 0);
             Grid.SetColumn(_tabPair, 2);
+            Grid.SetColumn(_tabHealth, 4);
             tabGrid.Children.Add(_tabUsb);
             tabGrid.Children.Add(_tabPair);
+            tabGrid.Children.Add(_tabHealth);
             root.Children.Add(new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 10), Child = tabGrid });
 
             // Panel 1: USB -> Wi-Fi
@@ -141,6 +152,45 @@ namespace SyncFrame.UI.Windows
             _panelPair.Children.Add(pairRow);
             root.Children.Add(_panelPair);
 
+            // Panel 3: Phase 4 Zero-Friction Health, HyperOS & Bluetooth HFP Onboarding Check
+            _panelHealth = new StackPanel { Visibility = Visibility.Collapsed };
+            _panelHealth.Children.Add(new TextBlock
+            {
+                Text = (lang == "FA")
+                    ? "بررسی خودکار پیش‌نیازها (ADB، Scrcpy، مجوز HyperOS، اپ SyncFrame Link و بلوتوث تماس سیستم):"
+                    : "1-Click readiness check for ADB, scrcpy, HyperOS USB Input, SyncFrame Link APK & PC Bluetooth HFP:",
+                Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
+                FontSize = 9.8, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 8)
+            });
+            _txtHealthReport = new TextBlock
+            {
+                Text = (lang == "FA") ? "برای شروع تست روی دکمه زیر کلیک کن." : "Click Run Readiness Check below to inspect your setup.",
+                Foreground = ThemeTokens.BrushOf(_t.OnSurface),
+                FontSize = 9.6, TextWrapping = TextWrapping.Wrap, LineHeight = 17
+            };
+            _panelHealth.Children.Add(new Border
+            {
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
+                BorderThickness = new Thickness(0.85),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = new Thickness(0, 0, 0, 9),
+                Child = _txtHealthReport
+            });
+            Grid hBtns = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            hBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            hBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Button bRunChk = UiFactory.CreatePillButton((lang == "FA") ? "اجرای بررسی سیستم" : "Run Readiness Check", _t.Primary, _t.OnPrimary, 33, 11, 9.6);
+            bRunChk.Click += delegate { RunOnboardingHealthCheck(); };
+            Button bOpenBt = UiFactory.CreatePillButton((lang == "FA") ? "اتصال بلوتوث تماس (HFP) ↗" : "Pair Bluetooth (HFP) ↗", _t.PrimaryCont, _t.OnPrimaryCont, 33, 11, 9.6);
+            bOpenBt.Click += delegate { CallRoutingService.OpenWindowsBluetoothSettings(); };
+            Grid.SetColumn(bRunChk, 0); Grid.SetColumn(bOpenBt, 2);
+            hBtns.Children.Add(bRunChk); hBtns.Children.Add(bOpenBt);
+            _panelHealth.Children.Add(hBtns);
+            root.Children.Add(_panelHealth);
+
             // HyperOS / MIUI explicit reminder
             root.Children.Add(new Border
             {
@@ -162,19 +212,57 @@ namespace SyncFrame.UI.Windows
             Closed += delegate { StopMdns(); };
         }
 
-        private void SwitchTab(bool wirelessPair)
+        private void SwitchTab(int tabIdx)
         {
-            _panelUsb.Visibility = wirelessPair ? Visibility.Collapsed : Visibility.Visible;
-            _panelPair.Visibility = wirelessPair ? Visibility.Visible : Visibility.Collapsed;
+            _panelUsb.Visibility = (tabIdx == 0) ? Visibility.Visible : Visibility.Collapsed;
+            _panelPair.Visibility = (tabIdx == 1) ? Visibility.Visible : Visibility.Collapsed;
+            _panelHealth.Visibility = (tabIdx == 2) ? Visibility.Visible : Visibility.Collapsed;
 
-            _tabUsb.Background = ThemeTokens.BrushOf(wirelessPair ? "Transparent" : _t.Primary);
-            _tabUsb.Foreground = ThemeTokens.BrushOf(wirelessPair ? _t.OnSurfaceVar : _t.OnPrimary);
-            _tabPair.Background = ThemeTokens.BrushOf(wirelessPair ? _t.Primary : "Transparent");
-            _tabPair.Foreground = ThemeTokens.BrushOf(wirelessPair ? _t.OnPrimary : _t.OnSurfaceVar);
+            _tabUsb.Background = ThemeTokens.BrushOf((tabIdx == 0) ? _t.Primary : "Transparent");
+            _tabUsb.Foreground = ThemeTokens.BrushOf((tabIdx == 0) ? _t.OnPrimary : _t.OnSurfaceVar);
+            _tabPair.Background = ThemeTokens.BrushOf((tabIdx == 1) ? _t.Primary : "Transparent");
+            _tabPair.Foreground = ThemeTokens.BrushOf((tabIdx == 1) ? _t.OnPrimary : _t.OnSurfaceVar);
+            _tabHealth.Background = ThemeTokens.BrushOf((tabIdx == 2) ? _t.Primary : "Transparent");
+            _tabHealth.Foreground = ThemeTokens.BrushOf((tabIdx == 2) ? _t.OnPrimary : _t.OnSurfaceVar);
 
-            if (wirelessPair) StartQrAndMdns();
+            if (tabIdx == 1) StartQrAndMdns();
             else StopMdns();
+            if (tabIdx == 2) RunOnboardingHealthCheck();
             GlassWindowHelper.RefreshClip(this, _t.CardRadius);
+        }
+
+        private void RunOnboardingHealthCheck()
+        {
+            bool fa = (_cfg.Lang == "FA");
+            _txtHealthReport.Text = fa ? "در حال بررسی پیش‌نیازها..." : "Checking binaries & phone readiness...";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool binsOk = _adb.HasRequiredBinaries;
+                List<DiscoveredDevice> devs = _adb.ListDevices();
+                string devLine = (devs.Count > 0)
+                    ? ("✓ " + (fa ? "دستگاه متصل: " : "Device detected: ") + devs[0].DisplayText)
+                    : ("○ " + (fa ? "هنوز گوشی متصل نیست (از تب USB یا QR وصل کن)" : "No phone connected yet (use USB or QR tab)"));
+                string hyperLine = "";
+                if (devs.Count > 0)
+                {
+                    DeviceProfiler prof = new DeviceProfiler(_adb);
+                    DeviceCapabilities caps = prof.ProbeDevice(devs[0].Address, true);
+                    if (caps.IsHyperOS)
+                    {
+                        hyperLine = caps.AdbInputOk
+                            ? ("\n✓ " + (fa ? "مجوز HyperOS (USB Debugging Security): فعال" : "HyperOS USB Debugging (Security): Enabled"))
+                            : ("\n⚠ " + (fa ? "مجوز HyperOS غیرفعال است — در Developer Options فعالش کن" : "HyperOS Security Settings disabled — enable in Developer Options"));
+                    }
+                }
+                string report =
+                    (binsOk ? "✓ " : "✖ ") + (fa ? "ابزارهای ADB و Scrcpy: " : "ADB & scrcpy Binaries: ") + (binsOk ? (fa ? "آماده" : "Ready") : (fa ? "نیازمند دانلود" : "Missing")) + "\n" +
+                    devLine + hyperLine + "\n" +
+                    "ℹ " + (fa ? "برای پاسخ به تماس روی سیستم، گوشی را یک بار با بلوتوث ویندوز جفت کن." : "Pair your phone once via Windows Bluetooth for two-way PC call audio (HFP).");
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _txtHealthReport.Text = report;
+                }));
+            });
         }
 
         private void StartQrAndMdns()

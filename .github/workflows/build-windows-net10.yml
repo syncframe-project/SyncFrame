@@ -1,4 +1,4 @@
-﻿name: Build SyncFrame v0.3.0 (.NET 10 LTS + WebView2)
+name: Build SyncFrame v0.3.0 (.NET 10 LTS + WebView2)
 
 on:
   workflow_dispatch:

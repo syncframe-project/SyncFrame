@@ -1,4 +1,4 @@
-﻿package com.syncframe.link
+package com.syncframe.link
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -91,7 +91,6 @@ class SyncFrameLinkService : Service() {
         @Volatile var connectedSinceMs: Long = 0L
         @Volatile var lastHeartbeatMs: Long = 0L
         @Volatile var onStateChanged: (() -> Unit)? = null
-        @Volatile private var activeInstance: SyncFrameLinkService? = null
 
         private const val PORT = 27189
         private const val CH_STATUS = "syncframe_link_status"
@@ -416,7 +415,7 @@ class SyncFrameLinkService : Service() {
                 } catch (_: Throwable) { 23 }
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.3.0-p3")
+                    put("version", "0.3.0-p4")
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())
@@ -887,6 +886,7 @@ class SyncFrameLinkService : Service() {
         lastPushedBatSig = ""
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     private fun executeCallControl(action: String, route: String) {
         try {

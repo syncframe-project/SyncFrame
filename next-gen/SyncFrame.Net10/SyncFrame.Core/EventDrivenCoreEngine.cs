@@ -1,4 +1,4 @@
-﻿using System.Net.Sockets;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
@@ -45,7 +45,7 @@ public sealed class EventDrivenCoreEngine
     {
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.3.0-p3",
+            AppVersion: "v0.3.0-p4",
             Target: "",
             Connected: false,
             IsUsb: false,

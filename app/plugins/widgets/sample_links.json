@@ -1,0 +1,21 @@
+{
+  "id": "plugin_quick_links",
+  "title": "Dev Quick Links",
+  "subtitle": "Community JSON Widget Plugin",
+  "icon": "Sparkles",
+  "width": 256,
+  "items": [
+    {
+      "label": "SyncFrame GitHub",
+      "url": "https://github.com/syncframe-project/SyncFrame"
+    },
+    {
+      "label": "Google Translate",
+      "url": "https://translate.google.com"
+    },
+    {
+      "label": "Perplexity AI",
+      "url": "https://www.perplexity.ai"
+    }
+  ]
+}

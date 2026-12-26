@@ -1,9 +1,9 @@
-﻿# SyncFrame Next-Gen v0.3.0-p3 Integrity, Build & Test Verifier
+# SyncFrame Next-Gen v0.3.0-p4 Integrity, Build & Test Verifier
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path $PSScriptRoot -Parent
 $AppDir  = Join-Path $RootDir "app"
 
-Write-Host "=== SyncFrame Next-Gen v0.3.0-p3 Verification ===" -ForegroundColor Cyan
+Write-Host "=== SyncFrame Next-Gen v0.3.0-p4 Verification ===" -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot "Build.ps1")
 
 $targets = @(

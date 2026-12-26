@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+PackageIdentifier: SyncFrame.SyncFrame
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: SyncFrame Project
+PublisherUrl: https://github.com/syncframe-project/SyncFrame
+PublisherSupportUrl: https://github.com/syncframe-project/SyncFrame/issues
+PackageName: SyncFrame
+PackageUrl: https://github.com/syncframe-project/SyncFrame
+License: MIT
+LicenseUrl: https://github.com/syncframe-project/SyncFrame/blob/main/LICENSE
+ShortDescription: Zero-install Android-to-Windows DeX workspace, Mirror, Audio Studio, Live Lyrics & Companion Suite.
+Tags:
+  - android
+  - scrcpy
+  - adb
+  - dex
+  - phone-link
+  - mirror
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: SyncFrame.exe
+    PortableCommandAlias: syncframe
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/syncframe-project/SyncFrame/releases/download/v0.3.0/SyncFrame_v0.3.0_Portable.zip
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_BUILD_PORTABLE_ZIP
+ManifestType: singleton
+ManifestVersion: 1.6.0

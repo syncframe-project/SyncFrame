@@ -65,7 +65,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 25;
+        public const int ExpectedCompanionVersionCode = 26;
         public const string CompanionPackage = "com.syncframe.link";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 

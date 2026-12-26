@@ -131,6 +131,8 @@ namespace SyncFrame.UI.Dex
         private TextBlock _pcUptimeTxt;
 
         private int _quoteIdx = 0;
+        private List<WidgetPluginDefinition> _loadedPlugins = new List<WidgetPluginDefinition>();
+        public List<WidgetPluginDefinition> LoadedPlugins { get { return _loadedPlugins; } }
         private int _smartStackPage = 0;
         private TextBlock _ssTitle;
         private TextBlock _ssBig;
@@ -310,7 +312,16 @@ namespace SyncFrame.UI.Dex
                 case "QuickLauncher":    return BuildQuickLauncherWidget(fa);
                 case "DailyQuote":       return BuildDailyQuoteWidget(fa);
                 case "SmartStack":       return BuildSmartStackWidget(fa);
-                default:                 return null;
+                default:
+                    if (!string.IsNullOrEmpty(wc.Id) && wc.Id.StartsWith("plugin_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        for (int i = 0; i < _loadedPlugins.Count; i++)
+                        {
+                            if (string.Equals(_loadedPlugins[i].Id, wc.Id, StringComparison.OrdinalIgnoreCase))
+                                return BuildPluginWidget(_loadedPlugins[i], fa);
+                        }
+                    }
+                    return null;
             }
         }
 
@@ -1478,6 +1489,62 @@ namespace SyncFrame.UI.Dex
             };
             RefreshSmartStackView();
             return wrap;
+        }
+
+        public void ReloadPlugins(string appBaseDir)
+        {
+            _loadedPlugins = WidgetPluginService.LoadAllPlugins(appBaseDir);
+            if (_cfg != null && _cfg.DexWidgets != null)
+            {
+                for (int i = 0; i < _loadedPlugins.Count; i++)
+                {
+                    WidgetPluginDefinition p = _loadedPlugins[i];
+                    if (_cfg.GetWidgetConfig(p.Id) == null)
+                    {
+                        _cfg.DexWidgets.Add(new DexWidgetConfig { Id = p.Id, Visible = false, X = 234 + (i * 18), Y = 120 + (i * 18) });
+                    }
+                }
+            }
+        }
+
+        private FrameworkElement BuildPluginWidget(WidgetPluginDefinition def, bool fa)
+        {
+            StackPanel sp = new StackPanel { Width = Math.Max(180.0, Math.Min(340.0, def.Width)) };
+            StackPanel hdrRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 5) };
+            Border icoHost = new Border { Margin = new Thickness(0, 0, 6, 0), Child = VectorIcons.Create(string.IsNullOrEmpty(def.Icon) ? "Sparkles" : def.Icon, 12.5, _t.Primary) };
+            _liveAccentIcons.Add(new LiveAccentIconSlot { Host = icoHost, IconKey = string.IsNullOrEmpty(def.Icon) ? "Sparkles" : def.Icon, Size = 12.5, UseOnPrimary = false });
+            hdrRow.Children.Add(icoHost);
+            TextBlock hTxt = new TextBlock { Text = def.Title, Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 10.4, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
+            _liveAccentHeaders.Add(hTxt);
+            hdrRow.Children.Add(hTxt);
+            sp.Children.Add(hdrRow);
+
+            if (!string.IsNullOrEmpty(def.Subtitle))
+            {
+                sp.Children.Add(new TextBlock { Text = def.Subtitle, Foreground = ThemeTokens.BrushOf("#B8CBD5E1"), FontSize = 8.4, Margin = new Thickness(0, 0, 0, 6), TextTrimming = TextTrimming.CharacterEllipsis });
+            }
+
+            if (def.Items != null)
+            {
+                for (int i = 0; i < def.Items.Count; i++)
+                {
+                    WidgetPluginLinkItem it = def.Items[i];
+                    Button b = UiFactory.CreatePillButton(it.Label + (string.IsNullOrEmpty(it.Url) ? "" : " ↗"), "#22FFFFFF", "#FFF8FAFF", 26, 9, 9.2);
+                    b.HorizontalContentAlignment = HorizontalAlignment.Left;
+                    b.Padding = new Thickness(9, 0, 9, 0);
+                    b.Margin = new Thickness(0, 0, 0, 4);
+                    string targetUrl = it.Url;
+                    b.Click += delegate
+                    {
+                        if (WidgetPluginService.IsSafeExternalUrl(targetUrl))
+                        {
+                            try { Process.Start(new ProcessStartInfo(targetUrl) { UseShellExecute = true }); } catch { }
+                        }
+                    };
+                    sp.Children.Add(b);
+                }
+            }
+            return WrapLuminaWidget(sp, 22.0, new Thickness(13, 10, 13, 9));
         }
 
         private FrameworkElement BuildDailyQuoteWidget(bool fa)

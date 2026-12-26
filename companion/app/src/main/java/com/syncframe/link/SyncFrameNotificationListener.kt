@@ -88,7 +88,7 @@ class SyncFrameNotificationListener : NotificationListenerService() {
                         Notification.CATEGORY_NAVIGATION,
                         Notification.CATEGORY_PROGRESS,
                         Notification.CATEGORY_CALL,
-                        Notification.CATEGORY_STOPWATCH,
+                        "stopwatch",
                         Notification.CATEGORY_ALARM
                     )))
 

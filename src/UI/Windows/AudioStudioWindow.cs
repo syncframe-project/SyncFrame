@@ -488,7 +488,7 @@ namespace SyncFrame.UI.Windows
             _txtVolHud = new TextBlock { Text = "🔊 78%", Foreground = Brushes.White, FontSize = 13, FontWeight = FontWeights.Bold };
             _volHud = new Border
             {
-                Background = ThemeTokens.BrushOf("#CC0A0E1A"),
+                Background = ThemeTokens.BrushOf(_t.GlassCapsuleBg),
                 CornerRadius = new CornerRadius(14),
                 Padding = new Thickness(14, 7, 14, 7),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -1410,7 +1410,7 @@ namespace SyncFrame.UI.Windows
             bool fav = IsCurrentTrackFavorited();
             if (_btnFav != null)
             {
-                _btnFav.Background = ThemeTokens.BrushOf(fav ? "#CCBE123C" : "#960A0E1A");
+                _btnFav.Background = ThemeTokens.BrushOf(fav ? "#CCBE123C" : _t.SurfaceElevated);
                 _btnFav.Content = VectorIcons.Create("Heart", 14, fav ? "#FFFFE4E6" : "#FFFFFFFF");
             }
         }

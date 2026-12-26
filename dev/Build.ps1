@@ -1,4 +1,4 @@
-﻿# SyncFrame Next-Gen (v0.3.0 — Lumina v2 Phase 2) Zero-VS Native C# WPF Builder & Test Runner
+﻿# SyncFrame Next-Gen (v0.3.0-p3 — Phase 3 Ecosystem) Zero-VS Native C# WPF Builder & Test Runner
 param([switch]$SkipTests)
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +40,7 @@ $audioFiles = @(Get-ChildItem (Join-Path $SrcDir "Audio")    -Filter "*.cs" -Rec
 $uiFiles    = @(Get-ChildItem (Join-Path $SrcDir "UI")       -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
 $allAppSrc  = $coreFiles + $svcFiles + $audioFiles + $uiFiles
 
-Write-Host "=== Building SyncFrame v0.3.0 (Native C# WPF, $($allAppSrc.Count) source files) ===" -ForegroundColor Cyan
+Write-Host "=== Building SyncFrame v0.3.0-p3 (Native C# WPF, $($allAppSrc.Count) source files) ===" -ForegroundColor Cyan
 
 $asmInfo = Join-Path $env:TEMP ("SyncFrameAsm_" + [Guid]::NewGuid().ToString("N") + ".cs")
 try {
@@ -49,8 +49,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("SyncFrame")]
 [assembly: AssemblyProduct("SyncFrame")]
 [assembly: AssemblyDescription("Next-Gen Zero-Install Android to Windows Companion Suite")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.3.0.3")]
+[assembly: AssemblyFileVersion("0.3.0.3")]
 '@
     [IO.File]::WriteAllText($asmInfo, $asmSrc, [Text.Encoding]::UTF8)
 

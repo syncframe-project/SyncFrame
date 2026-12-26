@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.1 (2026-12-25) — Lumina Frame Unified Redesign, Distinct Skins & Companion Polish (281 Compiled Unit Tests)
+## v0.2.1 (2026-12-25) — Lumina Frame Unified Redesign, Distinct Skins & Companion Polish (289 Compiled Unit Tests)
 ### Major Highlights & Fixes
 - **Upgraded Crystal Glass Wallpapers + Exact Contour Masks (`app/assets/`):**
   - Replaced **SyncFrame Glass Logo** (`dex_wp_logo.png`) with the complete multi-wave crystal sculpture and **Crystal Rose** (`dex_wp_rose.jpg`) with a full-bloom open crystal rose (petals only, no stem/leaves), both paired with zero-border contour emission masks matching the Peacock & Swan Feathers and Crystal Owl aesthetic.
@@ -34,7 +34,7 @@
   - Softened `LuminaGlassAtmosphere` music emission levels (`0.46` / `0.28`) so wallpaper crystal details remain razor-sharp during playback.
   - Added session app tracking in `AppHandoffService` to cleanly remove DeX-launched apps from phone Recents upon disconnect (keeping them untouched while connected).
   - Eliminated UI lag bottlenecks via GPU `BitmapCache`, `RenderingBias.Performance` shadows, interaction-busy atmosphere pausing, shadow-free App Drawer tiles, and coalesced icon-batch refreshes.
-- **250 Compiled C# Unit Tests Passing (`281 Passed, 0 Failed`).**
+- **250 Compiled C# Unit Tests Passing (`289 Passed, 0 Failed`).**
 
 ## v0.2.0 (2026-12-24) — Lumina Frame Final Release (Stage 5 Complete — 222 Compiled Unit Tests)
 ### Major Highlights & Fixes

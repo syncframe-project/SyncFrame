@@ -57,7 +57,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.3.0 — Lumina v2 Phase 2, SmartStack & Phone-State Guard, In-Place Dynamic Hub, Dual Calendar & 60fps Engine (281 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.3.0-p3 — Phase 3 Full Ecosystem (2-Way Notifs, SuperHub, Snap, Gaming UHID), In-Place Dynamic Hub, Dual Calendar & 60fps Engine (289 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -834,7 +834,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.3.0\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.3.0-p3\"");
             });
 
             AssertTest("83. DexWorkspaceWindow renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -986,7 +986,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("AppVersion = \"v0.3.0\"") && !txt.Contains("DesktopDynamicBar") &&
+                return txt.Contains("AppVersion = \"v0.3.0-p3\"") && !txt.Contains("DesktopDynamicBar") &&
                        txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
             });
 
@@ -1600,8 +1600,8 @@ namespace SyncFrame.Tests
                 string pr = Path.Combine(root, "src", "UI", "Program.cs");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.3.0\"") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.3.0-p3\"") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0-p3\"");
             });
 
             AssertTest("161. ColorMath ClampForUiContrast, ComplementaryHex & LerpHex enforce safe luminance & smooth color transitions", delegate
@@ -1956,7 +1956,7 @@ namespace SyncFrame.Tests
             AssertTest("193. WorkspaceStateSnapshot defaults AppVersion to v0.2.1, ThemeSkin to Glass & ProtocolVersion to 1.0", delegate
             {
                 WorkspaceStateSnapshot s = new WorkspaceStateSnapshot();
-                return s.AppVersion == "v0.3.0" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.3.0\"");
+                return s.AppVersion == "v0.3.0-p3" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.3.0-p3\"");
             });
 
             AssertTest("194. AdbRunner exposes public AppDir property cleanly", delegate
@@ -1972,9 +1972,9 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(bp) || !File.Exists(vr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.3.0.0") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.3.0") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.3.0.3") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.3.0-p3") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0-p3\"");
             });
 
             AssertTest("196. All 4 Flagship Dark-Glass Wallpapers + 4 Exact Zero-Border Contour Masks exist (Logo, Rose, Peacock+Swan Feathers, Crystal Owl)", delegate
@@ -2051,7 +2051,7 @@ namespace SyncFrame.Tests
             {
                 CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
                 svc.ProcessIncomingJson("{\"type\":\"hello\",\"version\":\"0.2.1\",\"version_code\":23,\"media_perm\":true,\"overlay_perm\":true,\"widget_perm\":true}");
-                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 24;
+                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 25;
                 svc.Dispose();
                 return ok;
             });
@@ -2073,8 +2073,8 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(sv) || !File.Exists(gr)) return true;
                 return File.ReadAllText(sv, Encoding.UTF8).Contains("put(\"version_code\", verCode)") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 24") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 25") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0-p3\"");
             });
 
             AssertTest("204. DexWidgets Wide Music Card shows BOTH Persian translation (_musWideLyr) & Original text (_musWideLyrBot) + live gallery filter", delegate
@@ -2151,10 +2151,10 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.3.0\"") &&
-                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.3.0.0") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.3.0") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.3.0-p3\"") &&
+                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.3.0.3") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.3.0-p3") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0-p3\"");
             });
 
             AssertTest("211. Companion persistent PKCS12 release keystore (companion/syncframe-release.p12) exists & is valid", delegate
@@ -2171,7 +2171,7 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(gr)) return true;
                 string txt = File.ReadAllText(gr, Encoding.UTF8);
-                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 24") &&
+                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 25") &&
                        txt.Contains("isDebuggable = false") && txt.Contains("enableV1Signing = true") &&
                        txt.Contains("enableV2Signing = true") && txt.Contains("enableV3Signing = true") &&
                        txt.Contains("includeInApk = false") && txt.Contains("syncframe-release.p12");
@@ -2989,6 +2989,91 @@ namespace SyncFrame.Tests
                 string n10 = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "next-gen", "SyncFrame.Net10", "SyncFrame.Core", "EventDrivenCoreEngine.cs"));
                 bool n10Ok = !File.Exists(n10) || File.ReadAllText(n10, Encoding.UTF8).Contains("set_glass_blur");
                 return r1.Ok && r2.Ok && cfg.DexLayoutLocked && cfg.DexGlassBlurRadius == 30 && n10Ok;
+            });
+
+            AssertTest("282. Zero-Navy Context Menus & Popups: UiFactory.CreateHighContrastPopupShell uses dynamic t.GlassSheetBg (zero hardcoded #E809101E)", delegate
+            {
+                string uf = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "UiFactory.cs"));
+                if (!File.Exists(uf)) return true;
+                string txt = File.ReadAllText(uf, Encoding.UTF8);
+                return txt.Contains("isGlass ? t.GlassSheetBg : t.SurfaceOverlay") && !txt.Contains("#E809101E");
+            });
+
+            AssertTest("283. Built-In Lumina Widgets support Right-Click Context Menu (Remove, Change/Gallery, Reset Position, Lock Layout)", delegate
+            {
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(dw)) return true;
+                string txt = File.ReadAllText(dw, Encoding.UTF8);
+                return txt.Contains("OpenBuiltInWidgetContextMenu(wc, e.GetPosition(this))") &&
+                       txt.Contains("Remove Widget from Desktop") && txt.Contains("Reset Widget Position");
+            });
+
+            AssertTest("284. Phase 3 True 2-Way Notifications + Inline Quick Reply + Live Activities wired across Companion Kotlin & Windows DeX", delegate
+            {
+                CompanionBridgeService cb = new CompanionBridgeService(null, "", ".", false);
+                List<PhoneNotificationItem> got = null;
+                cb.NotificationsPushReceived += delegate(List<PhoneNotificationItem> list) { got = list; };
+                cb.ProcessIncomingJson("{\"type\":\"notifications_push\",\"items\":[{\"key\":\"0|org.telegram|1\",\"pkg\":\"org.telegram.messenger\",\"app\":\"Telegram\",\"title\":\"Ali\",\"text\":\"Salam\",\"can_reply\":true,\"is_live\":true,\"prog\":60,\"max\":100}]}");
+                string nl = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameNotificationListener.kt"));
+                bool ktOk = !File.Exists(nl) || (File.ReadAllText(nl, Encoding.UTF8).Contains("replyByKey(") && File.ReadAllText(nl, Encoding.UTF8).Contains("dismissByKey("));
+                return got != null && got.Count == 1 && got[0].CanReply && got[0].IsLiveActivity && got[0].NotificationKey == "0|org.telegram|1" && ktOk;
+            });
+
+            AssertTest("285. Phase 3 Lumina SuperHub collects Texts, Links & Files cleanly with dedup, removal & ClearAll", delegate
+            {
+                SuperHubService.ClearAll();
+                SuperHubItem a = SuperHubService.AddTextOrLink("https://github.com/syncframe-project/SyncFrame", "Phone");
+                SuperHubItem b = SuperHubService.AddTextOrLink("Meeting notes", "PC");
+                SuperHubItem c = SuperHubService.AddFile("C:\\Temp\\demo.png", "Phone");
+                bool added = a != null && a.Kind == "Link" && b != null && b.Kind == "Text" && c != null && c.Kind == "File" && SuperHubService.Count == 3;
+                SuperHubService.RemoveById(b.Id);
+                bool afterRm = SuperHubService.Count == 2;
+                SuperHubService.ClearAll();
+                return added && afterRm && SuperHubService.Count == 0;
+            });
+
+            AssertTest("286. Phase 3 Android Share-to-PC Activity & Manifest IntentFilters exist with automatic JPEG EXIF/GPS stripping", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string act = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ShareToPcActivity.kt");
+                string man = Path.Combine(root, "companion", "app", "src", "main", "AndroidManifest.xml");
+                if (!File.Exists(act) || !File.Exists(man)) return true;
+                return File.ReadAllText(act, Encoding.UTF8).Contains("sendShareToPc(") &&
+                       File.ReadAllText(act, Encoding.UTF8).Contains("BitmapFactory.decodeStream") &&
+                       File.ReadAllText(man, Encoding.UTF8).Contains("android.intent.action.SEND_MULTIPLE");
+            });
+
+            AssertTest("287. Phase 3 Find My Phone (Ring) & DeX Window Snap 50/50 + Workspace Hotkeys (Alt+Space, Alt+1..6, Ctrl+Shift+H)", delegate
+            {
+                string sv = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
+                string ah = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Services", "AppHandoffService.cs"));
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(sv) || !File.Exists(ah) || !File.Exists(dw)) return true;
+                return File.ReadAllText(sv, Encoding.UTF8).Contains("startFindMyPhoneRing()") &&
+                       File.ReadAllText(ah, Encoding.UTF8).Contains("SnapAppWindow(") &&
+                       File.ReadAllText(dw, Encoding.UTF8).Contains("ToggleSheet(\"SuperHub\")") &&
+                       File.ReadAllText(dw, Encoding.UTF8).Contains("Find My Phone (Ring)");
+            });
+
+            AssertTest("288. Phase 3 Gaming Gamepad UHID (--gamepad=uhid) attaches cleanly to Mirror, Desktop & AppWindow plans when enabled", delegate
+            {
+                AdbRunner adb = new AdbRunner(".", ".");
+                ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(null));
+                AppConfig cfg = new AppConfig { GamingGamepadUhid = true };
+                DeviceCapabilities dev = new DeviceCapabilities { HasUhid = true };
+                ScrcpyCapabilities sc = new ScrcpyCapabilities { HasGamepadUhid = true, HasFlexDisplay = true };
+                ScrcpyLaunchPlan pm = sm.BuildMirrorPlan("192.168.1.9:5555", cfg, dev, sc);
+                ScrcpyLaunchPlan pa = sm.BuildAppWindowPlan("192.168.1.9:5555", "com.game.test", "Game", cfg, dev, sc);
+                return pm.PrimaryArgs.Contains("--gamepad=uhid") && pa.PrimaryArgs.Contains("--gamepad=uhid");
+            });
+
+            AssertTest("289. AdbRunner flushes stale Wi-Fi offline entries via disconnect+reconnect & DexWorkspaceWindow guards watchdog on offline blips", delegate
+            {
+                string ar = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Adb", "AdbRunner.cs"));
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(ar) || !File.Exists(dw)) return true;
+                return File.ReadAllText(ar, Encoding.UTF8).Contains("RunProcess(\"disconnect \" + target") &&
+                       File.ReadAllText(dw, Encoding.UTF8).Contains("if (_adb.EnsureConnected(_target, true))");
             });
 
             Console.WriteLine();

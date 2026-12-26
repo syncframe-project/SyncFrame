@@ -17,6 +17,8 @@ namespace SyncFrame.Core.Models
         public bool HasFlexDisplay { get; set; }
         public bool HasListApps { get; set; }
         public bool HasDisplayImePolicy { get; set; }
+        public bool HasGamepadUhid { get; set; }
+        public bool HasMouseUhid { get; set; }
 
         public ScrcpyCapabilities()
         {

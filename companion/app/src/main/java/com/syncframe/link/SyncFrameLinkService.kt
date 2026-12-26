@@ -17,7 +17,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.BatteryManager
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
@@ -62,6 +65,24 @@ class SyncFrameLinkService : Service() {
         const val PREF_WIDGET_REFRESH_SEC = "widget_refresh_sec"
 
         @Volatile var isConnected: Boolean = false
+        @Volatile private var activeInstance: SyncFrameLinkService? = null
+
+        fun sendShareToPc(kind: String, textOrName: String, dataB64: String): Boolean {
+            val svc = activeInstance ?: return false
+            if (!isConnected) return false
+            val obj = JSONObject().apply {
+                put("type", "share_to_pc")
+                put("kind", kind)
+                if (kind == "file") {
+                    put("name", textOrName)
+                    put("data", dataB64)
+                } else {
+                    put("text", textOrName)
+                }
+            }
+            svc.sendJson(obj)
+            return true
+        }
         @Volatile var isUserDisconnected: Boolean = false
         @Volatile var activeWidgetCount: Int = 0
         @Volatile var activeMediaTitle: String = ""
@@ -104,6 +125,8 @@ class SyncFrameLinkService : Service() {
     private var volumeReceiverRegistered: Boolean = false
     private var telemetryReceiverRegistered: Boolean = false
     private var lastPushedBatSig: String = ""
+    private var lastPushedNotifsHash: Int = 0
+    private var activeFindRingtone: Ringtone? = null
     private var sessionWakeLock: PowerManager.WakeLock? = null
 
     private val volumeReceiver = object : BroadcastReceiver() {
@@ -373,8 +396,15 @@ class SyncFrameLinkService : Service() {
                 lastArtTrackKey = ""
                 lastMediaJsonSig = ""
                 acquireSessionWakeLock()
+                activeInstance = this
                 registerTelemetryAndCallReceiver()
-                ioPool.execute { pushPhoneMonetPalette() }
+                SyncFrameNotificationListener.onChangedCallback = {
+                    if (isConnected) ioPool.execute { pushActiveNotificationsSnapshot(force = false) }
+                }
+                ioPool.execute {
+                    pushPhoneMonetPalette()
+                    pushActiveNotificationsSnapshot(force = true)
+                }
                 updateStatusNotification(true)
                 postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
                 notifyUi()
@@ -386,7 +416,7 @@ class SyncFrameLinkService : Service() {
                 } catch (_: Throwable) { 23 }
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.3.0")
+                    put("version", "0.3.0-p3")
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())
@@ -407,6 +437,8 @@ class SyncFrameLinkService : Service() {
                 synchronized(writeLock) { writer = null }
                 try { sock?.close() } catch (_: Throwable) {}
                 releaseSessionWakeLock()
+                SyncFrameNotificationListener.onChangedCallback = null
+                stopFindMyPhoneRing()
                 unregisterTelemetryAndCallReceiver()
                 resetAudioScoSilently()
                 if (wasConn) {
@@ -537,6 +569,26 @@ class SyncFrameLinkService : Service() {
                         try { Thread.sleep(160) } catch (_: Throwable) {}
                         pushActiveMediaState(forceArt = false)
                     }
+                }
+                "dismiss_notification" -> {
+                    val key = obj.optString("key", "")
+                    if (key.isNotEmpty()) {
+                        SyncFrameNotificationListener.dismissByKey(key)
+                        ioPool.execute {
+                            try { Thread.sleep(160) } catch (_: Throwable) {}
+                            pushActiveNotificationsSnapshot(force = true)
+                        }
+                    }
+                }
+                "reply_notification" -> {
+                    val key = obj.optString("key", "")
+                    val txt = obj.optString("text", "")
+                    if (key.isNotEmpty() && txt.isNotEmpty()) {
+                        SyncFrameNotificationListener.replyByKey(key, txt)
+                    }
+                }
+                "find_my_phone" -> {
+                    if (obj.optBoolean("active", true)) startFindMyPhoneRing() else stopFindMyPhoneRing()
                 }
                 "call_control" -> {
                     executeCallControl(obj.optString("action", "answer"), obj.optString("route", "Phone"))
@@ -879,7 +931,54 @@ class SyncFrameLinkService : Service() {
         } catch (_: Throwable) {}
     }
 
+    private fun pushActiveNotificationsSnapshot(force: Boolean) {
+        if (!isConnected || !SyncFrameNotificationListener.isBound) return
+        try {
+            val arr = SyncFrameNotificationListener.collectActiveNotificationsJson()
+            val h = arr.toString().hashCode()
+            if (!force && h == lastPushedNotifsHash) return
+            lastPushedNotifsHash = h
+            sendJson(JSONObject().apply {
+                put("type", "notifications_push")
+                put("items", arr)
+            })
+        } catch (_: Throwable) {}
+    }
+
+    private fun startFindMyPhoneRing() {
+        mainHandler.post {
+            try {
+                stopFindMyPhoneRing()
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                val rt = RingtoneManager.getRingtone(applicationContext, uri)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    rt.isLooping = true
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    rt.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                rt.play()
+                activeFindRingtone = rt
+                mainHandler.postDelayed({ stopFindMyPhoneRing() }, 10000L)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun stopFindMyPhoneRing() {
+        try {
+            activeFindRingtone?.stop()
+        } catch (_: Throwable) {}
+        activeFindRingtone = null
+    }
+
     override fun onDestroy() {
+        activeInstance = null
+        SyncFrameNotificationListener.onChangedCallback = null
+        stopFindMyPhoneRing()
         unregisterTelemetryAndCallReceiver()
         resetAudioScoSilently()
         releaseSessionWakeLock()

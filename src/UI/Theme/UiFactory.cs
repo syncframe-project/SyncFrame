@@ -286,7 +286,7 @@ namespace SyncFrame.UI.Theme
             Border root = new Border();
             root.CornerRadius = new CornerRadius(effRad);
             root.BorderThickness = new Thickness(isGlass ? 1.15 : 1.5);
-            root.Background = ThemeTokens.BrushOf(isGlass ? "#E809101E" : t.SurfaceOverlay);
+            root.Background = ThemeTokens.BrushOf(isGlass ? t.GlassSheetBg : t.SurfaceOverlay);
             root.BorderBrush = isGlass ? (Brush)ThemeTokens.GradientOf(t.Primary, t.WinBorder2) : (Brush)ThemeTokens.BrushOf(t.WinBorder);
             root.Effect = new DropShadowEffect { BlurRadius = isGlass ? 20 : 24, ShadowDepth = isGlass ? 5 : 6, Opacity = 0.58, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
 

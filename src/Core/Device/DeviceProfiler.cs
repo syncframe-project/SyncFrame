@@ -48,6 +48,8 @@ namespace SyncFrame.Core.Device
                     caps.HasFlexDisplay = helpOut.Contains("--flex-display");
                     caps.HasListApps = helpOut.Contains("--list-apps");
                     caps.HasDisplayImePolicy = helpOut.Contains("--display-ime-policy");
+                    caps.HasGamepadUhid = helpOut.Contains("--gamepad=");
+                    caps.HasMouseUhid = helpOut.Contains("--mouse=");
                 }
             }
             catch { }

@@ -37,6 +37,7 @@ namespace SyncFrame.UI.Dex
         public Action<string, string> CloseOpenApp;
         public Action<string> AnswerCall;
         public Action DeclineCall;
+        public Action<string, string, Point> OpenAppContextMenu;
     }
 
     /// <summary>
@@ -567,7 +568,7 @@ namespace SyncFrame.UI.Dex
                     BorderBrush = ThemeTokens.BrushOf(isTop && _bubbleExpanded ? _t.Primary : "#38FFFFFF"),
                     BorderThickness = new Thickness(isTop && _bubbleExpanded ? 1.5 : 0.7),
                     Cursor = Cursors.Hand,
-                    ToolTip = info.Label + (fa ? "\nکلیک = نمایش روی صفحه  |  راست‌کلیک = بستن" : "\nClick = Bring to Front  |  Right-Click = Close")
+                    ToolTip = info.Label + (fa ? "\nکلیک = نمایش  |  راست‌کلیک = چیدمان ۵۰/۵۰ یا بستن" : "\nClick = Focus  |  Right-Click = Snap 50/50 or Close")
                 };
                 ApplyAppIconToCircle(icoCircle, info.PackageName, info.Label);
                 LuminaMotion.AttachInteractiveSpring(icoCircle, 1.10, 0.92);
@@ -584,7 +585,16 @@ namespace SyncFrame.UI.Dex
                 icoCircle.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
                     e.Handled = true;
-                    if (_cb.CloseOpenApp != null) _cb.CloseOpenApp(capPkg, capLbl);
+                    if (_cb.OpenAppContextMenu != null)
+                    {
+                        Window hostWin = Window.GetWindow(icoCircle);
+                        Point pt = (hostWin != null) ? e.GetPosition(hostWin) : e.GetPosition(icoCircle);
+                        _cb.OpenAppContextMenu(capPkg, capLbl, pt);
+                    }
+                    else if (_cb.CloseOpenApp != null)
+                    {
+                        _cb.CloseOpenApp(capPkg, capLbl);
+                    }
                 };
                 _appIconsRow.Children.Add(icoCircle);
             }
@@ -870,6 +880,31 @@ namespace SyncFrame.UI.Dex
             }
             if (_musicDropletHost.Visibility == Visibility.Visible) SyncDropletCover();
             if (DateTime.Now > _overrideUntil) RefreshState();
+        }
+
+        public void ShowLiveActivity(PhoneNotificationItem live)
+        {
+            if (live == null) return;
+            if (_activeMode == "Call" && DateTime.Now < _overrideUntil) return;
+            _activeMode = "LiveActivity";
+            _activeNotifPkg = live.PackageName ?? "";
+            _activeNotifApp = live.AppName ?? "Live";
+            _overrideUntil = DateTime.Now.AddSeconds(12.0);
+            ShowMusicDroplet(_lastMedia != null && _lastMedia.Active);
+            _volHudBox.Visibility = Visibility.Collapsed;
+            _textSp.Visibility = Visibility.Visible;
+            _statusDot.Visibility = Visibility.Visible;
+            _statusDot.Background = ThemeTokens.BrushOf(_t.Primary);
+            _coverBox.Visibility = Visibility.Collapsed;
+            _eqHost.Visibility = Visibility.Collapsed;
+            _vizTimer.Stop();
+            _mediaControls.Visibility = Visibility.Collapsed;
+            _btnOtpCopy.Visibility = Visibility.Collapsed;
+            _callControls.Visibility = Visibility.Collapsed;
+
+            string pct = (live.ProgressMax > 0) ? (" (" + Math.Min(100, (int)Math.Round(100.0 * live.ProgressCurrent / live.ProgressMax)) + "%)") : "";
+            _txtMain.Text = "● " + (!string.IsNullOrWhiteSpace(live.Title) ? live.Title : live.AppName) + pct;
+            _txtSub.Text = !string.IsNullOrWhiteSpace(live.Text) ? live.Text : live.AppName;
         }
 
         public void ShowIncomingCall(IncomingCallState call)
@@ -1263,7 +1298,7 @@ namespace SyncFrame.UI.Dex
             lyrLines.Children.Add(_hubLyricBotTxt);
             _hubLyricBox = new Border
             {
-                Background = ThemeTokens.BrushOf("#2A060A14"),
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(9, 5, 9, 5),
                 Margin = new Thickness(0, 8, 0, 0),

@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.3.0";
+        public const string AppVersion = "v0.3.0-p3";
 
         [STAThread]
         public static void Main()

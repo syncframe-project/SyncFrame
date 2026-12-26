@@ -92,6 +92,10 @@ namespace SyncFrame.Core.Bridge
         public string CallAnswerMode { get; set; }
         public string IncomingCallState { get; set; }
         public string IncomingCaller { get; set; }
+        public string LiveActivityTitle { get; set; }
+        public string LiveActivitySub { get; set; }
+        public int SuperHubCount { get; set; }
+        public bool GamingGamepadUhid { get; set; }
         public int VolumePercent { get; set; }
         public int AppDpi { get; set; }
         public BridgeChromaticSnapshot Chromatics { get; set; }
@@ -103,7 +107,7 @@ namespace SyncFrame.Core.Bridge
         public WorkspaceStateSnapshot()
         {
             ProtocolVersion = "1.0";
-            AppVersion = "v0.3.0";
+            AppVersion = "v0.3.0-p3";
             ThemeSkin = "Glass";
             DeviceModel = "Android Device";
             ConnectionState = "Idle";
@@ -113,6 +117,8 @@ namespace SyncFrame.Core.Bridge
             CallAnswerMode = "Phone";
             IncomingCallState = "IDLE";
             IncomingCaller = "";
+            LiveActivityTitle = "";
+            LiveActivitySub = "";
             VolumePercent = 80;
             AppDpi = 160;
             Chromatics = new BridgeChromaticSnapshot();

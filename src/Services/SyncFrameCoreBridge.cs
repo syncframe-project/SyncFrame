@@ -75,6 +75,8 @@ namespace SyncFrame.Services
             _state.Chromatics.GlassLightIntensity = _cfg.DexGlassLightIntensity;
             _state.Chromatics.GlassBlurRadius = _cfg.DexGlassBlurRadius;
             _state.LayoutLocked = _cfg.DexLayoutLocked;
+            _state.GamingGamepadUhid = _cfg.GamingGamepadUhid;
+            _state.SuperHubCount = SuperHubService.Count;
         }
 
         public void PublishState(Action<WorkspaceStateSnapshot> mutator)
@@ -261,6 +263,42 @@ namespace SyncFrame.Services
                     PublishState(delegate(WorkspaceStateSnapshot s) { s.ThemeSkin = skin; });
                     res.Ok = true;
                     res.Message = "Skin set to " + skin;
+                    return res;
+                }
+                if (cmd == "reply_notification")
+                {
+                    string key = obj.ContainsKey("key") ? (Convert.ToString(obj["key"]) ?? "") : "";
+                    string txt = obj.ContainsKey("text") ? (Convert.ToString(obj["text"]) ?? "") : "";
+                    bool sent = CompanionBridgeService.Current != null && CompanionBridgeService.Current.SendReplyNotification(key, txt);
+                    res.Ok = !string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(txt);
+                    res.Message = sent ? "Reply dispatched to phone" : "Reply queued";
+                    return res;
+                }
+                if (cmd == "find_my_phone")
+                {
+                    bool act = !obj.ContainsKey("active") || Convert.ToBoolean(obj["active"]);
+                    if (CompanionBridgeService.Current != null) CompanionBridgeService.Current.SendFindMyPhone(act);
+                    res.Ok = true;
+                    res.Message = act ? "Ringing phone" : "Stopped phone ring";
+                    return res;
+                }
+                if (cmd == "superhub_add")
+                {
+                    string txt = obj.ContainsKey("text") ? (Convert.ToString(obj["text"]) ?? "") : "";
+                    SuperHubItem it = SuperHubService.AddTextOrLink(txt, "PC");
+                    PublishState(delegate(WorkspaceStateSnapshot s) { s.SuperHubCount = SuperHubService.Count; });
+                    res.Ok = (it != null);
+                    res.Message = res.Ok ? "Added to Lumina SuperHub" : "Empty item";
+                    return res;
+                }
+                if (cmd == "set_gamepad_uhid")
+                {
+                    bool en = obj.ContainsKey("enabled") && Convert.ToBoolean(obj["enabled"]);
+                    _cfg.GamingGamepadUhid = en;
+                    if (!string.IsNullOrEmpty(_cfgPath)) ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    PublishState(delegate(WorkspaceStateSnapshot s) { s.GamingGamepadUhid = en; });
+                    res.Ok = true;
+                    res.Message = en ? "Gamepad UHID enabled" : "Gamepad UHID disabled";
                     return res;
                 }
                 if (cmd == "dismiss_notification")

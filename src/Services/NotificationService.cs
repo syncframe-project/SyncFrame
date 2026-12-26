@@ -14,6 +14,11 @@ namespace SyncFrame.Services
         public string Text { get; set; }
         public string OtpCode { get; set; }
         public string Signature { get; set; }
+        public string NotificationKey { get; set; }
+        public bool CanReply { get; set; }
+        public bool IsLiveActivity { get; set; }
+        public int ProgressCurrent { get; set; }
+        public int ProgressMax { get; set; }
     }
 
     public class NotificationService

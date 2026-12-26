@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -64,7 +65,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 24;
+        public const int ExpectedCompanionVersionCode = 25;
         public const string CompanionPackage = "com.syncframe.link";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
@@ -117,6 +118,8 @@ namespace SyncFrame.Services
         public DateTime LastMediaReceivedUtc { get { return _lastMediaReceivedUtc; } }
         private DateTime _lastTelemetryReceivedUtc = DateTime.MinValue;
         public DateTime LastTelemetryReceivedUtc { get { return _lastTelemetryReceivedUtc; } }
+        private DateTime _lastNotifsPushUtc = DateTime.MinValue;
+        public DateTime LastNotifsPushUtc { get { return _lastNotifsPushUtc; } }
         public CompanionMediaState LastMediaState { get { lock (_writeLock) { return _lastMediaState; } } }
         public List<CompanionPhoneWidgetInfo> AvailablePhoneWidgets
         {
@@ -136,6 +139,8 @@ namespace SyncFrame.Services
         public event Action<BatteryThermalSnapshot> TelemetryReceived;
         public event Action<IncomingCallState> CallStateReceived;
         public event Action<string> MonetAccentReceived;
+        public event Action<List<PhoneNotificationItem>> NotificationsPushReceived;
+        public event Action<string, string> ShareToPcReceived;
         private bool _powerHooked = false;
 
         public CompanionBridgeService(AdbRunner adb, string target, string baseDir, bool setAsCurrent = true)
@@ -651,6 +656,30 @@ namespace SyncFrame.Services
             return SendCommand("media_seek", p);
         }
 
+        public bool SendDismissNotification(string notificationKey)
+        {
+            if (string.IsNullOrWhiteSpace(notificationKey)) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["key"] = notificationKey;
+            return SendCommand("dismiss_notification", d);
+        }
+
+        public bool SendReplyNotification(string notificationKey, string replyText)
+        {
+            if (string.IsNullOrWhiteSpace(notificationKey) || string.IsNullOrWhiteSpace(replyText)) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["key"] = notificationKey;
+            d["text"] = replyText;
+            return SendCommand("reply_notification", d);
+        }
+
+        public bool SendFindMyPhone(bool start = true)
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["active"] = start;
+            return SendCommand("find_my_phone", d);
+        }
+
         public bool SendCallAction(string action, string routeMode = "Phone")
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
@@ -769,6 +798,88 @@ namespace SyncFrame.Services
                         IsCharging = obj.ContainsKey("charging") && Convert.ToBoolean(obj["charging"])
                     };
                     if (TelemetryReceived != null) { try { TelemetryReceived(snap); } catch { } }
+                }
+                else if (type == "notifications_push")
+                {
+                    _lastNotifsPushUtc = DateTime.UtcNow;
+                    List<PhoneNotificationItem> parsed = new List<PhoneNotificationItem>();
+                    object[] arr = obj.ContainsKey("items") ? (obj["items"] as object[]) : null;
+                    if (arr != null)
+                    {
+                        for (int i = 0; i < arr.Length && parsed.Count < 24; i++)
+                        {
+                            Dictionary<string, object> it = arr[i] as Dictionary<string, object>;
+                            if (it == null) continue;
+                            string pkg = it.ContainsKey("pkg") ? (Convert.ToString(it["pkg"]) ?? "") : "";
+                            string app = it.ContainsKey("app") ? (Convert.ToString(it["app"]) ?? pkg) : pkg;
+                            string title = it.ContainsKey("title") ? (Convert.ToString(it["title"]) ?? "") : "";
+                            string text = it.ContainsKey("text") ? (Convert.ToString(it["text"]) ?? "") : "";
+                            string key = it.ContainsKey("key") ? (Convert.ToString(it["key"]) ?? "") : "";
+                            bool canReply = it.ContainsKey("can_reply") && Convert.ToBoolean(it["can_reply"]);
+                            bool isLive = it.ContainsKey("is_live") && Convert.ToBoolean(it["is_live"]);
+                            int prog = it.ContainsKey("prog") ? Convert.ToInt32(it["prog"]) : 0;
+                            int pmax = it.ContainsKey("max") ? Convert.ToInt32(it["max"]) : 0;
+                            if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(text)) continue;
+                            string otp = OtpDetector.FindOtp(title, text);
+                            parsed.Add(new PhoneNotificationItem
+                            {
+                                PackageName = pkg,
+                                AppName = app,
+                                Title = title,
+                                Text = text,
+                                OtpCode = otp ?? "",
+                                Signature = pkg + "|" + title + "|" + text,
+                                NotificationKey = key,
+                                CanReply = canReply,
+                                IsLiveActivity = isLive,
+                                ProgressCurrent = prog,
+                                ProgressMax = pmax
+                            });
+                        }
+                    }
+                    if (NotificationsPushReceived != null) { try { NotificationsPushReceived(parsed); } catch { } }
+                }
+                else if (type == "share_to_pc")
+                {
+                    string kind = obj.ContainsKey("kind") ? (Convert.ToString(obj["kind"]) ?? "text") : "text";
+                    if (kind == "url" || kind == "text")
+                    {
+                        string payload = obj.ContainsKey("text") ? (Convert.ToString(obj["text"]) ?? "") : "";
+                        if (!string.IsNullOrWhiteSpace(payload))
+                        {
+                            SuperHubService.AddTextOrLink(payload, "Phone");
+                            if (kind == "url" && (payload.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || payload.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                try { Process.Start(new ProcessStartInfo(payload) { UseShellExecute = true }); } catch { }
+                            }
+                            if (ShareToPcReceived != null) { try { ShareToPcReceived(kind, payload); } catch { } }
+                        }
+                    }
+                    else if (kind == "file")
+                    {
+                        string fname = obj.ContainsKey("name") ? (Convert.ToString(obj["name"]) ?? "shared_file.bin") : "shared_file.bin";
+                        string b64 = obj.ContainsKey("data") ? (Convert.ToString(obj["data"]) ?? "") : "";
+                        if (!string.IsNullOrWhiteSpace(b64))
+                        {
+                            try
+                            {
+                                byte[] bytes = Convert.FromBase64String(b64);
+                                string safeName = Path.GetFileName(fname);
+                                if (string.IsNullOrWhiteSpace(safeName)) safeName = "SyncFrame_Share.bin";
+                                string deskDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                                if (string.IsNullOrEmpty(deskDir) || !Directory.Exists(deskDir)) deskDir = _baseDir;
+                                string outPath = Path.Combine(deskDir, safeName);
+                                if (File.Exists(outPath))
+                                {
+                                    outPath = Path.Combine(deskDir, Path.GetFileNameWithoutExtension(safeName) + "_" + DateTime.Now.ToString("HHmmss") + Path.GetExtension(safeName));
+                                }
+                                File.WriteAllBytes(outPath, bytes);
+                                SuperHubService.AddFile(outPath, "Phone");
+                                if (ShareToPcReceived != null) { try { ShareToPcReceived("file", outPath); } catch { } }
+                            }
+                            catch { }
+                        }
+                    }
                 }
                 else if (type == "monet_palette")
                 {

@@ -1567,7 +1567,7 @@ namespace SyncFrame.UI.Dex
                     {
                         Height = 76,
                         CornerRadius = new CornerRadius(isGlass ? 12 : 16),
-                        Background = ThemeTokens.GradientOf("#2A080E1C", "#3A13203A"),
+                        Background = ThemeTokens.GradientOf(_t.SurfaceLow, _t.SurfaceCont),
                         BorderBrush = ThemeTokens.BrushOf("#22FFFFFF"),
                         BorderThickness = new Thickness(0.8),
                         Margin = new Thickness(0, 0, 0, 7),

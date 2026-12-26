@@ -148,7 +148,7 @@ namespace SyncFrame.UI.Windows
             _txtVolHud = new TextBlock { Text = "🔊 80%", Foreground = Brushes.White, FontSize = 10.6, FontWeight = FontWeights.Bold };
             _volHud = new Border
             {
-                Background = ThemeTokens.BrushOf("#D40A0E1A"),
+                Background = ThemeTokens.BrushOf(_t.GlassCapsuleBg),
                 CornerRadius = new CornerRadius(14),
                 Padding = new Thickness(12, 3, 12, 3),
                 HorizontalAlignment = HorizontalAlignment.Center,

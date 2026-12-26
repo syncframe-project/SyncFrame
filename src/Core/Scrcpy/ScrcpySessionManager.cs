@@ -81,7 +81,8 @@ namespace SyncFrame.Core.Scrcpy
             string audioArg = (cfg.AudioRoute == "Phone") ? " --no-audio" : (cfg.AudioRoute == "Both" ? " --audio-dup" : "");
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
             string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
-            string tail = awake + scrOff + audioArg + border + " --window-title=\"" + title + "\"";
+            string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";
+            string tail = awake + gpArg + scrOff + audioArg + border + " --window-title=\"" + title + "\"";
 
             return new ScrcpyLaunchPlan
             {
@@ -181,6 +182,7 @@ namespace SyncFrame.Core.Scrcpy
             string border = (cfg != null && cfg.Borderless) ? " --window-borderless" : "";
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
             string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
+            string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";
 
             int wbW, wbH, wbX, wbY;
             ComputeFittedDesktopBounds(profile, out wbW, out wbH, out wbX, out wbY);
@@ -189,7 +191,7 @@ namespace SyncFrame.Core.Scrcpy
             int physW = Win32Native.GetSystemMetrics(0);
             string maxSizeArg = (profile.StartsWith("2560x") && physW >= 1280 && physW < 2560) ? (" --max-size=" + physW) : "";
             string audioArg = (cfg != null && cfg.AudioRoute == "Phone") ? " --no-audio" : ((cfg != null && cfg.AudioRoute == "Both") ? " --audio-dup" : "");
-            string tail = awake + audioArg + maxSizeArg + boundsArg + border + " --window-title=\"" + title + "\"";
+            string tail = awake + gpArg + audioArg + maxSizeArg + boundsArg + border + " --window-title=\"" + title + "\"";
 
             return new ScrcpyLaunchPlan
             {
@@ -245,7 +247,8 @@ namespace SyncFrame.Core.Scrcpy
             string winSizeArg = useFlex ? "" : (" --window-width=" + initW + " --window-height=" + initH);
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
-            string tail = awake + uhid + " --no-audio" + winSizeArg + " --window-title=\"" + safeLabel + " (SyncFrame)\"";
+            string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";
+            string tail = awake + uhid + gpArg + " --no-audio" + winSizeArg + " --window-title=\"" + safeLabel + " (SyncFrame)\"";
 
             return new ScrcpyLaunchPlan
             {

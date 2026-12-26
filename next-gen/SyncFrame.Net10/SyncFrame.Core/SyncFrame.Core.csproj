@@ -6,6 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SyncFrame.Core</RootNamespace>
     <AssemblyName>SyncFrame.Core</AssemblyName>
-    <Version>0.3.0-beta.1</Version>
+    <Version>0.3.0-p3</Version>
   </PropertyGroup>
 </Project>

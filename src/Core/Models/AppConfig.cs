@@ -151,6 +151,8 @@ namespace SyncFrame.Core.Models
         public double DexGlassLightIntensity { get; set; }
         public int DexGlassBlurRadius { get; set; }
         public bool DexLayoutLocked { get; set; }
+        public bool GamingGamepadUhid { get; set; }
+        public bool StripShareExif { get; set; }
         public string KeyboardMode { get; set; }        // "UHID" | "SDK"
         public string DexWorkspaceDockPos { get; set; } // "Bottom" | "Top"
         public string DexCalendarMode { get; set; }     // "Persian" | "Gregorian"
@@ -222,6 +224,8 @@ namespace SyncFrame.Core.Models
             DexGlassLightIntensity = 0.75;
             DexGlassBlurRadius = 24;
             DexLayoutLocked = false;
+            GamingGamepadUhid = false;
+            StripShareExif = true;
             KeyboardMode = "UHID";
             DexWorkspaceDockPos = "Bottom";
             DexCalendarMode = "";

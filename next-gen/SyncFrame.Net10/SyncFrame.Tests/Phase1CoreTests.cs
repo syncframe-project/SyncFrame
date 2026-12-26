@@ -63,6 +63,16 @@ public class Phase1CoreTests
     }
 
     [Fact]
+    public void Phase3_SuperHubAndGamepadUhidCommandsWorkCleanly()
+    {
+        var engine = new EventDrivenCoreEngine();
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_gamepad_uhid","enabled":true}""");
+        engine.ExecuteFrontendCommandJson("""{"cmd":"superhub_add","text":"https://github.com"}""");
+        Assert.True(engine.Snapshot.GamingGamepadUhid);
+        Assert.Equal(1, engine.Snapshot.SuperHubCount);
+    }
+
+    [Fact]
     public void ProcessJobGuard_InitializesOnWindows()
     {
         using var guard = new ProcessJobGuard();

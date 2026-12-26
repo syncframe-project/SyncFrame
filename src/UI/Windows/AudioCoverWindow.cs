@@ -156,7 +156,7 @@ namespace SyncFrame.UI.Windows
             root.Children.Add(footer);
 
             _txtVolHud = new TextBlock { Text = "🔊 80%", Foreground = Brushes.White, FontSize = 11.4, FontWeight = FontWeights.Bold };
-            _volHud = new Border { Background = ThemeTokens.BrushOf("#CC0A0E1A"), CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 4, 11, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 38, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false, Child = _txtVolHud };
+            _volHud = new Border { Background = ThemeTokens.BrushOf(_t.GlassCapsuleBg), CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 4, 11, 4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 38, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false, Child = _txtVolHud };
             root.Children.Add(_volHud);
 
             _frame = new Border { CornerRadius = new CornerRadius(24), BorderThickness = new Thickness(1.35), BorderBrush = ThemeTokens.GradientOf(_t.WinBorder, _t.WinBorder2), Child = root };
@@ -178,7 +178,7 @@ namespace SyncFrame.UI.Windows
             _cfg.AudioCoverLyrics = _showLyrics;
             ConfigStore.SaveAtomic(_cfgPath, _cfg);
             _lyrBox.Visibility = _showLyrics ? Visibility.Visible : Visibility.Collapsed;
-            _btnLyrToggle.Background = ThemeTokens.BrushOf(_showLyrics ? _t.PrimaryCont : "#AA0B1020");
+            _btnLyrToggle.Background = ThemeTokens.BrushOf(_showLyrics ? _t.PrimaryCont : _t.SurfaceElevated);
             _btnLyrToggle.Foreground = ThemeTokens.BrushOf(_showLyrics ? _t.OnPrimaryCont : "#FFFFFFFF");
         }
 
@@ -225,7 +225,7 @@ namespace SyncFrame.UI.Windows
             if (!_lastIsFav.HasValue || _lastIsFav.Value != isFav)
             {
                 _lastIsFav = isFav;
-                _btnFav.Background = ThemeTokens.BrushOf(isFav ? "#CCBE123C" : "#AA0B1020");
+                _btnFav.Background = ThemeTokens.BrushOf(isFav ? "#CCBE123C" : _t.SurfaceElevated);
                 _btnFav.Content = VectorIcons.Create("Heart", 11, isFav ? "#FFFFE4E6" : "#FFFFFFFF");
             }
 

@@ -226,16 +226,25 @@ namespace SyncFrame.Core.Adb
 
             for (int attempt = 0; attempt < 2; attempt++)
             {
+                if (attempt == 1 || force)
+                {
+                    RunProcess("disconnect " + target, 1800, false);
+                    Thread.Sleep(220);
+                }
                 int tMs = (attempt == 0 && !daemonUp) ? 4500 : 3000;
                 AdbResult cr = RunProcess("connect " + target, tMs, false);
                 if (cr.Success && (cr.Output.IndexOf("connected to", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                    cr.Output.IndexOf("already connected", StringComparison.OrdinalIgnoreCase) >= 0))
                 {
-                    _verifiedTarget = target;
-                    _verifiedAt = DateTime.Now;
-                    return true;
+                    AdbResult chk = _tcp.IsServerAlive() ? _tcp.HostQuery("host-serial:" + target + ":get-state", 1400) : RunProcess("-s " + target + " get-state", 2200, false);
+                    if (chk.Success && chk.Output.Trim() == "device")
+                    {
+                        _verifiedTarget = target;
+                        _verifiedAt = DateTime.Now;
+                        return true;
+                    }
                 }
-                Thread.Sleep(220);
+                Thread.Sleep(260);
             }
             return false;
         }

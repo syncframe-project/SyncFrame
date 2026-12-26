@@ -215,6 +215,54 @@ namespace SyncFrame.Services
             }
         }
 
+        public bool SnapAppWindow(string packageName, string side, double dockReserveTop = 10.0, double dockReserveBottom = 74.0)
+        {
+            if (string.IsNullOrWhiteSpace(packageName)) return false;
+            ScrcpySessionManager sm = null;
+            lock (_childLock)
+            {
+                for (int i = 0; i < _childWindows.Count; i++)
+                {
+                    if (string.Equals(_childWindows[i].PackageName, packageName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        sm = _childWindows[i].Session;
+                        _childWindows[i].LastActiveUtc = DateTime.UtcNow;
+                        break;
+                    }
+                }
+            }
+            if (sm == null || !sm.IsRunning) return false;
+            try
+            {
+                IntPtr h = sm.MainWindowHandle;
+                if (h == IntPtr.Zero) return false;
+                if (SyncFrame.Core.Native.Win32Native.IsIconic(h))
+                    SyncFrame.Core.Native.Win32Native.ShowWindow(h, SyncFrame.Core.Native.Win32Native.SW_RESTORE);
+
+                int scrW = SyncFrame.Core.Native.Win32Native.GetSystemMetrics(0);
+                int scrH = SyncFrame.Core.Native.Win32Native.GetSystemMetrics(1);
+                if (scrW < 800) scrW = 1920;
+                if (scrH < 600) scrH = 1080;
+
+                int top = Math.Max(8, (int)Math.Round(dockReserveTop));
+                int availH = Math.Max(420, scrH - top - Math.Max(16, (int)Math.Round(dockReserveBottom)));
+                int gap = 12;
+                int halfW = (scrW - (gap * 3)) / 2;
+
+                string s = (side ?? "Center").Trim().ToLowerInvariant();
+                int x, y = top, w, hPx = availH;
+                if (s == "left") { x = gap; w = halfW; }
+                else if (s == "right") { x = (gap * 2) + halfW; w = halfW; }
+                else if (s == "maximize" || s == "full") { x = gap; w = scrW - (gap * 2); }
+                else { w = (int)(scrW * 0.68); hPx = (int)(availH * 0.88); x = (scrW - w) / 2; y = top + (availH - hPx) / 2; }
+
+                SyncFrame.Core.Native.Win32Native.MoveWindow(h, x, y, w, hPx, true);
+                SyncFrame.Core.Native.Win32Native.SetForegroundWindow(h);
+                return true;
+            }
+            catch { return false; }
+        }
+
         public bool FocusAppWindow(string packageName)
         {
             if (string.IsNullOrWhiteSpace(packageName)) return false;

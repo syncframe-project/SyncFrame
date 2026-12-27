@@ -325,8 +325,8 @@ namespace SyncFrame.UI.Windows
             aboutSp.Children.Add(new TextBlock
             {
                 Text = _fa
-                    ? "SyncFrame v0.4.0-rc1 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
-                    : "SyncFrame v0.4.0-rc1 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
+                    ? "SyncFrame v0.4.0 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
+                    : "SyncFrame v0.4.0 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.9, TextWrapping = TextWrapping.Wrap, LineHeight = 15
             });
             pGen.Children.Add(new Border

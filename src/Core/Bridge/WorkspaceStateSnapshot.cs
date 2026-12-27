@@ -109,7 +109,7 @@ namespace SyncFrame.Core.Bridge
         public WorkspaceStateSnapshot()
         {
             ProtocolVersion = "1.0";
-            AppVersion = "v0.4.0-rc1";
+            AppVersion = "v0.4.0";
             ThemeSkin = "Glass";
             DeviceModel = "Android Device";
             ConnectionState = "Idle";

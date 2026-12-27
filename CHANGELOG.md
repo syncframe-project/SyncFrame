@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.4.0] — Stable Release (Dual License, Lumina Updater, True Glass Engine, Magic Mouse, Unlimited Share & Companion Parity)
+### Highlights
+- **Dual License & Brand Protection:** Adopted Dual License (**GNU AGPLv3 / Commercial License**) alongside `NOTICE` and `TRADEMARK.md` (auto-preserved in updates and WinGet/Scoop manifests).
+- **Lumina Graphical Local ZIP Updater (`UpdaterProgressWindow`):** Replaced the black CMD update window with a native 4-stage Lumina glass progress window (`--updater-ui`) with expandable live build/test logs.
+- **True Windows Glass Engine & Zero-Flicker DeX:** Added genuine Windows DWM **Acrylic / Blur / Crystal / Mica** material selector, dynamic Frosty Glass Opacity slider, safe sheet-only DeX backdrop blur (zero D3D9 render-target aliasing or GPU spikes), and smooth 60fps window dragging.
+- **Universal Phone ↔ PC File Sharing & Previews:** Fixed multi-file Drag & Drop out to Windows, added **Unlimited-Size Phone Share-to-PC** (`Send to SyncFrame PC` from Gallery/Telegram/Apps → saves to configurable **Windows Downloads** folder with instant thumbnail toast), added Virtual Display direct share (`--display` + `scrcpy --push-target`), Lumina Share popup menu, `READ_MEDIA_IMAGES` + `ContentResolver.loadThumbnail` previews + Eye/Enter Quick Look.
+- **Opt-In Magic Mouse, Pro Presenter & Virtual Keyboard:** Added Trackpad + Always-On Air Mouse Gyroscope toggle + 2-Step Zero-Bias Calibration + **One-Euro Filter** + Volume-Key Slides + Click-Through Laser Overlay + direct FA/EN Unicode typing.
+- **Android Companion PC Parity (`versionCode = 33`, Gradle `9.9.4` + AGP `9.5.3` Built-in Kotlin, `compileSdk = 36`):** Live album cover art, interactive `SeekBar`, Chromatic Sync accent aura, Glass/Material skin sync, 6/6 permissions checklist, live PC RAM/Battery telemetry, Remote **Lock PC**, **Privacy Shield (`Ctrl+Alt+P`)**, **Local Quick Dialer**, **Quick Document Scan** (to `Pictures\SyncFrame Scans` with EXIF rotation & reliable queue), and 2-way `ConfigSyncManifest`.
+- **Security, Stability & Audio Polish:** End-to-End Encrypted Companion Bridge (**ECDH P-256 + HKDF-SHA256 + AES-256-HMAC** with FIFO lock & Strict Vault), **Sensitive Clipboard Guard** + 60s OTP Auto-Clear, `scrcpy v5.2 --vd-desktop-mode` + AboveNormal audio priority (`200ms/30ms` Wi-Fi buffer), Poco X6 Pro / Android 16 lockscreen fix, explicit conflict-free `Space` hotkeys with repeat guard, and `.NET 10 LTS + WebView2 1.0.4443.33` Post-Quantum core foundation (**350 Compiled Unit Tests**).
+
 ## [v0.3.0] — Stable Release (Lumina v2, Full Ecosystem & Permanent `.NET 10` Core Foundation)
 ### Highlights
 - **Dynamic Tinted Obsidian Glass (Zero Hardcoded Navy):** All DeX taskbar capsules, Dynamic Bar, right-click context menus, widgets, and audio windows now tint dynamically from live album cover / theme Hue.

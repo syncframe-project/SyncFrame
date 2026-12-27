@@ -92,6 +92,7 @@ namespace SyncFrame.UI.Windows
         private readonly LuminaGlassAtmosphere _glassAtmosphere;
         private readonly Border _wallpaperDimLayer;
         private readonly BlurEffect _dexSheetBlurFx;
+        private DateTime _lastScreenToggleUtc = DateTime.MinValue;
         private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private readonly Canvas _desktopCanvas;
 
@@ -267,8 +268,11 @@ namespace SyncFrame.UI.Windows
             _rootGrid = new Grid();
 
             // Layer 0: Glassmorphic Wallpaper + Live GPU-Cached Chromatic Caustics + Readability Dimmer
+            // CRITICAL GPU FIX: NEVER attach BlurEffect at startup or alongside BitmapCache!
+            // In WPF D3D9, Effect != null (even Radius=0) + BitmapCache on a 1920x1080 surface causes
+            // full-screen shader passes every frame AND render-target texture aliasing onto widgets!
             _dexSheetBlurFx = new BlurEffect { Radius = 0.0, RenderingBias = RenderingBias.Performance };
-            _wallpaperLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Effect = _dexSheetBlurFx };
+            _wallpaperLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
             LuminaMotion.EnableGpuCache(_wallpaperLayer);
             _glassAtmosphere = new LuminaGlassAtmosphere(
                 GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
@@ -637,6 +641,7 @@ namespace SyncFrame.UI.Windows
                     if (!inText)
                     {
                         e.Handled = true;
+                        if (e.IsRepeat) return;
                         TogglePhoneScreenPower();
                         return;
                     }
@@ -1292,10 +1297,22 @@ namespace SyncFrame.UI.Windows
         {
             bool sheetOpen = !string.IsNullOrEmpty(_openSheetTag);
             if (_glassAtmosphere != null) _glassAtmosphere.SetInteractionBusy(sheetOpen);
-            if (_dexSheetBlurFx != null)
+            if (_wallpaperLayer != null && _dexSheetBlurFx != null)
             {
                 bool useRealBlur = (_t != null && _t.IsGlass && sheetOpen && _cfg.DexGlassBlurRadius > 0);
-                _dexSheetBlurFx.Radius = useRealBlur ? Math.Min(36.0, (double)_cfg.DexGlassBlurRadius) : 0.0;
+                if (useRealBlur)
+                {
+                    // Remove BitmapCache before attaching BlurEffect (prevents D3D9 atlas aliasing!)
+                    _wallpaperLayer.CacheMode = null;
+                    _dexSheetBlurFx.Radius = Math.Min(24.0, (double)_cfg.DexGlassBlurRadius);
+                    if (_wallpaperLayer.Effect != _dexSheetBlurFx) _wallpaperLayer.Effect = _dexSheetBlurFx;
+                }
+                else
+                {
+                    if (_wallpaperLayer.Effect != null) _wallpaperLayer.Effect = null;
+                    _dexSheetBlurFx.Radius = 0.0;
+                    LuminaMotion.EnableGpuCache(_wallpaperLayer);
+                }
             }
         }
 
@@ -2799,7 +2816,7 @@ namespace SyncFrame.UI.Windows
                     {
                         _cfg.DexGlassBlurRadius = (int)Math.Round(sBl.Value);
                         blPx.Text = _cfg.DexGlassBlurRadius + "px";
-                        if (_dexSheetBlurFx != null && !string.IsNullOrEmpty(_openSheetTag)) _dexSheetBlurFx.Radius = _cfg.DexGlassBlurRadius;
+                        UpdateAtmosphereBusyState();
                     };
                     sBl.PreviewMouseLeftButtonUp += delegate
                     {
@@ -3844,6 +3861,9 @@ namespace SyncFrame.UI.Windows
         // =========================================================================
         private void TogglePhoneScreenPower()
         {
+            DateTime nowUtc = DateTime.UtcNow;
+            if ((nowUtc - _lastScreenToggleUtc).TotalMilliseconds < 550.0) return;
+            _lastScreenToggleUtc = nowUtc;
             bool fa = (_cfg.Lang == "FA");
             _phoneScreenOff = !_phoneScreenOff;
             _tbBtnScreen.Background = ThemeTokens.BrushOf(_phoneScreenOff ? _t.Primary : "Transparent");

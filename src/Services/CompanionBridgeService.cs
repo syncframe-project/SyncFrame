@@ -66,7 +66,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 32;
+        public const int ExpectedCompanionVersionCode = 33;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
@@ -449,7 +449,7 @@ namespace SyncFrame.Services
                 {
                     SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "version", "0.4.0-rc1" },
+                        { "version", "0.4.0" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }
                     });
@@ -457,7 +457,7 @@ namespace SyncFrame.Services
                 if (_adb != null && !string.IsNullOrWhiteSpace(_target))
                 {
                     _adb.RunShellAsync(_target,
-                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-rc1 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
                 }
             }
             catch { }

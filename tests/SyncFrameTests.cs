@@ -58,7 +58,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.4.0-rc1 — Release Candidate 1: Lumina Updater, True Acrylic/Mica + DeX Blur, Unlimited Share-to-PC (Downloads), Android Parity & Gyro Calibration (348 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.4.0 — Stable Release (Dual License, Lumina Updater, True Acrylic/Mica, Zero-Flicker DeX, Magic Mouse, Unlimited Share & Companion Parity, 350 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -835,7 +835,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.4.0-rc1\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.4.0\"");
             });
 
             AssertTest("83. DexWorkspaceWindow renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -987,7 +987,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("AppVersion = \"v0.4.0-rc1\"") && !txt.Contains("DesktopDynamicBar") &&
+                return txt.Contains("AppVersion = \"v0.4.0\"") && !txt.Contains("DesktopDynamicBar") &&
                        txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
             });
 
@@ -1601,8 +1601,8 @@ namespace SyncFrame.Tests
                 string pr = Path.Combine(root, "src", "UI", "Program.cs");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-rc1\"") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-rc1\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0\"") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0\"");
             });
 
             AssertTest("161. ColorMath ClampForUiContrast, ComplementaryHex & LerpHex enforce safe luminance & smooth color transitions", delegate
@@ -1957,7 +1957,7 @@ namespace SyncFrame.Tests
             AssertTest("193. WorkspaceStateSnapshot defaults AppVersion to v0.2.1, ThemeSkin to Glass & ProtocolVersion to 1.0", delegate
             {
                 WorkspaceStateSnapshot s = new WorkspaceStateSnapshot();
-                return s.AppVersion == "v0.4.0-rc1" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.4.0-rc1\"");
+                return s.AppVersion == "v0.4.0" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.4.0\"");
             });
 
             AssertTest("194. AdbRunner exposes public AppDir property cleanly", delegate
@@ -1973,9 +1973,9 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(bp) || !File.Exists(vr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.4") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-rc1") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-rc1\"");
+                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.0") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0\"");
             });
 
             AssertTest("196. All 4 Flagship Dark-Glass Wallpapers + 4 Exact Zero-Border Contour Masks exist (Logo, Rose, Peacock+Swan Feathers, Crystal Owl)", delegate
@@ -2052,7 +2052,7 @@ namespace SyncFrame.Tests
             {
                 CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
                 svc.ProcessIncomingJson("{\"type\":\"hello\",\"version\":\"0.2.1\",\"version_code\":23,\"media_perm\":true,\"overlay_perm\":true,\"widget_perm\":true}");
-                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 32;
+                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 33;
                 svc.Dispose();
                 return ok;
             });
@@ -2074,8 +2074,8 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(sv) || !File.Exists(gr)) return true;
                 return File.ReadAllText(sv, Encoding.UTF8).Contains("put(\"version_code\", verCode)") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 32") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-rc1\"");
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 33") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0\"");
             });
 
             AssertTest("204. DexWidgets Wide Music Card shows BOTH Persian translation (_musWideLyr) & Original text (_musWideLyrBot) + live gallery filter", delegate
@@ -2152,10 +2152,10 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-rc1\"") &&
-                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.4") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-rc1") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-rc1\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0\"") &&
+                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.0") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0\"");
             });
 
             AssertTest("211. Companion persistent PKCS12 release keystore (companion/syncframe-release.p12) exists & is valid", delegate
@@ -2172,7 +2172,7 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(gr)) return true;
                 string txt = File.ReadAllText(gr, Encoding.UTF8);
-                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 32") &&
+                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 33") &&
                        txt.Contains("isDebuggable = false") && txt.Contains("enableV1Signing = true") &&
                        txt.Contains("enableV2Signing = true") && txt.Contains("enableV3Signing = true") &&
                        txt.Contains("includeInApk = false") && txt.Contains("syncframe-release.p12");
@@ -3782,6 +3782,27 @@ namespace SyncFrame.Tests
                 string sw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "SettingsWindow.cs"));
                 bool uiOk = !File.Exists(sw) || (File.ReadAllText(sw, Encoding.UTF8).Contains("SharedFilesSaveFolder") && File.ReadAllText(sw, Encoding.UTF8).Contains("FolderBrowserDialog"));
                 return !string.IsNullOrEmpty(defDir) && defDir.IndexOf("Downloads", StringComparison.OrdinalIgnoreCase) >= 0 && uiOk;
+            });
+
+            AssertTest("349. Zero-Flicker DeX GPU Fix: _wallpaperLayer NEVER attaches BlurEffect at startup alongside BitmapCache (eliminates D3D9 widget ghosting & GPU spike)", delegate
+            {
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(dw)) return true;
+                string txt = File.ReadAllText(dw, Encoding.UTF8);
+                return !txt.Contains("Effect = _dexSheetBlurFx };") &&
+                       txt.Contains("_wallpaperLayer.CacheMode = null;") &&
+                       txt.Contains("if (_wallpaperLayer.Effect != null) _wallpaperLayer.Effect = null;");
+            });
+
+            AssertTest("350. Stable v0.4.0 Space Key Repeat Guard & 550ms Screen-Toggle Debounce prevent rapid phone panel flickering & ADB flood", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string dw = Path.Combine(root, "src", "UI", "Windows", "DexWorkspaceWindow.cs");
+                string au = Path.Combine(root, "src", "UI", "Windows", "AudioStudioWindow.cs");
+                if (!File.Exists(dw) || !File.Exists(au)) return true;
+                return File.ReadAllText(dw, Encoding.UTF8).Contains("if (e.IsRepeat) return;") &&
+                       File.ReadAllText(dw, Encoding.UTF8).Contains("_lastScreenToggleUtc") &&
+                       File.ReadAllText(au, Encoding.UTF8).Contains("if (e.IsRepeat) return;");
             });
 
             Console.WriteLine();

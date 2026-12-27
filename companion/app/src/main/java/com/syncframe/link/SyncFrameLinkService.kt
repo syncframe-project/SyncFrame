@@ -535,7 +535,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.4.0-rc1")
+                    put("version", "0.4.0")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())

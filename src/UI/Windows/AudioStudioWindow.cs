@@ -690,6 +690,7 @@ namespace SyncFrame.UI.Windows
                     if (!(foc is System.Windows.Controls.Primitives.TextBoxBase))
                     {
                         e.Handled = true;
+                        if (e.IsRepeat) return;
                         TogglePlayPause();
                     }
                 }

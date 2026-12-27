@@ -1,5 +1,3 @@
-using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 
 namespace SyncFrame.Core;
@@ -23,8 +21,12 @@ public sealed record CoreWorkspaceState(
     bool LayoutLocked,
     int GlassBlurRadius,
     double GlassOpacity,
+    string GlassBackdropStyle,
+    string ThemeSkin,
     bool PrivacyShieldActive,
     bool GamingGamepadUhid,
+    bool MagicAbsoluteMode,
+    bool MagicCalibrated,
     int SuperHubCount,
     string SecuritySuite,
     TelemetryEvent Telemetry,
@@ -33,36 +35,69 @@ public sealed record CoreWorkspaceState(
 
 /// <summary>
 /// Permanent Phase 1 .NET 10 LTS Core Engine (Zero UI dependency).
-/// Handles Push v2 telemetry/call events, direct ADB port 5037 framing,
-/// Dynamic Tinted Glass palette derivation, and JSON state streaming to any frontend (WebView2 / Avalonia / CLI).
+/// Integrates real `ConfigSyncEngine` (clock-skew-safe instant sync), `MagicInputHomography` (5-point absolute air mouse),
+/// `SuperHubStore`, `CompanionBridgeServer`, `PostQuantumSecurityEngine`, and JSON state streaming to WebView2!
 /// </summary>
 public sealed class EventDrivenCoreEngine
 {
     private readonly Lock _sync = new();
     private CoreWorkspaceState _state;
 
+    public ConfigSyncEngine ConfigSync { get; }
+    public MagicInputHomography MagicHomography { get; }
+    public SuperHubStore SuperHub { get; }
+    public AdbClient Adb { get; }
+
     public event Action<string>? StateJsonPublished;
     public event Action<string, CallAnswerRoute>? CallActionRequested;
+    public event Action? LockPcRequested;
+    public event Action<string>? DialNumberRequested;
 
     public EventDrivenCoreEngine(string initialSeedHex = "#38BDF8")
     {
+        ConfigSync = new ConfigSyncEngine();
+        MagicHomography = new MagicInputHomography();
+        SuperHub = new SuperHubStore();
+        Adb = new AdbClient();
+
+        var c = ConfigSync.Current;
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.4.0",
+            AppVersion: "v0.5.0-p1",
             Target: "",
             Connected: false,
             IsUsb: false,
-            CallAnswerMode: "Phone",
+            CallAnswerMode: c.CallAnswerMode,
             LayoutLocked: false,
-            GlassBlurRadius: 24,
-            GlassOpacity: 0.50,
+            GlassBlurRadius: c.DexGlassBlurRadius,
+            GlassOpacity: c.DexGlassOpacity,
+            GlassBackdropStyle: c.GlassBackdropStyle,
+            ThemeSkin: c.ThemeSkin,
             PrivacyShieldActive: false,
-            GamingGamepadUhid: false,
+            GamingGamepadUhid: c.GamingGamepadUhid,
+            MagicAbsoluteMode: c.MagicAbsoluteMode,
+            MagicCalibrated: false,
             SuperHubCount: 0,
             SecuritySuite: "X25519MLKEM768+AES-256-GCM",
             Telemetry: new TelemetryEvent(0, 0.0, "Battery", false),
             CallState: new CallStateEvent("IDLE", "", "", false),
             Palette: DynamicGlassPalette.FromSeedHex(initialSeedHex));
+
+        ConfigSync.ConfigChanged += (cfg, _) =>
+        {
+            UpdateState(s => s with
+            {
+                CallAnswerMode = cfg.CallAnswerMode,
+                GlassBlurRadius = cfg.DexGlassBlurRadius,
+                GlassOpacity = cfg.DexGlassOpacity,
+                GlassBackdropStyle = cfg.GlassBackdropStyle,
+                ThemeSkin = cfg.ThemeSkin,
+                GamingGamepadUhid = cfg.GamingGamepadUhid,
+                MagicAbsoluteMode = cfg.MagicAbsoluteMode
+            });
+        };
+
+        SuperHub.Changed += () => UpdateState(s => s with { SuperHubCount = SuperHub.Count });
     }
 
     public CoreWorkspaceState Snapshot
@@ -72,10 +107,7 @@ public sealed class EventDrivenCoreEngine
 
     public string GetStateJson()
     {
-        lock (_sync)
-        {
-            return JsonSerializer.Serialize(_state);
-        }
+        lock (_sync) return JsonSerializer.Serialize(_state);
     }
 
     public void ApplyCoverSeed(string primaryHex)
@@ -86,7 +118,30 @@ public sealed class EventDrivenCoreEngine
     public void SetCallAnswerMode(string mode)
     {
         string normalized = string.Equals(mode, "PC", StringComparison.OrdinalIgnoreCase) ? "PC" : "Phone";
-        UpdateState(s => s with { CallAnswerMode = normalized });
+        ConfigSync.ApplyLocalChange("CallAnswerMode", normalized);
+    }
+
+    public void AttachBridgeServer(CompanionBridgeServer bridge)
+    {
+        bridge.ConnectionChanged += connected => UpdateState(s => s with { Connected = connected });
+        bridge.RawMessageReceived += json => IngestCompanionPushJson(json);
+        bridge.PrivacyShieldRequested += active => UpdateState(s => s with { PrivacyShieldActive = active });
+        bridge.LockPcRequested += () => LockPcRequested?.Invoke();
+
+        ConfigSync.OutgoingPatchReady += patch =>
+        {
+            if (!bridge.IsConnected) return;
+            string payload = JsonSerializer.Serialize(new
+            {
+                type = "config_patch",
+                immediate = patch.Immediate,
+                entries = new Dictionary<string, object>
+                {
+                    [patch.Key] = new { v = patch.Value, ts = patch.TimestampMs }
+                }
+            });
+            _ = bridge.SendJsonLineAsync(payload, "config_patch");
+        };
     }
 
     public bool IngestCompanionPushJson(string jsonLine)
@@ -120,6 +175,35 @@ public sealed class EventDrivenCoreEngine
                 UpdateState(s => s with { CallState = cs });
                 return true;
             }
+
+            if (type is "config_sync_hello" or "config_patch")
+            {
+                if (!root.TryGetProperty("entries", out var entriesEl) || entriesEl.ValueKind != JsonValueKind.Object)
+                    return false;
+                bool immediate = type == "config_patch" ||
+                                 (root.TryGetProperty("immediate", out var imEl) && imEl.ValueKind == JsonValueKind.True);
+                long? remoteNow = root.TryGetProperty("now_ms", out var nEl) && nEl.TryGetInt64(out long rn) ? rn : null;
+
+                var dict = new Dictionary<string, (object Value, long TimestampMs)>(StringComparer.OrdinalIgnoreCase);
+                foreach (var prop in entriesEl.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Object) continue;
+                    if (!prop.Value.TryGetProperty("v", out var vEl)) continue;
+                    long ts = prop.Value.TryGetProperty("ts", out var tsEl) && tsEl.TryGetInt64(out long tVal) ? tVal : 0L;
+                    object? val = vEl.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        JsonValueKind.Number => vEl.TryGetInt32(out int iv) ? iv : vEl.GetDouble(),
+                        JsonValueKind.String => vEl.GetString() ?? "",
+                        _ => null
+                    };
+                    if (val is not null) dict[prop.Name] = (val, ts);
+                }
+                ConfigSync.IngestRemoteSync(dict, immediateLivePatch: immediate, remoteNowMs: remoteNow);
+                return true;
+            }
+
             return false;
         }
         catch
@@ -159,28 +243,48 @@ public sealed class EventDrivenCoreEngine
                     return """{"ok":true,"cmd":"set_layout_lock"}""";
                 case "set_glass_blur":
                     int blur = root.TryGetProperty("blur", out var blEl) ? Math.Clamp(blEl.GetInt32(), 0, 36) : 24;
-                    UpdateState(s => s with { GlassBlurRadius = blur });
+                    ConfigSync.ApplyLocalChange("DexGlassBlurRadius", blur);
                     return """{"ok":true,"cmd":"set_glass_blur"}""";
-                case "set_gamepad_uhid":
-                    bool gp = root.TryGetProperty("enabled", out var gpEl) && gpEl.GetBoolean();
-                    UpdateState(s => s with { GamingGamepadUhid = gp });
-                    return """{"ok":true,"cmd":"set_gamepad_uhid"}""";
-                case "superhub_add":
-                    UpdateState(s => s with { SuperHubCount = s.SuperHubCount + 1 });
-                    return """{"ok":true,"cmd":"superhub_add"}""";
-                case "find_my_phone":
-                    return """{"ok":true,"cmd":"find_my_phone"}""";
                 case "set_glass_opacity":
                     double op = root.TryGetProperty("opacity", out var opEl) ? Math.Clamp(opEl.GetDouble(), 0.15, 1.0) : 0.50;
-                    UpdateState(s => s with { GlassOpacity = Math.Round(op, 2) });
+                    ConfigSync.ApplyLocalChange("DexGlassOpacity", op);
                     return """{"ok":true,"cmd":"set_glass_opacity"}""";
+                case "set_glass_style":
+                    string gs = root.TryGetProperty("style", out var gsEl) ? (gsEl.GetString() ?? "Acrylic") : "Acrylic";
+                    ConfigSync.ApplyLocalChange("GlassBackdropStyle", gs);
+                    return """{"ok":true,"cmd":"set_glass_style"}""";
+                case "set_skin":
+                    string sk = root.TryGetProperty("skin", out var skEl) ? (skEl.GetString() ?? "Glass") : "Glass";
+                    ConfigSync.ApplyLocalChange("ThemeSkin", sk);
+                    return """{"ok":true,"cmd":"set_skin"}""";
+                case "set_gamepad_uhid":
+                    bool gp = root.TryGetProperty("enabled", out var gpEl) && gpEl.GetBoolean();
+                    ConfigSync.ApplyLocalChange("GamingGamepadUhid", gp);
+                    return """{"ok":true,"cmd":"set_gamepad_uhid"}""";
+                case "set_magic_absolute":
+                    bool ma = root.TryGetProperty("enabled", out var maEl) && maEl.GetBoolean();
+                    MagicHomography.Enabled = ma;
+                    ConfigSync.ApplyLocalChange("MagicAbsoluteMode", ma);
+                    return """{"ok":true,"cmd":"set_magic_absolute"}""";
+                case "superhub_add":
+                    string txt = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "") : "";
+                    SuperHub.Add("text", txt.Length > 36 ? txt[..36] : txt, txt, "PC");
+                    return """{"ok":true,"cmd":"superhub_add"}""";
+                case "superhub_clear":
+                    SuperHub.Clear();
+                    return """{"ok":true,"cmd":"superhub_clear"}""";
+                case "find_my_phone":
+                    return """{"ok":true,"cmd":"find_my_phone"}""";
                 case "privacy_shield":
                     bool priv = root.TryGetProperty("active", out var prEl) && prEl.GetBoolean();
                     UpdateState(s => s with { PrivacyShieldActive = priv });
                     return """{"ok":true,"cmd":"privacy_shield"}""";
                 case "lock_pc":
+                    LockPcRequested?.Invoke();
                     return """{"ok":true,"cmd":"lock_pc"}""";
                 case "dial_number":
+                    string num = root.TryGetProperty("number", out var numEl) ? (numEl.GetString() ?? "") : "";
+                    if (!string.IsNullOrWhiteSpace(num)) DialNumberRequested?.Invoke(num);
                     return """{"ok":true,"cmd":"dial_number"}""";
                 case "start_doc_scan":
                     return """{"ok":true,"cmd":"start_doc_scan"}""";
@@ -197,44 +301,7 @@ public sealed class EventDrivenCoreEngine
         }
     }
 
-    /// <summary>
-    /// Formats a native ADB Server TCP protocol packet (4-char uppercase hex length prefix + ASCII payload).
-    /// </summary>
-    public static byte[] FrameAdbPacket(string command)
-    {
-        byte[] payload = Encoding.UTF8.GetBytes(command);
-        string prefix = payload.Length.ToString("X4");
-        byte[] framed = new byte[4 + payload.Length];
-        Encoding.ASCII.GetBytes(prefix, framed.AsSpan(0, 4));
-        payload.CopyTo(framed.AsSpan(4));
-        return framed;
-    }
-
-    public static async Task<string?> QueryAdbServerAsync(string command, CancellationToken ct = default)
-    {
-        using var tcp = new TcpClient { NoDelay = true };
-        await tcp.ConnectAsync("127.0.0.1", 5037, ct);
-        await using var stream = tcp.GetStream();
-        await stream.WriteAsync(FrameAdbPacket(command), ct);
-
-        byte[] status = new byte[4];
-        int read = await stream.ReadAsync(status, ct);
-        if (read < 4 || Encoding.ASCII.GetString(status) != "OKAY") return null;
-
-        byte[] lenBuf = new byte[4];
-        if (await stream.ReadAsync(lenBuf, ct) < 4) return "";
-        int len = Convert.ToInt32(Encoding.ASCII.GetString(lenBuf), 16);
-        if (len <= 0) return "";
-        byte[] body = new byte[len];
-        int offset = 0;
-        while (offset < len)
-        {
-            int n = await stream.ReadAsync(body.AsMemory(offset, len - offset), ct);
-            if (n <= 0) break;
-            offset += n;
-        }
-        return Encoding.UTF8.GetString(body, 0, offset);
-    }
+    public static byte[] FrameAdbPacket(string command) => AdbClient.FrameCommand(command);
 
     private void UpdateState(Func<CoreWorkspaceState, CoreWorkspaceState> transform)
     {

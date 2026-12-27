@@ -1,10 +1,11 @@
-name: Build SyncFrame v0.4.0 (.NET 10 LTS + WebView2)
+name: Build SyncFrame v0.5.0-p1 (.NET 10 LTS + WebView2)
 
 on:
   workflow_dispatch:
   push:
     paths:
       - 'next-gen/**'
+      - 'src/**'
       - '.github/workflows/build-windows-net10.yml'
 
 jobs:

@@ -12,7 +12,7 @@
   <a href="https://github.com/syncframe-project/SyncFrame/releases"><img src="https://img.shields.io/badge/Version-v0.4.0-10B981" alt="v0.4.0" /></a>
   <img src="https://img.shields.io/badge/Design-Lumina%20Frame%20v0.4.0-06B6D4" alt="Lumina Frame" />
   <img src="https://img.shields.io/badge/Core-Native%20C%23%20WPF%20%2B%20Kotlin-512BD4" alt="C# WPF + Kotlin" />
-  <img src="https://img.shields.io/badge/Tests-350%20Compiled%20Unit%20Tests-2563EB" alt="350 Tests" />
+  <img src="https://img.shields.io/badge/Tests-353%20Compiled%20Unit%20Tests-2563EB" alt="353 Tests" />
   <img src="https://img.shields.io/badge/License-Dual%3A%20AGPLv3%20%2F%20Commercial-0EA5E9.svg" alt="Dual License" />
 </p>
 
@@ -67,6 +67,6 @@
 
 ## 🚀 Build &amp; Release (Zero Visual Studio Required)
 
-1. **Compile `SyncFrame.exe` + Run All 350 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
+1. **Compile `SyncFrame.exe` + Run All 353 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
 2. **Build Portable GitHub Release ZIP + `SHA256SUMS.txt`:** Run `dev\Build-PortableZip.ps1` (upload both files to GitHub Releases to power the 1-Click Self-Updater).
 3. **Build Android Companion APK (`SyncFrameLink.apk`):** Push to GitHub → **Actions** → **Build SyncFrame Link Companion APK** → download **`SyncFrameLink-APK`** → place `SyncFrameLink.apk` inside `app\bin\`.

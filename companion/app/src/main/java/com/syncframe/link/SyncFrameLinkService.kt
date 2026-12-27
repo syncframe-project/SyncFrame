@@ -163,7 +163,7 @@ class SyncFrameLinkService : Service() {
         fun pushConfigSyncNow(ctx: Context) {
             val svc = activeInstance ?: return
             if (!isConnected) return
-            svc.sendJson(JSONObject().put("type", "config_patch").put("entries", ConfigSyncStore.buildEntriesJson(ctx)))
+            svc.sendJson(JSONObject().put("type", "config_patch").put("immediate", true).put("entries", ConfigSyncStore.buildEntriesJson(ctx)))
         }
 
         fun sendShareToPc(kind: String, textOrName: String, dataB64: String): Boolean {
@@ -184,6 +184,7 @@ class SyncFrameLinkService : Service() {
         }
         @Volatile var isUserDisconnected: Boolean = false
         @Volatile var activeWidgetCount: Int = 0
+        @Volatile var configSyncRevision: Int = 0
         @Volatile var pcRamPct: Int = -1
         @Volatile var pcBatPct: Int = -1
         @Volatile var pcOnAc: Boolean = true
@@ -535,7 +536,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.4.0")
+                    put("version", "0.5.0-p1")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
@@ -740,9 +741,13 @@ class SyncFrameLinkService : Service() {
                 }
                 "config_sync_hello", "config_patch" -> {
                     val entries = obj.optJSONObject("entries")
+                    val isImm = (obj.optString("type") == "config_patch") || obj.optBoolean("immediate", false)
                     if (entries != null) {
-                        val merged = ConfigSyncStore.mergeIncoming(applicationContext, entries)
-                        if (merged > 0) notifyUi()
+                        val merged = ConfigSyncStore.mergeIncoming(applicationContext, entries, immediatePatch = isImm)
+                        if (merged > 0) {
+                            configSyncRevision++
+                            notifyUi()
+                        }
                     }
                 }
                 "pc_telemetry" -> {

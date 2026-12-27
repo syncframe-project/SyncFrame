@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.4.0";
+        public const string AppVersion = "v0.5.0-p1";
 
         [STAThread]
         public static void Main(string[] args)
@@ -178,13 +178,14 @@ namespace SyncFrame.UI
                             {
                                 if (connNow) compBridge.SendConfigSyncHello(cfg);
                             };
-                            compBridge.ConfigSyncReceived += delegate(System.Collections.Generic.Dictionary<string, object> entries)
+                            compBridge.ConfigSyncDetailedReceived += delegate(System.Collections.Generic.Dictionary<string, object> entries, bool isImmediate)
                             {
-                                int merged = ConfigSyncManifest.MergeIncoming(cfg, entries);
+                                int merged = ConfigSyncManifest.MergeIncoming(cfg, entries, isImmediate);
                                 if (merged > 0)
                                 {
                                     ConfigStore.SaveAtomic(cfgPath, cfg);
-                                    AppLogger.Info("ConfigSync", "Merged " + merged + " newer setting(s) from SyncFrame Link phone companion");
+                                    SyncFrame.Services.CompanionBridgeService.RaiseLiveConfigApplied("Phone");
+                                    AppLogger.Info("ConfigSync", "Live-synced " + merged + " setting(s) from SyncFrame Link (immediate=" + isImmediate + ")");
                                 }
                             };
                             SyncFrame.Services.CompanionBridgeService.ConfigureReceiveSaveFolder(cfg.SharedFilesSaveFolder);

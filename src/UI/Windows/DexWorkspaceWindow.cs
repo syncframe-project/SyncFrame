@@ -80,6 +80,7 @@ namespace SyncFrame.UI.Windows
         private bool _privacyShieldActive = false;
         private Action<bool> _compPrivacyHandler;
         private Action<string> _compScrcpyDropHandler;
+        private Action<string> _liveConfigSyncHandler;
         private ConnectionSupervisor _supervisor;
         private Action<int> _unifiedVolHandler;
         private AudioStudioWindow _floatingAudioWin;
@@ -1117,7 +1118,19 @@ namespace SyncFrame.UI.Windows
             };
             _companion.MagicInputReceived += _dexMagicHandler;
             _companion.PrivacyShieldRequested += _compPrivacyHandler;
+            _liveConfigSyncHandler = delegate(string src)
+            {
+                if (_isClosed) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    ApplySkinToWorkspace();
+                    if (_openSheetTag == "QuickSettings") _morphSheet.Child = BuildQuickSettingsSheet();
+                    ShowToast((_cfg.Lang == "FA") ? "✓ تنظیمات به‌صورت آنی با گوشی همگام شد" : "✓ Settings live-synced with phone", 1.8);
+                }));
+            };
             _companion.ScrcpyDropDetected += _compScrcpyDropHandler;
+            CompanionBridgeService.LiveConfigApplied += _liveConfigSyncHandler;
         }
 
         private void UnwireCompanionEvents()
@@ -1141,6 +1154,7 @@ namespace SyncFrame.UI.Windows
             if (_dexMagicHandler != null) _companion.MagicInputReceived -= _dexMagicHandler;
             if (_compPrivacyHandler != null) _companion.PrivacyShieldRequested -= _compPrivacyHandler;
             if (_compScrcpyDropHandler != null) _companion.ScrcpyDropDetected -= _compScrcpyDropHandler;
+            if (_liveConfigSyncHandler != null) CompanionBridgeService.LiveConfigApplied -= _liveConfigSyncHandler;
         }
 
         // =========================================================================
@@ -1297,22 +1311,11 @@ namespace SyncFrame.UI.Windows
         {
             bool sheetOpen = !string.IsNullOrEmpty(_openSheetTag);
             if (_glassAtmosphere != null) _glassAtmosphere.SetInteractionBusy(sheetOpen);
-            if (_wallpaperLayer != null && _dexSheetBlurFx != null)
+            // Keep full-screen DeX wallpaper 100% sharp and crisp when menus open (zero full-screen blur clouding!)
+            if (_wallpaperLayer != null && _wallpaperLayer.Effect != null)
             {
-                bool useRealBlur = (_t != null && _t.IsGlass && sheetOpen && _cfg.DexGlassBlurRadius > 0);
-                if (useRealBlur)
-                {
-                    // Remove BitmapCache before attaching BlurEffect (prevents D3D9 atlas aliasing!)
-                    _wallpaperLayer.CacheMode = null;
-                    _dexSheetBlurFx.Radius = Math.Min(24.0, (double)_cfg.DexGlassBlurRadius);
-                    if (_wallpaperLayer.Effect != _dexSheetBlurFx) _wallpaperLayer.Effect = _dexSheetBlurFx;
-                }
-                else
-                {
-                    if (_wallpaperLayer.Effect != null) _wallpaperLayer.Effect = null;
-                    _dexSheetBlurFx.Radius = 0.0;
-                    LuminaMotion.EnableGpuCache(_wallpaperLayer);
-                }
+                _wallpaperLayer.Effect = null;
+                LuminaMotion.EnableGpuCache(_wallpaperLayer);
             }
         }
 
@@ -2605,7 +2608,9 @@ namespace SyncFrame.UI.Windows
                     br.Click += delegate
                     {
                         _cfg.AudioRoute = rKey;
+                        ConfigSyncManifest.MarkKeyUpdated(_cfg, "AudioRoute");
                         ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                        if (_companion != null) _companion.SendConfigPatch("AudioRoute", rKey);
                         _sc.Stop(true);
                         if (rKey != "Phone") StartWorkspaceAudioBridge();
                         _morphSheet.Child = BuildQuickSettingsSheet();
@@ -2635,7 +2640,9 @@ namespace SyncFrame.UI.Windows
                 bCallPh.Click += delegate
                 {
                     _cfg.CallAnswerMode = "Phone";
+                    ConfigSyncManifest.MarkKeyUpdated(_cfg, "CallAnswerMode");
                     ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    if (_companion != null) _companion.SendConfigPatch("CallAnswerMode", "Phone");
                     ShowToast(fa ? "پاسخ تماس: روی گوشی" : "Call Answer: On Phone", 2.0);
                     _morphSheet.Child = BuildQuickSettingsSheet();
                 };
@@ -2643,7 +2650,9 @@ namespace SyncFrame.UI.Windows
                 bCallPc.Click += delegate
                 {
                     _cfg.CallAnswerMode = "PC";
+                    ConfigSyncManifest.MarkKeyUpdated(_cfg, "CallAnswerMode");
                     ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    if (_companion != null) _companion.SendConfigPatch("CallAnswerMode", "PC");
                     ShowToast(fa ? "پاسخ تماس: روی سیستم (بلوتوث HFP)" : "Call Answer: On PC (Bluetooth HFP)", 2.4);
                     _morphSheet.Child = BuildQuickSettingsSheet();
                 };
@@ -2693,9 +2702,9 @@ namespace SyncFrame.UI.Windows
                 skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
                 skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 Button bSkGlass = UiFactory.CreatePillButton(fa ? "فراستی گلس" : "Frosty Glass", isGlass ? _t.PrimaryCont : _t.SurfaceHigh, isGlass ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
-                bSkGlass.Click += delegate { if (_cfg.Theme != "Glass") { _cfg.Theme = "Glass"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
+                bSkGlass.Click += delegate { if (_cfg.Theme != "Glass") { _cfg.Theme = "Glass"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "ThemeSkin"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("ThemeSkin", "Glass"); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
                 Button bSkMat = UiFactory.CreatePillButton(fa ? "متریال ۳" : "Material 3", !isGlass ? _t.Primary : _t.SurfaceHigh, !isGlass ? _t.OnPrimary : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
-                bSkMat.Click += delegate { if (_cfg.Theme != "Material") { _cfg.Theme = "Material"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
+                bSkMat.Click += delegate { if (_cfg.Theme != "Material") { _cfg.Theme = "Material"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "ThemeSkin"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("ThemeSkin", "Material"); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
                 Grid.SetColumn(bSkGlass, 0); Grid.SetColumn(bSkMat, 2);
                 skinSeg.Children.Add(bSkGlass); skinSeg.Children.Add(bSkMat);
                 sp.Children.Add(skinSeg);
@@ -2833,6 +2842,7 @@ namespace SyncFrame.UI.Windows
                     _cfg.MagicInputInDex = (chkMagicDex.IsChecked == true);
                     ConfigSyncManifest.MarkKeyUpdated(_cfg, "MagicInputInDex");
                     ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    if (_companion != null) _companion.SendConfigPatch("MagicInputInDex", _cfg.MagicInputInDex);
                     ShowToast(_cfg.MagicInputInDex ? (fa ? "موس جادویی در DeX فعال شد" : "Magic Input enabled in DeX") : (fa ? "موس جادویی در DeX غیرفعال شد" : "Magic Input disabled in DeX"), 2.0);
                 };
                 sp.Children.Add(chkMagicDex);

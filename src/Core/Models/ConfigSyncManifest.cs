@@ -67,7 +67,7 @@ namespace SyncFrame.Core.Models
             return entries;
         }
 
-        public static int MergeIncoming(AppConfig cfg, Dictionary<string, object> incomingEntries)
+        public static int MergeIncoming(AppConfig cfg, Dictionary<string, object> incomingEntries, bool immediatePatch = false)
         {
             if (cfg == null || incomingEntries == null || incomingEntries.Count == 0) return 0;
             if (cfg.ConfigKeyTimestamps == null)
@@ -86,11 +86,11 @@ namespace SyncFrame.Core.Models
                 long localTs;
                 if (!cfg.ConfigKeyTimestamps.TryGetValue(kv.Key, out localTs)) localTs = 0L;
 
-                if (remoteTs > localTs)
+                if (immediatePatch || remoteTs > localTs)
                 {
                     if (ApplyKeyValue(cfg, kv.Key, rec["v"]))
                     {
-                        cfg.ConfigKeyTimestamps[kv.Key] = remoteTs;
+                        cfg.ConfigKeyTimestamps[kv.Key] = immediatePatch ? Math.Max(CurrentUtcMillis(), remoteTs) : remoteTs;
                         applied++;
                     }
                 }

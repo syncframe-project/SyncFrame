@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title SyncFrame v0.3.0 (.NET 10 LTS + WebView2) Builder
+title SyncFrame v0.5.0-p1 (.NET 10 LTS + WebView2) Builder
 where dotnet >NUL 2>&1
 if errorlevel 1 goto :nosdk
 dotnet --list-sdks 2>NUL | findstr /B "10." >NUL

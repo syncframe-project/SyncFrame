@@ -66,7 +66,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 33;
+        public const int ExpectedCompanionVersionCode = 34;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
@@ -187,6 +187,8 @@ namespace SyncFrame.Services
         public event Action<Dictionary<string, byte[]>> ThumbnailBatchReceived;
         public event Action<List<PhoneRecentPhotoItem>> RecentPhotosReceived;
         public event Action<Dictionary<string, object>> ConfigSyncReceived;
+        public event Action<Dictionary<string, object>, bool> ConfigSyncDetailedReceived;
+        public static event Action<string> LiveConfigApplied;
         public event Action<bool> PrivacyShieldRequested;
         public event Action LockPcRequested;
         public event Action<string> ScrcpyDropDetected;
@@ -449,7 +451,7 @@ namespace SyncFrame.Services
                 {
                     SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "version", "0.4.0" },
+                        { "version", "0.5.0-p1" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }
                     });
@@ -457,7 +459,7 @@ namespace SyncFrame.Services
                 if (_adb != null && !string.IsNullOrWhiteSpace(_target))
                 {
                     _adb.RunShellAsync(_target,
-                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.5.0-p1 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
                 }
             }
             catch { }
@@ -839,6 +841,26 @@ namespace SyncFrame.Services
             return SendCommand("get_recent_photos", d);
         }
 
+        public static void RaiseLiveConfigApplied(string source = "Phone")
+        {
+            Action<string> h = LiveConfigApplied;
+            if (h != null) { try { h(source); } catch { } }
+        }
+
+        public bool SendConfigPatch(string key, object value)
+        {
+            if (!_connected || string.IsNullOrWhiteSpace(key)) return false;
+            Dictionary<string, object> rec = new Dictionary<string, object>();
+            rec["v"] = value;
+            rec["ts"] = ConfigSyncManifest.CurrentUtcMillis();
+            Dictionary<string, object> entries = new Dictionary<string, object>();
+            entries[key] = rec;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["immediate"] = true;
+            d["entries"] = entries;
+            return SendCommand("config_patch", d);
+        }
+
         public bool SendConfigSyncHello(AppConfig cfg)
         {
             if (!_connected || cfg == null) return false;
@@ -1028,9 +1050,11 @@ namespace SyncFrame.Services
                 if (type == "config_sync_hello" || type == "config_patch")
                 {
                     Dictionary<string, object> entries = obj.ContainsKey("entries") ? (obj["entries"] as Dictionary<string, object>) : null;
-                    if (entries != null && ConfigSyncReceived != null)
+                    bool isImmediate = (type == "config_patch") || (obj.ContainsKey("immediate") && Convert.ToBoolean(obj["immediate"]));
+                    if (entries != null)
                     {
-                        try { ConfigSyncReceived(entries); } catch { }
+                        if (ConfigSyncDetailedReceived != null) { try { ConfigSyncDetailedReceived(entries, isImmediate); } catch { } }
+                        else if (ConfigSyncReceived != null) { try { ConfigSyncReceived(entries); } catch { } }
                     }
                     return;
                 }

@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Windows.Forms;
-using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using SyncFrame.Core;
 using SyncFrame.Win32;
@@ -8,9 +7,9 @@ using SyncFrame.Win32;
 namespace SyncFrame.App;
 
 /// <summary>
-/// SyncFrame v0.3.0 (.NET 10 LTS + C# 14 + Microsoft.Web.WebView2).
-/// Phase 1 Permanent Host: couples zero-UI EventDrivenCoreEngine + Windows ProcessJobGuard
-/// directly to the GPU-accelerated Lumina v2 WebView2 interface with true backdrop-filter glass.
+/// SyncFrame v0.5.0-p1 (.NET 10 LTS + C# 14 + Microsoft.Web.WebView2).
+/// Phase 1 Permanent Host: couples full .NET 10 `EventDrivenCoreEngine`, `CompanionBridgeServer` (port 27189),
+/// `ProcessJobGuard`, and `Win32InputAndSystem` directly to the GPU-accelerated Lumina WebView2 UI.
 /// </summary>
 internal static class Program
 {
@@ -20,11 +19,36 @@ internal static class Program
         ApplicationConfiguration.Initialize();
 
         using var jobGuard = new ProcessJobGuard();
+        using var bridgeServer = new CompanionBridgeServer(27189);
         var engine = new EventDrivenCoreEngine("#38BDF8");
+        engine.AttachBridgeServer(bridgeServer);
+        engine.LockPcRequested += () => Win32InputAndSystem.LockPc();
+        bridgeServer.MagicInputReceived += pkt =>
+        {
+            switch (pkt.Kind)
+            {
+                case "move":
+                    Win32InputAndSystem.MoveMouseRelative(pkt.Dx, pkt.Dy, engine.ConfigSync.Current.MagicSensitivity);
+                    break;
+                case "abs_xy":
+                    Win32InputAndSystem.MoveMouseAbsoluteNormalized(pkt.NormX, pkt.NormY);
+                    break;
+                case "click":
+                    Win32InputAndSystem.ClickMouse(string.Equals(pkt.Button, "right", StringComparison.OrdinalIgnoreCase));
+                    break;
+                case "scroll":
+                    Win32InputAndSystem.ScrollMouse(pkt.ScrollY);
+                    break;
+                case "text":
+                    Win32InputAndSystem.InjectUnicodeText(pkt.Text);
+                    break;
+            }
+        };
+        try { bridgeServer.Start(); } catch { }
 
         var form = new Form
         {
-            Text = "SyncFrame v0.3.0 — Lumina Next-Gen (.NET 10 + WebView2)",
+            Text = "SyncFrame v0.5.0-p1 — Lumina Next-Gen (.NET 10 LTS + WebView2)",
             WindowState = FormWindowState.Maximized,
             FormBorderStyle = FormBorderStyle.None,
             BackColor = Color.FromArgb(6, 7, 10)
@@ -45,7 +69,7 @@ internal static class Program
 
             engine.StateJsonPublished += json =>
             {
-                if (!form.IsDisposed && web.CoreWebView2 != null)
+                if (!form.IsDisposed && web.CoreWebView2 is not null)
                 {
                     form.BeginInvoke(() =>
                     {

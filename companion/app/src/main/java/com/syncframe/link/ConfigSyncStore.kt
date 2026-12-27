@@ -61,7 +61,7 @@ object ConfigSyncStore {
         return out
     }
 
-    fun mergeIncoming(ctx: Context, entries: JSONObject?): Int {
+    fun mergeIncoming(ctx: Context, entries: JSONObject?, immediatePatch: Boolean = false): Int {
         if (entries == null) return 0
         val prefs = ctx.getSharedPreferences(PREF_SYNC, Context.MODE_PRIVATE)
         val ed = prefs.edit()
@@ -72,7 +72,7 @@ object ConfigSyncStore {
             val rec = entries.optJSONObject(k) ?: continue
             val remoteTs = rec.optLong("ts", 0L)
             val localTs = prefs.getLong("ts_$k", 0L)
-            if (remoteTs <= localTs) continue
+            if (!immediatePatch && remoteTs <= localTs) continue
 
             val raw = rec.opt("v") ?: continue
             when (raw) {
@@ -81,7 +81,7 @@ object ConfigSyncStore {
                 is Number -> ed.putInt("v_$k", raw.toInt())
                 else -> ed.putString("v_$k", raw.toString())
             }
-            ed.putLong("ts_$k", remoteTs)
+            ed.putLong("ts_$k", if (immediatePatch) maxOf(System.currentTimeMillis(), remoteTs) else remoteTs)
             applied++
         }
         if (applied > 0) ed.apply()

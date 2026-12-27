@@ -1035,7 +1035,7 @@ namespace SyncFrame.UI.Dex
                 Width = 176, Height = 176, CornerRadius = new CornerRadius(22.0),
                 BorderBrush = ThemeTokens.BrushOf(_t.LuminaRim ?? "#55FFFFFF"), BorderThickness = new Thickness(1.1),
                 Cursor = Cursors.SizeAll,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 4, Opacity = 0.42 },
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 22, ShadowDepth = 4, Opacity = 0.42, RenderingBias = RenderingBias.Performance },
                 Child = g
             };
         }

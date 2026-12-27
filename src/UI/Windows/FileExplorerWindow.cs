@@ -41,6 +41,7 @@ namespace SyncFrame.UI.Windows
         private Point _dragOutStart;
         private ListBoxItem _deferredSingleSelectItem = null;
         private readonly System.Windows.Threading.DispatcherTimer _dragProgTimer;
+        private readonly System.Windows.Threading.DispatcherTimer _searchDebounce;
         private Window _sharePopupWin;
         private Window _quickLookWin;
         private readonly Dictionary<string, Border> _thumbSlots = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
@@ -155,7 +156,9 @@ namespace SyncFrame.UI.Windows
 
             _txtSearch = UiFactory.CreateTextBox(_t, 32, 11.0);
             _txtSearch.ToolTip = fa ? "جستجو در این پوشه..." : "Filter current folder...";
-            _txtSearch.TextChanged += delegate { RenderEntries(); };
+            _searchDebounce = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _searchDebounce.Tick += delegate { _searchDebounce.Stop(); if (!_isClosed) RenderEntries(); };
+            _txtSearch.TextChanged += delegate { _searchDebounce.Stop(); _searchDebounce.Start(); };
             Grid.SetColumn(_txtSearch, 2);
             pathRow.Children.Add(_txtSearch);
             Grid.SetRow(pathRow, 2);
@@ -268,6 +271,17 @@ namespace SyncFrame.UI.Windows
                     FontSize = 9.0, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center
                 }
             };
+            appShareDropBar.PreviewDragEnter += delegate(object s, DragEventArgs e)
+            {
+                if (!_busy && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Effects = DragDropEffects.Copy;
+                    appShareDropBar.Background = ThemeTokens.BrushOf(_t.PrimaryCont);
+                    _txtStatus.Text = fa ? "📤 رها کن تا مستقیم در اپ باز ارسال شود..." : "📤 Drop now to share directly into active open app...";
+                }
+                else e.Effects = DragDropEffects.None;
+                e.Handled = true;
+            };
             appShareDropBar.PreviewDragOver += delegate(object s, DragEventArgs e)
             {
                 if (!_busy && e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -327,10 +341,11 @@ namespace SyncFrame.UI.Windows
                     if (dropped != null && dropped.Length > 0) UploadFilesAsync(dropped);
                 }
             };
-            PreviewDragEnter += onDragOver;
-            PreviewDragOver += onDragOver;
-            PreviewDragLeave += onDragLeave;
-            PreviewDrop += onDrop;
+            listWrap.AllowDrop = true;
+            listWrap.PreviewDragEnter += onDragOver;
+            listWrap.PreviewDragOver += onDragOver;
+            listWrap.PreviewDragLeave += onDragLeave;
+            listWrap.PreviewDrop += onDrop;
             _lstFiles.PreviewDragEnter += onDragOver;
             _lstFiles.PreviewDragOver += onDragOver;
             _lstFiles.PreviewDrop += onDrop;
@@ -465,6 +480,7 @@ namespace SyncFrame.UI.Windows
                     if (_thumbBatchHandler != null) CompanionBridgeService.Current.ThumbnailBatchReceived -= _thumbBatchHandler;
                     if (_recentPhotosHandler != null) CompanionBridgeService.Current.RecentPhotosReceived -= _recentPhotosHandler;
                 }
+                _searchDebounce.Stop();
                 _dragProgTimer.Stop();
             };
 

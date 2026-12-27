@@ -1839,6 +1839,7 @@ namespace SyncFrame.UI.Windows
 
         private void OnPlaybackTick(object sender, EventArgs e)
         {
+            if (GlassWindowHelper.IsAnyWindowDragging) return;
             if (_isClosed) return;
             if (_volHud.Visibility == Visibility.Visible && DateTime.Now > _volHudHideAt)
             {

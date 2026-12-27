@@ -303,7 +303,9 @@ namespace SyncFrame.UI.Theme
                     snap = new List<LiveShellRef>(_liveShells);
                 }
                 ThemeTokens shellT = ThemeTokens.FromConfig(_cfg, primaryHex);
-                Brush liveShellBg = ThemeTokens.BrushOf(shellT.WinBg);
+                Brush liveShellBg = shellT.IsGlass
+                    ? (Brush)ThemeTokens.GradientOf(shellT.GlassWindowBg ?? shellT.GlassCapsuleBg, shellT.GlassWindowBg2 ?? shellT.GlassSheetBg)
+                    : (Brush)ThemeTokens.BrushOf(shellT.WinBg);
                 for (int i = 0; i < snap.Count; i++)
                 {
                     Border sh = snap[i].Shell.Target as Border;

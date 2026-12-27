@@ -289,7 +289,7 @@ namespace SyncFrame.UI.Windows
                     Background = ThemeTokens.GradientOf(accent, ColorMath.SetAlpha(accent, "BB")),
                     BorderBrush = ThemeTokens.BrushOf("#48FFFFFF"),
                     BorderThickness = new Thickness(0.9),
-                    Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 2, Opacity = 0.35 },
+                    Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 2, Opacity = 0.35, RenderingBias = RenderingBias.Performance },
                     Child = fbEl
                 };
                 iconGrid.Children.Add(squircle);

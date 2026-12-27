@@ -66,7 +66,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 30;
+        public const int ExpectedCompanionVersionCode = 31;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
@@ -151,6 +151,9 @@ namespace SyncFrame.Services
         public event Action<Dictionary<string, byte[]>> ThumbnailBatchReceived;
         public event Action<List<PhoneRecentPhotoItem>> RecentPhotosReceived;
         public event Action<Dictionary<string, object>> ConfigSyncReceived;
+        public event Action<bool> PrivacyShieldRequested;
+        public event Action LockPcRequested;
+        public event Action<string> ScrcpyDropDetected;
         private bool _powerHooked = false;
 
         public CompanionBridgeService(AdbRunner adb, string target, string baseDir, bool setAsCurrent = true)
@@ -410,7 +413,7 @@ namespace SyncFrame.Services
                 {
                     SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "version", "0.4.0-p2" },
+                        { "version", "0.4.0-p3" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }
                     });
@@ -418,7 +421,7 @@ namespace SyncFrame.Services
                 if (_adb != null && !string.IsNullOrWhiteSpace(_target))
                 {
                     _adb.RunShellAsync(_target,
-                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-p2 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-p3 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
                 }
             }
             catch { }
@@ -718,8 +721,11 @@ namespace SyncFrame.Services
                     }
                 }
 
+                int targetDisplayId = FindDisplayIdForPackage(targetPkg);
+                string dispFlag = (targetDisplayId > 0) ? (" --display " + targetDisplayId) : "";
+                string dispExtra = (targetDisplayId > 0) ? (" --ei target_display " + targetDisplayId) : "";
                 string pkgArg = string.IsNullOrWhiteSpace(targetPkg) ? "" : (" --es target_pkg '" + targetPkg.Replace("'", "") + "'");
-                string amCmd = "am start -n " + CompanionPackage + "/.ShareDispatchActivity --es file_name '" + safeName + "'" + pkgArg + " 2>&1";
+                string amCmd = "am start" + dispFlag + " -n " + CompanionPackage + "/.ShareDispatchActivity --es file_name '" + safeName + "'" + pkgArg + dispExtra + " 2>&1";
                 AdbResult ar = _adb.Shell(_target, amCmd, 3500);
                 if (ar.Success && (ar.Output == null || ar.Output.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0))
                 {
@@ -731,6 +737,54 @@ namespace SyncFrame.Services
             {
                 return SendShareFileToApp(remotePath, targetPkg);
             }
+        }
+
+        public int FindDisplayIdForPackage(string targetPkg)
+        {
+            if (_adb == null || string.IsNullOrWhiteSpace(_target) || string.IsNullOrWhiteSpace(targetPkg)) return -1;
+            try
+            {
+                AdbResult r = _adb.Shell(_target, "dumpsys activity activities 2>/dev/null | grep -E 'Display #|Task\\{' | head -n 160", 2200);
+                if (!r.Success || string.IsNullOrWhiteSpace(r.Output)) return -1;
+                return ParseDisplayIdForPackage(r.Output, targetPkg);
+            }
+            catch { return -1; }
+        }
+
+        public static int ParseDisplayIdForPackage(string dumpsysRaw, string targetPkg)
+        {
+            if (string.IsNullOrWhiteSpace(dumpsysRaw) || string.IsNullOrWhiteSpace(targetPkg)) return -1;
+            int curDisp = -1;
+            string[] lines = dumpsysRaw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string ln = lines[i];
+                System.Text.RegularExpressions.Match md = System.Text.RegularExpressions.Regex.Match(ln, @"Display\s+#(\d+)");
+                if (md.Success) { int.TryParse(md.Groups[1].Value, out curDisp); continue; }
+                if (curDisp > 0 && ln.IndexOf(targetPkg, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return curDisp;
+                }
+            }
+            return -1;
+        }
+
+        public bool SendPcTelemetry(int ramPct, int batPct, bool onAc, string activeMode, bool privacyShieldOn)
+        {
+            if (!_connected) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["ram_pct"] = Math.Max(0, Math.Min(100, ramPct));
+            d["bat_pct"] = batPct;
+            d["on_ac"] = onAc;
+            d["mode"] = activeMode ?? "DeX";
+            d["privacy"] = privacyShieldOn;
+            return SendCommand("pc_telemetry", d);
+        }
+
+        public bool SendStartDocScan()
+        {
+            if (!_connected) return false;
+            return SendCommand("start_doc_scan", null);
         }
 
         public bool RequestThumbnailsBatch(List<string> remotePaths)
@@ -842,6 +896,28 @@ namespace SyncFrame.Services
                     if (_secureChannel.TryDecryptFrame(encData, out innerJson) && !string.IsNullOrEmpty(innerJson))
                     {
                         ProcessIncomingJson(innerJson);
+                    }
+                    return;
+                }
+                if (type == "lock_pc")
+                {
+                    AppLogger.Info("Security", "Remote Lock PC requested from Android Companion");
+                    SyncFrame.Core.Native.Win32Native.LockWindowsPc();
+                    if (LockPcRequested != null) { try { LockPcRequested(); } catch { } }
+                    return;
+                }
+                if (type == "privacy_shield")
+                {
+                    bool on = obj.ContainsKey("active") && Convert.ToBoolean(obj["active"]);
+                    if (PrivacyShieldRequested != null) { try { PrivacyShieldRequested(on); } catch { } }
+                    return;
+                }
+                if (type == "scrcpy_drop_file")
+                {
+                    string fName = obj.ContainsKey("name") ? (Convert.ToString(obj["name"]) ?? "") : "";
+                    if (!string.IsNullOrWhiteSpace(fName) && ScrcpyDropDetected != null)
+                    {
+                        try { ScrcpyDropDetected(fName); } catch { }
                     }
                     return;
                 }

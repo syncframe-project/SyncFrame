@@ -49,6 +49,23 @@ class MagicInputActivity : Activity(), SensorEventListener {
 
     private var lastX: Float = 0f
     private var lastY: Float = 0f
+    private var pendingDx: Double = 0.0
+    private var pendingDy: Double = 0.0
+    private var lastFlushMs: Long = 0L
+
+    private fun enqueueMagicMove(dx: Double, dy: Double, forceFlush: Boolean = false) {
+        pendingDx += dx
+        pendingDy += dy
+        val now = System.currentTimeMillis()
+        if (forceFlush || (now - lastFlushMs) >= 16L) {
+            if (kotlin.math.abs(pendingDx) >= 0.4 || kotlin.math.abs(pendingDy) >= 0.4) {
+                SyncFrameLinkService.sendMagicMove(pendingDx, pendingDy)
+                pendingDx = 0.0
+                pendingDy = 0.0
+                lastFlushMs = now
+            }
+        }
+    }
     private var downTimeMs: Long = 0L
     private var totalMoveDist: Float = 0f
     private var maxPointerCount: Int = 0
@@ -129,7 +146,7 @@ class MagicInputActivity : Activity(), SensorEventListener {
         val rawDx = -event.values[2] * 26.0
         val rawDy = -event.values[0] * 26.0
         if (kotlin.math.abs(rawDx) < 0.7 && kotlin.math.abs(rawDy) < 0.7) return
-        SyncFrameLinkService.sendMagicMove(rawDx, rawDy)
+        enqueueMagicMove(rawDx, rawDy)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -224,10 +241,11 @@ class MagicInputActivity : Activity(), SensorEventListener {
                         val scrollY = (-dy * 2.2f).toInt()
                         if (kotlin.math.abs(scrollY) >= 4) SyncFrameLinkService.sendMagicScroll(scrollY, 0)
                     } else {
-                        SyncFrameLinkService.sendMagicMove(dx * 1.45, dy * 1.45)
+                        enqueueMagicMove(dx * 1.45, dy * 1.45)
                     }
                 }
                 MotionEvent.ACTION_UP -> {
+                    enqueueMagicMove(0.0, 0.0, forceFlush = true)
                     val dur = System.currentTimeMillis() - downTimeMs
                     if (dur < 240L && totalMoveDist < dp(12)) {
                         if (maxPointerCount >= 2) SyncFrameLinkService.sendMagicClick("right", "click")

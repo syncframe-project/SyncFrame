@@ -1,4 +1,4 @@
-﻿using SyncFrame.Core;
+using SyncFrame.Core;
 using SyncFrame.Win32;
 using Xunit;
 
@@ -70,6 +70,26 @@ public class Phase1CoreTests
         engine.ExecuteFrontendCommandJson("""{"cmd":"superhub_add","text":"https://github.com"}""");
         Assert.True(engine.Snapshot.GamingGamepadUhid);
         Assert.Equal(1, engine.Snapshot.SuperHubCount);
+    }
+
+    [Fact]
+    public void Phase3_PostQuantumAesGcmAndPrivacyShieldWorkCleanly()
+    {
+        var engine = new EventDrivenCoreEngine();
+        engine.ExecuteFrontendCommandJson("""{"cmd":"privacy_shield","active":true}""");
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_glass_opacity","opacity":0.75}""");
+        Assert.True(engine.Snapshot.PrivacyShieldActive);
+        Assert.Equal(0.75, engine.Snapshot.GlassOpacity);
+        Assert.Contains("X25519MLKEM768", engine.Snapshot.SecuritySuite);
+
+        byte[] key = new byte[32];
+        for (int i = 0; i < 32; i++) key[i] = (byte)(i + 7);
+        using var tx = new PostQuantumSecurityEngine(key);
+        using var rx = new PostQuantumSecurityEngine(key);
+        string enc = tx.EncryptGcmFrame("SyncFrame-v0.4-PQ");
+        Assert.True(rx.TryDecryptGcmFrame(enc, out string dec));
+        Assert.Equal("SyncFrame-v0.4-PQ", dec);
+        Assert.False(rx.TryDecryptGcmFrame(enc, out _));
     }
 
     [Fact]

@@ -71,6 +71,12 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.SyncFrameLink" />
 
+        <activity
+            android:name=".QuickScanActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".SyncFrameLinkService"
             android:enabled="true"

@@ -38,6 +38,9 @@ namespace SyncFrame.UI.Dex
         public Action<string> AnswerCall;
         public Action DeclineCall;
         public Action<string, string, Point> OpenAppContextMenu;
+        public Action<string> DialPhoneNumber;
+        public Action StartDocScan;
+        public Action TogglePrivacyShield;
     }
 
     /// <summary>
@@ -493,6 +496,7 @@ namespace SyncFrame.UI.Dex
 
         private void OnVisualizerTick(object sender, EventArgs e)
         {
+            if (GlassWindowHelper.IsAnyWindowDragging) return;
             if (_eqHost.Visibility != Visibility.Visible || _lastMedia == null || !_lastMedia.IsPlaying)
             {
                 for (int i = 0; i < _eqBars.Length; i++) _eqBars[i].Height = 3.5;
@@ -1591,6 +1595,40 @@ namespace SyncFrame.UI.Dex
             Grid.SetColumn(bPull, 0); Grid.SetColumn(bPush, 2); Grid.SetColumn(bFil, 4);
             clBtns.Children.Add(bPull); clBtns.Children.Add(bPush); clBtns.Children.Add(bFil);
             clSp.Children.Add(clBtns);
+
+            // 3. Phase 3 Local Quick Dialer + Quick Document Scan + Privacy Shield Strip
+            Grid dialRow = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            dialRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBox tbDial = UiFactory.CreateTextBox(_t, 28, 9.8);
+            tbDial.ToolTip = fa ? "شماره تماس محلی (مثال: 0912...)" : "Local Quick Dialer (enter phone number)";
+            Button bDial = UiFactory.CreatePillButton(fa ? "تماس" : "Dial", _t.OkGreen, "#FF050812", 28, 9, 8.8);
+            bDial.Padding = new Thickness(10, 0, 10, 0);
+            bDial.Click += delegate
+            {
+                string num = (tbDial.Text ?? "").Trim();
+                if (!string.IsNullOrEmpty(num) && _cb.DialPhoneNumber != null)
+                {
+                    if (closeHub != null) closeHub();
+                    _cb.DialPhoneNumber(num);
+                }
+            };
+            Button bScan = UiFactory.CreatePillButton(fa ? "اسکن سند" : "Doc Scan", _t.PrimaryCont, _t.OnPrimaryCont, 28, 9, 8.6);
+            bScan.Padding = new Thickness(8, 0, 8, 0);
+            bScan.Click += delegate { if (closeHub != null) closeHub(); if (_cb.StartDocScan != null) _cb.StartDocScan(); };
+            Button bPriv = UiFactory.CreatePillButton(fa ? "حریم خصوصی" : "Privacy", isGlass ? "#22FFFFFF" : _t.SurfaceHigh, _t.WarnAmber, 28, 9, 8.6);
+            bPriv.Padding = new Thickness(8, 0, 8, 0);
+            bPriv.Click += delegate { if (closeHub != null) closeHub(); if (_cb.TogglePrivacyShield != null) _cb.TogglePrivacyShield(); };
+
+            Grid.SetColumn(tbDial, 0); Grid.SetColumn(bDial, 2); Grid.SetColumn(bScan, 4); Grid.SetColumn(bPriv, 6);
+            dialRow.Children.Add(tbDial); dialRow.Children.Add(bDial); dialRow.Children.Add(bScan); dialRow.Children.Add(bPriv);
+            clSp.Children.Add(dialRow);
 
             sp.Children.Add(new Border
             {

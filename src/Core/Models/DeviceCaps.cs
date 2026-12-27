@@ -20,6 +20,7 @@ namespace SyncFrame.Core.Models
         public bool HasGamepadUhid { get; set; }
         public bool HasMouseUhid { get; set; }
         public bool HasVdDesktopMode { get; set; }
+        public bool HasPushTarget { get; set; }
 
         public ScrcpyCapabilities()
         {

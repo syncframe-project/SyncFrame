@@ -12,10 +12,13 @@ namespace SyncFrame.UI.Theme
 {
     public static class GlassWindowHelper
     {
+        private static volatile bool _isAnyWindowDragging = false;
+        public static bool IsAnyWindowDragging { get { return _isAnyWindowDragging; } }
         public static event Action<bool> WindowDragStateChanged;
 
         private static void RaiseDragState(bool dragging)
         {
+            _isAnyWindowDragging = dragging;
             Action<bool> h = WindowDragStateChanged;
             if (h != null) { try { h(dragging); } catch { } }
         }
@@ -60,20 +63,15 @@ namespace SyncFrame.UI.Theme
             {
                 if (!IsInteractiveSource(e.OriginalSource as DependencyObject))
                 {
-                    IntPtr hDrag = IntPtr.Zero;
-                    bool curGlass = (cfg == null || cfg.Theme != "Material");
-                    int curBlur = (cfg != null) ? cfg.DexGlassBlurRadius : 24;
                     try
                     {
-                        hDrag = new WindowInteropHelper(win).Handle;
+                        // Keep DWM frosted glass blur VISIBLE during drag while pausing background timers & atmosphere for 60fps smoothness!
                         RaiseDragState(true);
-                        if (curGlass && hDrag != IntPtr.Zero) Win32Native.SetDwmGlassDynamic(hDrag, true, true, curBlur);
                         win.DragMove();
                     }
                     catch { }
                     finally
                     {
-                        if (curGlass && hDrag != IntPtr.Zero) Win32Native.SetDwmGlassDynamic(hDrag, true, false, curBlur);
                         RaiseDragState(false);
                     }
                 }

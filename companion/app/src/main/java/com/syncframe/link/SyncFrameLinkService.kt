@@ -30,6 +30,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.FileObserver
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -108,6 +109,20 @@ class SyncFrameLinkService : Service() {
             svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "laser").put("active", active))
         }
 
+        fun sendLockPc() {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "lock_pc"))
+        }
+
+        fun sendPrivacyShield(active: Boolean) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            pcPrivacyActive = active
+            svc.sendJson(JSONObject().put("type", "privacy_shield").put("active", active))
+            try { onStateChanged?.invoke() } catch (_: Throwable) {}
+        }
+
         fun pushConfigSyncNow(ctx: Context) {
             val svc = activeInstance ?: return
             if (!isConnected) return
@@ -132,6 +147,10 @@ class SyncFrameLinkService : Service() {
         }
         @Volatile var isUserDisconnected: Boolean = false
         @Volatile var activeWidgetCount: Int = 0
+        @Volatile var pcRamPct: Int = -1
+        @Volatile var pcBatPct: Int = -1
+        @Volatile var pcOnAc: Boolean = true
+        @Volatile var pcPrivacyActive: Boolean = false
         @Volatile var activeMediaTitle: String = ""
         @Volatile var activeMediaArtist: String = ""
         @Volatile var isMediaPlaying: Boolean = false
@@ -173,6 +192,9 @@ class SyncFrameLinkService : Service() {
     private var lastPushedBatSig: String = ""
     private var lastPushedNotifsHash: Int = 0
     private var activeFindRingtone: Ringtone? = null
+    private var sharedDropObserver: FileObserver? = null
+    private var lastObservedDropName: String = ""
+    private var lastObservedDropMs: Long = 0L
     private val cryptoSession = SyncFrameCryptoSession()
     private var sessionWakeLock: PowerManager.WakeLock? = null
 
@@ -447,6 +469,7 @@ class SyncFrameLinkService : Service() {
                 acquireSessionWakeLock()
                 activeInstance = this
                 registerTelemetryAndCallReceiver()
+                startSharedDropObserver()
                 SyncFrameNotificationListener.onChangedCallback = {
                     if (isConnected) ioPool.execute { pushActiveNotificationsSnapshot(force = false) }
                 }
@@ -467,7 +490,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.4.0-p2")
+                    put("version", "0.4.0-p3")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
@@ -494,6 +517,7 @@ class SyncFrameLinkService : Service() {
                 releaseSessionWakeLock()
                 SyncFrameNotificationListener.onChangedCallback = null
                 stopFindMyPhoneRing()
+                stopSharedDropObserver()
                 unregisterTelemetryAndCallReceiver()
                 resetAudioScoSilently()
                 if (wasConn) {
@@ -673,6 +697,23 @@ class SyncFrameLinkService : Service() {
                     if (entries != null) {
                         val merged = ConfigSyncStore.mergeIncoming(applicationContext, entries)
                         if (merged > 0) notifyUi()
+                    }
+                }
+                "pc_telemetry" -> {
+                    pcRamPct = obj.optInt("ram_pct", -1)
+                    pcBatPct = obj.optInt("bat_pct", -1)
+                    pcOnAc = obj.optBoolean("on_ac", true)
+                    pcPrivacyActive = obj.optBoolean("privacy", false)
+                    notifyUi()
+                }
+                "start_doc_scan" -> {
+                    mainHandler.post {
+                        try {
+                            val scanIntent = Intent(applicationContext, QuickScanActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(scanIntent)
+                        } catch (_: Throwable) {}
                     }
                 }
                 "share_file_to_app" -> {
@@ -1187,6 +1228,41 @@ class SyncFrameLinkService : Service() {
         } catch (_: Throwable) {}
     }
 
+    private fun startSharedDropObserver() {
+        stopSharedDropObserver()
+        try {
+            val dir = getExternalFilesDir("shared") ?: return
+            if (!dir.exists()) dir.mkdirs()
+            val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO
+            val obs: FileObserver = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                object : FileObserver(dir, mask) {
+                    override fun onEvent(event: Int, path: String?) { onSharedFileDropped(path) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                object : FileObserver(dir.absolutePath, mask) {
+                    override fun onEvent(event: Int, path: String?) { onSharedFileDropped(path) }
+                }
+            }
+            obs.startWatching()
+            sharedDropObserver = obs
+        } catch (_: Throwable) {}
+    }
+
+    private fun stopSharedDropObserver() {
+        try { sharedDropObserver?.stopWatching() } catch (_: Throwable) {}
+        sharedDropObserver = null
+    }
+
+    private fun onSharedFileDropped(fileName: String?) {
+        if (!isConnected || fileName.isNullOrBlank() || fileName.startsWith(".")) return
+        val now = System.currentTimeMillis()
+        if (fileName == lastObservedDropName && (now - lastObservedDropMs) < 2500L) return
+        lastObservedDropName = fileName
+        lastObservedDropMs = now
+        sendJson(JSONObject().put("type", "scrcpy_drop_file").put("name", fileName))
+    }
+
     private fun stopFindMyPhoneRing() {
         try {
             activeFindRingtone?.stop()
@@ -1195,6 +1271,7 @@ class SyncFrameLinkService : Service() {
     }
 
     override fun onDestroy() {
+        stopSharedDropObserver()
         activeInstance = null
         SyncFrameNotificationListener.onChangedCallback = null
         stopFindMyPhoneRing()

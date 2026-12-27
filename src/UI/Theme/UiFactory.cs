@@ -242,7 +242,7 @@ namespace SyncFrame.UI.Theme
             Border root = new Border();
             root.CornerRadius = new CornerRadius(rad);
             root.BorderThickness = new Thickness(t.IsGlass ? 1.35 : 1.5);
-            root.Background = ThemeTokens.GradientOf(t.WinBg, t.WinBg2);
+            root.Background = t.IsGlass ? ThemeTokens.GradientOf(t.GlassWindowBg ?? t.GlassCapsuleBg, t.GlassWindowBg2 ?? t.GlassSheetBg) : ThemeTokens.GradientOf(t.WinBg, t.WinBg2);
             root.BorderBrush = ThemeTokens.GradientOf(t.WinBorder, t.WinBorder2);
             if (!t.IsGlass)
             {

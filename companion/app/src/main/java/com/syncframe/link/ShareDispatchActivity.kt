@@ -1,7 +1,9 @@
 package com.syncframe.link
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -19,6 +21,7 @@ class ShareDispatchActivity : Activity() {
         val fileName = src.getStringExtra("file_name")?.trim() ?: ""
         val rawPath = src.getStringExtra("path")?.trim() ?: ""
         val targetPkg = src.getStringExtra("target_pkg")?.trim() ?: ""
+        val targetDisplay = src.getIntExtra("target_display", -1)
 
         var targetFile: File? = null
         if (fileName.isNotEmpty()) {
@@ -52,11 +55,15 @@ class ShareDispatchActivity : Activity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
+            val optsBundle: Bundle? = if (targetDisplay > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try { ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplay).toBundle() } catch (_: Throwable) { null }
+            } else null
+
             if (targetPkg.isNotEmpty()) {
                 try {
                     sendIntent.`package` = targetPkg
                     grantUriPermission(targetPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    startActivity(sendIntent)
+                    if (optsBundle != null) startActivity(sendIntent, optsBundle) else startActivity(sendIntent)
                     return
                 } catch (_: Throwable) {
                     sendIntent.`package` = null
@@ -66,7 +73,7 @@ class ShareDispatchActivity : Activity() {
             val chooser = Intent.createChooser(sendIntent, "Share via SyncFrame").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(chooser)
+            if (optsBundle != null) startActivity(chooser, optsBundle) else startActivity(chooser)
         } catch (_: Throwable) {}
     }
 }

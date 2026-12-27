@@ -179,7 +179,11 @@
           <button class="swatch" style="background:#16a34a" data-tr="1">Emerald (Elley)</button>
           <button class="swatch" style="background:#0284c7" data-tr="2">Azure (Muse)</button>
           <button class="swatch" style="background:#e11d48" data-tr="3">Crimson (Weeknd)</button>
-        </div>`;
+        </div>
+        <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#b8c7e0">
+          <span>Frosty Glass Opacity</span><span id="glass-op-val">50%</span>
+        </div>
+        <input id="glass-op-slider" type="range" min="15" max="100" value="50" style="width:100%;margin-top:4px" />`;
       sheet.querySelectorAll(".wp-card").forEach((c) => {
         c.onclick = () => {
           document.getElementById("wallpaper-img").style.backgroundImage = `url('../../../app/assets/${c.dataset.wp}')`;

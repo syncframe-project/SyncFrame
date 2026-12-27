@@ -306,9 +306,46 @@ namespace SyncFrame.Core.Native
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool LockWorkStation();
+
+        private static bool? _isWin11Cached = null;
+        public static bool IsWindows11OrGreater()
+        {
+            if (_isWin11Cached.HasValue) return _isWin11Cached.Value;
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    if (k != null)
+                    {
+                        string buildStr = Convert.ToString(k.GetValue("CurrentBuildNumber")) ?? "";
+                        int build;
+                        if (int.TryParse(buildStr, out build) && build >= 22000)
+                        {
+                            _isWin11Cached = true;
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            _isWin11Cached = false;
+            return false;
+        }
+
+        public static bool LockWindowsPc()
+        {
+            try { return LockWorkStation(); } catch { return false; }
+        }
+
         public static void ClipRoundedGlass(IntPtr hwnd, int widthPx, int heightPx, int radiusPx)
         {
             if (hwnd == IntPtr.Zero || widthPx < 12 || heightPx < 12) return;
+            // On Windows 11 (Build >= 22000), DWMWA_WINDOW_CORNER_PREFERENCE=2 already clips corners on GPU;
+            // skipping legacy GDI SetWindowRgn keeps DWM frosted glass 100% hardware-accelerated & butter-smooth during DragMove!
+            if (IsWindows11OrGreater()) return;
             try
             {
                 int diam = Math.Max(4, radiusPx * 2);

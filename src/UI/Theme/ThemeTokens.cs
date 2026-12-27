@@ -26,6 +26,8 @@ namespace SyncFrame.UI.Theme
         public string GlassCapsuleBg { get; private set; }
         public string GlassSheetBg { get; private set; }
         public string GlassWidgetBg { get; private set; }
+        public string GlassWindowBg { get; private set; }
+        public string GlassWindowBg2 { get; private set; }
         public string LuminaRim { get; private set; }
         public string Primary { get; private set; }
         public string PrimaryBeam { get; private set; }
@@ -88,6 +90,9 @@ namespace SyncFrame.UI.Theme
                 t.GlassCapsuleBg = ColorMath.HslToHex(h, gs, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "C6" : scaleAlpha(0xC6));
                 t.GlassSheetBg = ColorMath.HslToHex(h, gs, 0.07, Math.Abs(frost - 0.50) < 0.01 ? "E2" : scaleAlpha(0xE2));
                 t.GlassWidgetBg = ColorMath.HslToHex(h, gs * 0.90, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "9E" : scaleAlpha(0x9E));
+                // Unified Frosted Glass top-level window backdrop matching Taskbar Capsules & DeX Sheets!
+                t.GlassWindowBg = ColorMath.HslToHex(h, gs, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "B4" : scaleAlpha(0xB4));
+                t.GlassWindowBg2 = ColorMath.HslToHex(h, gs, 0.09, Math.Abs(frost - 0.50) < 0.01 ? "C8" : scaleAlpha(0xC8));
                 t.LuminaRim = "#52FFFFFF";
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");
@@ -123,6 +128,8 @@ namespace SyncFrame.UI.Theme
                 t.GlassCapsuleBg = t.WinBg;
                 t.GlassSheetBg = t.SurfaceOverlay;
                 t.GlassWidgetBg = t.SurfaceElevated;
+                t.GlassWindowBg = t.WinBg;
+                t.GlassWindowBg2 = t.WinBg2;
                 t.LuminaRim = ColorMath.HslToHex(h, 0.36, 0.36, "FF");
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.96, s + 0.16), 0.78, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(0.95, s + 0.12), 0.72, "2A");

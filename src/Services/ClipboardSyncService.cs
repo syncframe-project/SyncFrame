@@ -274,6 +274,37 @@ namespace SyncFrame.Services
             return IntPtr.Zero;
         }
 
+        public void ScheduleOtpAutoClearIfNeeded(string syncedText)
+        {
+            if (_cfg == null || _cfg.OtpAutoClearSec <= 0 || string.IsNullOrWhiteSpace(syncedText)) return;
+            string otp = OtpDetector.FindOtp("", syncedText);
+            if (string.IsNullOrEmpty(otp)) return;
+            int waitMs = Math.Max(10, Math.Min(300, _cfg.OtpAutoClearSec)) * 1000;
+            string expectedClip = syncedText;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Thread.Sleep(waitMs);
+                    if (!_running || _dispatcher == null || _dispatcher.HasShutdownStarted) return;
+                    _dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        try
+                        {
+                            if (Clipboard.ContainsText() && string.Equals(Clipboard.GetText(), expectedClip, StringComparison.Ordinal))
+                            {
+                                _ignoreWinEventUntil = DateTime.UtcNow.AddMilliseconds(900);
+                                Clipboard.Clear();
+                                AppLogger.Info("Security", "Auto-cleared OTP code from Windows clipboard after " + (_cfg != null ? _cfg.OtpAutoClearSec : 60) + "s");
+                            }
+                        }
+                        catch { }
+                    }));
+                }
+                catch { }
+            });
+        }
+
         public bool PushTextToPhone(string text)
         {
             if (string.IsNullOrEmpty(text)) return false;
@@ -304,6 +335,7 @@ namespace SyncFrame.Services
             if (ok)
             {
                 RecordClipHistory(text);
+                ScheduleOtpAutoClearIfNeeded(text);
                 if (OnClipboardEvent != null) { try { OnClipboardEvent("PcToPhone", text); } catch { } }
             }
             return ok;

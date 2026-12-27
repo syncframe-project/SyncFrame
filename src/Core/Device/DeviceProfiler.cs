@@ -51,6 +51,7 @@ namespace SyncFrame.Core.Device
                     caps.HasGamepadUhid = helpOut.Contains("--gamepad=");
                     caps.HasMouseUhid = helpOut.Contains("--mouse=");
                     caps.HasVdDesktopMode = helpOut.Contains("--vd-desktop-mode");
+                    caps.HasPushTarget = helpOut.Contains("--push-target");
                 }
             }
             catch { }

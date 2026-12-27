@@ -22,8 +22,11 @@ public sealed record CoreWorkspaceState(
     string CallAnswerMode,
     bool LayoutLocked,
     int GlassBlurRadius,
+    double GlassOpacity,
+    bool PrivacyShieldActive,
     bool GamingGamepadUhid,
     int SuperHubCount,
+    string SecuritySuite,
     TelemetryEvent Telemetry,
     CallStateEvent CallState,
     DynamicGlassPalette Palette);
@@ -45,15 +48,18 @@ public sealed class EventDrivenCoreEngine
     {
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.4.0-p2",
+            AppVersion: "v0.4.0-p3",
             Target: "",
             Connected: false,
             IsUsb: false,
             CallAnswerMode: "Phone",
             LayoutLocked: false,
             GlassBlurRadius: 24,
+            GlassOpacity: 0.50,
+            PrivacyShieldActive: false,
             GamingGamepadUhid: false,
             SuperHubCount: 0,
+            SecuritySuite: "X25519MLKEM768+AES-256-GCM",
             Telemetry: new TelemetryEvent(0, 0.0, "Battery", false),
             CallState: new CallStateEvent("IDLE", "", "", false),
             Palette: DynamicGlassPalette.FromSeedHex(initialSeedHex));
@@ -164,6 +170,20 @@ public sealed class EventDrivenCoreEngine
                     return """{"ok":true,"cmd":"superhub_add"}""";
                 case "find_my_phone":
                     return """{"ok":true,"cmd":"find_my_phone"}""";
+                case "set_glass_opacity":
+                    double op = root.TryGetProperty("opacity", out var opEl) ? Math.Clamp(opEl.GetDouble(), 0.15, 1.0) : 0.50;
+                    UpdateState(s => s with { GlassOpacity = Math.Round(op, 2) });
+                    return """{"ok":true,"cmd":"set_glass_opacity"}""";
+                case "privacy_shield":
+                    bool priv = root.TryGetProperty("active", out var prEl) && prEl.GetBoolean();
+                    UpdateState(s => s with { PrivacyShieldActive = priv });
+                    return """{"ok":true,"cmd":"privacy_shield"}""";
+                case "lock_pc":
+                    return """{"ok":true,"cmd":"lock_pc"}""";
+                case "dial_number":
+                    return """{"ok":true,"cmd":"dial_number"}""";
+                case "start_doc_scan":
+                    return """{"ok":true,"cmd":"start_doc_scan"}""";
                 case "set_cover_seed":
                     ApplyCoverSeed(root.TryGetProperty("hex", out var hEl) ? (hEl.GetString() ?? "#38BDF8") : "#38BDF8");
                     return """{"ok":true,"cmd":"set_cover_seed"}""";

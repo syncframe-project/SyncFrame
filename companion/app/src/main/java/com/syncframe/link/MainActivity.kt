@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var statusPillTxt: TextView
     private lateinit var statusPillBox: LinearLayout
     private lateinit var telemetryTxt: TextView
+    private lateinit var pcStatusTxt: TextView
+    private lateinit var privacyBtn: TextView
     private lateinit var primaryActionBtn: TextView
 
     // 3-Tab Segmented Navigation
@@ -359,7 +361,7 @@ class MainActivity : Activity() {
             setTextColor(colTextPrimary)
         })
         brandCol.addView(TextView(this).apply {
-            text = tr("Lumina Companion • v0.4.0-p2", "همراه لومینا • نسخه 0.4.0-p2")
+            text = tr("Lumina Companion • v0.4.0-p3", "همراه لومینا • نسخه 0.4.0-p3")
             textSize = 11.2f
             setTextColor(colTextMuted)
         })
@@ -596,6 +598,34 @@ class MainActivity : Activity() {
         }
         attachTouchSpring(magicCardBtn)
         paneHome.addView(magicCardBtn)
+
+        // Phase 3 Live PC Telemetry & Remote Controls Card (Lock PC + Privacy Shield + Quick Doc Scan!)
+        val pcCard = makeGlassCard()
+        pcStatusTxt = TextView(this).apply {
+            text = tr("PC Telemetry: Waiting for SyncFrame Desktop...", "وضعیت کامپیوتر: در انتظار اتصال به SyncFrame...")
+            textSize = 11.6f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colAccent)
+            setPadding(dp(2), 0, dp(2), dp(10))
+        }
+        pcCard.addView(pcStatusTxt)
+
+        val pcCtrlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val bLockPc = makeQuickTile(tr("Lock PC", "قفل سیستم")) { SyncFrameLinkService.sendLockPc() }
+        privacyBtn = makeQuickTile(tr("Privacy", "حریم خصوصی")) {
+            SyncFrameLinkService.sendPrivacyShield(!SyncFrameLinkService.pcPrivacyActive)
+        }
+        val bScanDoc = makeQuickTile(tr("Scan Doc", "اسکن سند")) {
+            startActivity(Intent(this@MainActivity, QuickScanActivity::class.java))
+        }
+        pcCtrlRow.addView(bLockPc, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
+        pcCtrlRow.addView(privacyBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
+        pcCtrlRow.addView(bScanDoc, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pcCard.addView(pcCtrlRow)
+        paneHome.addView(pcCard)
 
         val shareTip = makeGlassCard()
         shareTip.addView(TextView(this).apply {
@@ -930,7 +960,7 @@ class MainActivity : Activity() {
         paneSettings.addView(dexSyncCard)
 
         paneSettings.addView(TextView(this).apply {
-            text = tr("SyncFrame v0.4.0-p2 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-p2 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
+            text = tr("SyncFrame v0.4.0-p3 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-p3 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
             textSize = 10.6f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER
@@ -1168,6 +1198,16 @@ class MainActivity : Activity() {
         }
 
         telemetryTxt.text = readBatterySummary()
+        if (connected && SyncFrameLinkService.pcRamPct >= 0) {
+            val batStr = if (SyncFrameLinkService.pcBatPct >= 0) {
+                val acTag = if (SyncFrameLinkService.pcOnAc) "⚡" else ""
+                "  •  " + tr("Battery", "باتری") + ": ${SyncFrameLinkService.pcBatPct}%$acTag"
+            } else ""
+            pcStatusTxt.text = tr("PC RAM", "رم سیستم") + ": ${SyncFrameLinkService.pcRamPct}%$batStr"
+        } else {
+            pcStatusTxt.text = tr("PC Telemetry: Waiting for SyncFrame Desktop...", "وضعیت کامپیوتر: در انتظار اتصال به SyncFrame...")
+        }
+        privacyBtn.text = if (SyncFrameLinkService.pcPrivacyActive) tr("Privacy: ON", "حریم: روشن") else tr("Privacy", "حریم خصوصی")
 
         if (connected) {
             primaryActionBtn.text = tr("Disconnect Safely from PC", "قطع ایمن اتصال از کامپیوتر")

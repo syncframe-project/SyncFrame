@@ -229,8 +229,8 @@ namespace SyncFrame.UI.Windows
             aboutSp.Children.Add(new TextBlock
             {
                 Text = _fa
-                    ? "SyncFrame v0.4.0-p2 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
-                    : "SyncFrame v0.4.0-p2 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
+                    ? "SyncFrame v0.4.0-p3 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
+                    : "SyncFrame v0.4.0-p3 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.9, TextWrapping = TextWrapping.Wrap, LineHeight = 15
             });
             pGen.Children.Add(new Border
@@ -246,6 +246,20 @@ namespace SyncFrame.UI.Windows
 
             // TAB 1: Connection & DeX
             StackPanel pDex = new StackPanel { Visibility = Visibility.Collapsed };
+            string scVerStr = (_profiler != null) ? (_profiler.DetectScrcpyCapabilities(false).Version ?? "N/A") : "N/A";
+            pDex.Children.Add(new Border
+            {
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(9, 5, 9, 5),
+                Margin = new Thickness(0, 0, 0, 6),
+                Child = new TextBlock
+                {
+                    Text = (_fa ? "موتور استریم فعال: scrcpy v" : "Active Streaming Core: scrcpy v") + scVerStr,
+                    Foreground = ThemeTokens.BrushOf(_t.OkGreen),
+                    FontSize = 9.2, FontWeight = FontWeights.Bold
+                }
+            });
             _chkVdDesktop = UiFactory.CreateToggleSwitch(_t, _fa ? "حالت دسکتاپ بومی اندروید (scrcpy 5.2 --vd-desktop-mode)" : "Native Android Desktop Mode (scrcpy 5.2 --vd-desktop-mode)", cfg.DeskVdDesktopMode, true);
             _chkIsolatedVd = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptIsolatedVd"), cfg.DeskIsolatedVd, true);
             _chkH265 = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptH265"), cfg.UseH265, true);

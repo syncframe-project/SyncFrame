@@ -249,7 +249,8 @@ namespace SyncFrame.Core.Scrcpy
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
             string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";
-            string tail = awake + uhid + gpArg + " --no-audio" + winSizeArg + " --window-title=\"" + safeLabel + " (SyncFrame)\"";
+            string pushArg = (sc != null && sc.HasPushTarget) ? " --push-target=/sdcard/Android/data/com.syncframe.link/files/shared/" : "";
+            string tail = awake + uhid + gpArg + pushArg + " --no-audio" + winSizeArg + " --window-title=\"" + safeLabel + " (SyncFrame)\"";
 
             return new ScrcpyLaunchPlan
             {
@@ -276,8 +277,8 @@ namespace SyncFrame.Core.Scrcpy
             // - AudioRoute == "PC" MUST use --audio-source=output so Android mutes the phone speaker (zero dual-speaker leak!).
             // - AudioRoute == "Both" uses --audio-source=playback --audio-dup so both PC & phone play together.
             bool isWifi = target.Contains(":");
-            string bufPrimary = isWifi ? "--audio-buffer=150 --audio-output-buffer=20" : "--audio-buffer=80 --audio-output-buffer=10";
-            string bufFallback = isWifi ? "--audio-buffer=180 --audio-output-buffer=25" : "--audio-buffer=100 --audio-output-buffer=15";
+            string bufPrimary = isWifi ? "--audio-buffer=200 --audio-output-buffer=30" : "--audio-buffer=100 --audio-output-buffer=15";
+            string bufFallback = isWifi ? "--audio-buffer=240 --audio-output-buffer=35" : "--audio-buffer=120 --audio-output-buffer=20";
             if (dup)
             {
                 return new ScrcpyLaunchPlan
@@ -355,6 +356,7 @@ namespace SyncFrame.Core.Scrcpy
             {
                 ProcessStartInfo psi = AdbRunner.NewHiddenPsi(_adb.ScrcpyPath, args, false, true);
                 _proc = Process.Start(psi);
+                if (_proc != null && _activePlan != null && (_activePlan.Mode == "DesktopAudio" || _activePlan.Mode == "Audio")) { try { _proc.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { } }
                 if (_proc == null) return false;
                 Win32Native.AssignProcessToAppJob(_proc);
                 _errTask = _proc.StandardError.ReadToEndAsync();

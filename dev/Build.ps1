@@ -1,4 +1,4 @@
-# SyncFrame Next-Gen (v0.4.0-p2 — Phase 2 Image Previews, Magic Mouse/Presenter, Config Sync & 60fps Glass) Zero-VS Native C# WPF Builder & Test Runner Zero-VS Native C# WPF Builder & Test Runner
+# SyncFrame Next-Gen (v0.4.0-p3 — Phase 3 Unified Glass, Virtual Display Share, Privacy Shield, Doc Scan & .NET 10 PQ) Zero-VS Native C# WPF Builder & Test Runner Zero-VS Native C# WPF Builder & Test Runner
 param([switch]$SkipTests)
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +40,7 @@ $audioFiles = @(Get-ChildItem (Join-Path $SrcDir "Audio")    -Filter "*.cs" -Rec
 $uiFiles    = @(Get-ChildItem (Join-Path $SrcDir "UI")       -Filter "*.cs" -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
 $allAppSrc  = $coreFiles + $svcFiles + $audioFiles + $uiFiles
 
-Write-Host "=== Building SyncFrame v0.4.0-p2 (Native C# WPF, $($allAppSrc.Count) source files) ===" -ForegroundColor Cyan
+Write-Host "=== Building SyncFrame v0.4.0-p3 (Native C# WPF, $($allAppSrc.Count) source files) ===" -ForegroundColor Cyan
 
 $asmInfo = Join-Path $env:TEMP ("SyncFrameAsm_" + [Guid]::NewGuid().ToString("N") + ".cs")
 try {
@@ -49,8 +49,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("SyncFrame")]
 [assembly: AssemblyProduct("SyncFrame")]
 [assembly: AssemblyDescription("Next-Gen Zero-Install Android to Windows Companion Suite")]
-[assembly: AssemblyVersion("0.4.0.2")]
-[assembly: AssemblyFileVersion("0.4.0.2")]
+[assembly: AssemblyVersion("0.4.0.3")]
+[assembly: AssemblyFileVersion("0.4.0.3")]
 '@
     [IO.File]::WriteAllText($asmInfo, $asmSrc, [Text.Encoding]::UTF8)
 

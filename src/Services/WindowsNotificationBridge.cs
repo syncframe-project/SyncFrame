@@ -21,6 +21,7 @@ namespace SyncFrame.Services
         private static string _lastNotifPkg = "";
         private static string _lastNotifApp = "";
         private static Action<string, string> _onClicked;
+        public static volatile bool PrivacyShieldMuted = false;
 
         public static void Initialize(NotifyIcon tray, AppConfig cfg)
         {
@@ -106,7 +107,7 @@ namespace SyncFrame.Services
                     if (!_seen.Add(n.Signature)) continue;
                     if (_seen.Count > 250) _seen.Clear();
 
-                    if (_cfg == null || !_cfg.WinNotifBridge || _tray == null) continue;
+                    if (PrivacyShieldMuted || _cfg == null || !_cfg.WinNotifBridge || _tray == null) continue;
                     if (sent >= 3) break;
 
                     _lastNotifPkg = n.PackageName ?? "";

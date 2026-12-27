@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SyncFrame.Core.Native;
 using SyncFrame.Services;
+using SyncFrame.UI.Theme;
 using WinShapes = System.Windows.Shapes;
 
 namespace SyncFrame.UI.Dex
@@ -429,7 +430,7 @@ namespace SyncFrame.UI.Dex
 
         private void OnFrameTick(object sender, EventArgs e)
         {
-            if (_disposed || _paused) return;
+            if (_disposed || _paused || GlassWindowHelper.IsAnyWindowDragging) return;
             if (AdbFileSyncService.IsAnyTransferActive || VirtualDragOutService.IsTransferActive) return;
 
             if (_lerpProgress < 1.0)

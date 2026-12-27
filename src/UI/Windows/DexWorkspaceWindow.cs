@@ -76,6 +76,10 @@ namespace SyncFrame.UI.Windows
         private Action<bool> _winDragStateHandler;
         private Action<Dictionary<string, object>> _dexMagicHandler;
         private LaserOverlayWindow _dexLaserWin;
+        private Border _privacyShieldOverlay;
+        private bool _privacyShieldActive = false;
+        private Action<bool> _compPrivacyHandler;
+        private Action<string> _compScrcpyDropHandler;
         private ConnectionSupervisor _supervisor;
         private Action<int> _unifiedVolHandler;
         private AudioStudioWindow _floatingAudioWin;
@@ -382,7 +386,10 @@ namespace SyncFrame.UI.Windows
                         });
                     },
                     DeclineCall = delegate { CallRoutingService.DeclineCallAsync(_target, _adb, _companion); },
-                    OpenAppContextMenu = OpenRunningAppContextMenu
+                    OpenAppContextMenu = OpenRunningAppContextMenu,
+                    DialPhoneNumber = DialLocalPhoneNumber,
+                    StartDocScan = StartPhoneDocScan,
+                    TogglePrivacyShield = delegate { SetPrivacyShield(!_privacyShieldActive); }
                 });
             _centerGroup = _dynamicCenter.View;
             _centerGroup.HorizontalAlignment = HorizontalAlignment.Center;
@@ -462,6 +469,38 @@ namespace SyncFrame.UI.Windows
             _dockOverlay.Children.Add(_rightCapsule);
 
             _rootGrid.Children.Add(_dockOverlay);
+
+            // Phase 3 Privacy Shield Overlay (Ctrl+Alt+P or 1-tap from Phone -> instant frosted privacy veil!)
+            StackPanel privSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            privSp.Children.Add(new Border
+            {
+                Width = 64, Height = 64, CornerRadius = new CornerRadius(20),
+                Background = ThemeTokens.BrushOf(_t.PrimaryCont), HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 14),
+                Child = VectorIcons.Create("Eye", 30, _t.OnPrimaryCont)
+            });
+            privSp.Children.Add(new TextBlock
+            {
+                Text = fa ? "پرده حریم خصوصی SyncFrame فعال است" : "SyncFrame Privacy Shield Active",
+                Foreground = Brushes.White, FontSize = 18.0, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center
+            });
+            privSp.Children.Add(new TextBlock
+            {
+                Text = fa ? "اعلان‌ها و میزکار موقتاً مخفی شدند — برای بازگشت Ctrl+Alt+P بزن یا روی دکمه زیر کلیک کن" : "Workspace & notifications hidden — press Ctrl+Alt+P or click below to resume",
+                Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 11.0, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 16)
+            });
+            Button bUnlockPriv = UiFactory.CreatePillButton(fa ? "باز کردن پرده حریم خصوصی" : "Disable Privacy Shield", _t.Primary, _t.OnPrimary, 36, 12, 10.6);
+            bUnlockPriv.Width = 220;
+            bUnlockPriv.Click += delegate { SetPrivacyShield(false); };
+            privSp.Children.Add(bUnlockPriv);
+            _privacyShieldOverlay = new Border
+            {
+                Background = ThemeTokens.BrushOf("#F505070C"),
+                Visibility = Visibility.Collapsed,
+                Child = privSp
+            };
+            Panel.SetZIndex(_privacyShieldOverlay, 95);
+            _rootGrid.Children.Add(_privacyShieldOverlay);
             AllowDrop = true;
             PreviewDragOver += delegate(object s, DragEventArgs e)
             {
@@ -620,12 +659,19 @@ namespace SyncFrame.UI.Windows
                 {
                     e.Handled = true;
                     ToggleSheet("SuperHub");
+                    return;
+                }
+                if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == (ModifierKeys.Control | ModifierKeys.Alt) && e.Key == Key.P)
+                {
+                    e.Handled = true;
+                    SetPrivacyShield(!_privacyShieldActive);
                 }
             };
 
             Closed += delegate
             {
                 _isClosed = true;
+                WindowsNotificationBridge.PrivacyShieldMuted = false;
                 WindowsNotificationBridge.SetClickHandler(null);
                 if (GlobalClipboardSyncManager.Current != null) GlobalClipboardSyncManager.Current.OnClipboardEvent -= _clipEvtHandler;
                 _uiTimer.Stop();
@@ -1025,7 +1071,35 @@ namespace SyncFrame.UI.Windows
                 }
             };
             _companion.ShareToPcReceived += _compShareHandler;
+            _compPrivacyHandler = delegate(bool on)
+            {
+                if (_isClosed) return;
+                Dispatcher.BeginInvoke(new Action(delegate { SetPrivacyShield(on); }));
+            };
+            _compScrcpyDropHandler = delegate(string droppedFileName)
+            {
+                if (_isClosed || string.IsNullOrWhiteSpace(droppedFileName)) return;
+                // A file was dragged directly from Windows onto an open scrcpy app window (--push-target)!
+                // Dispatch it straight into the active open DeX app on its exact virtual display!
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    List<ChildAppWindowInfo> open = _handoff.GetOpenAppWindows();
+                    string pkg = (open != null && open.Count > 0) ? open[0].PackageName : "";
+                    string lbl = (open != null && open.Count > 0) ? open[0].Label : "Share Sheet";
+                    string remotePath = CompanionBridgeService.SharedExtFilesDir + "/" + droppedFileName;
+                    bool ok = _companion.DispatchShareFileToApp(remotePath, pkg);
+                    if (ok)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (!_isClosed) ShowToast(((_cfg.Lang == "FA") ? "✓ فایل آماده ارسال در " : "✓ Ready to share in ") + lbl + ": " + droppedFileName, 2.6);
+                        }));
+                    }
+                });
+            };
             _companion.MagicInputReceived += _dexMagicHandler;
+            _companion.PrivacyShieldRequested += _compPrivacyHandler;
+            _companion.ScrcpyDropDetected += _compScrcpyDropHandler;
         }
 
         private void UnwireCompanionEvents()
@@ -1047,6 +1121,8 @@ namespace SyncFrame.UI.Windows
             if (_compNotifsHandler != null) _companion.NotificationsPushReceived -= _compNotifsHandler;
             if (_compShareHandler != null) _companion.ShareToPcReceived -= _compShareHandler;
             if (_dexMagicHandler != null) _companion.MagicInputReceived -= _dexMagicHandler;
+            if (_compPrivacyHandler != null) _companion.PrivacyShieldRequested -= _compPrivacyHandler;
+            if (_compScrcpyDropHandler != null) _companion.ScrcpyDropDetected -= _compScrcpyDropHandler;
         }
 
         // =========================================================================
@@ -1073,6 +1149,40 @@ namespace SyncFrame.UI.Windows
                 catch { }
                 finally { _audioStarting = false; }
             });
+        }
+
+        public void SetPrivacyShield(bool active)
+        {
+            _privacyShieldActive = active;
+            WindowsNotificationBridge.PrivacyShieldMuted = active;
+            if (_privacyShieldOverlay != null)
+            {
+                _privacyShieldOverlay.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (active) CloseActiveSheet();
+        }
+
+        private void DialLocalPhoneNumber(string rawNumber)
+        {
+            if (string.IsNullOrWhiteSpace(rawNumber)) return;
+            string clean = Regex.Replace(rawNumber.Trim(), @"[^0-9+*#]", "");
+            if (string.IsNullOrEmpty(clean)) return;
+            _adb.RunShellAsync(_target, "am start -a android.intent.action.DIAL -d 'tel:" + clean + "' 2>/dev/null || true");
+            ShowToast(((_cfg.Lang == "FA") ? "شماره‌گیری محلی: " : "Local Dialing: ") + clean, 2.4);
+        }
+
+        private void StartPhoneDocScan()
+        {
+            bool fa = (_cfg.Lang == "FA");
+            if (_companion.IsConnected && _companion.SendStartDocScan())
+            {
+                ShowToast(fa ? "دوربین اسکن سند روی گوشی باز شد..." : "Document scanner opened on phone...", 2.6);
+            }
+            else
+            {
+                _adb.RunShellAsync(_target, "am start -n com.syncframe.link/.QuickScanActivity 2>/dev/null || true");
+                ShowToast(fa ? "در حال باز کردن اسکنر سند روی گوشی..." : "Opening Document Scanner on phone...", 2.4);
+            }
         }
 
         private void ToggleEmbeddedAudioStudio()
@@ -4104,7 +4214,9 @@ namespace SyncFrame.UI.Windows
 
             _pollInFlight = true;
             bool checkStorage = (_pollTicks == 1 || (_pollTicks % 5) == 0);
-            bool checkQs = (_pollTicks == 1 || (_pollTicks % 2) == 0);
+            bool musicActiveNow = (_lastMedia != null && _lastMedia.Active && _lastMedia.IsPlaying);
+            bool checkQs = (_pollTicks == 1 || (_pollTicks % (musicActiveNow ? 4 : 2)) == 0);
+            bool pushPcTelemetry = (_companion != null && _companion.IsConnected && (_pollTicks == 1 || (_pollTicks % 2) == 0));
             // Single Source of Truth: when Companion is streaming live MediaSession, skip redundant ADB dumpsys media_session!
             bool companionHasLiveMedia = (_companion != null && _companion.IsConnected && _companion.HasMediaSessionAccess &&
                                           (DateTime.UtcNow - _companion.LastMediaReceivedUtc).TotalSeconds < 12.0);
@@ -4131,6 +4243,23 @@ namespace SyncFrame.UI.Windows
                         }
                     }
 
+                    if (pushPcTelemetry)
+                    {
+                        int ramPct; double pcUsedGb, pcTotalGb;
+                        Win32Native.GetSystemMemoryStats(out ramPct, out pcUsedGb, out pcTotalGb);
+                        int pcBat = -1; bool onAc = true;
+                        try
+                        {
+                            System.Windows.Forms.PowerStatus ps = System.Windows.Forms.SystemInformation.PowerStatus;
+                            if (ps != null && ps.BatteryLifePercent >= 0f && ps.BatteryLifePercent <= 1.0f)
+                            {
+                                pcBat = (int)Math.Round(ps.BatteryLifePercent * 100f);
+                                onAc = (ps.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online);
+                            }
+                        }
+                        catch { }
+                        _companion.SendPcTelemetry(ramPct, pcBat, onAc, "DeX", _privacyShieldActive);
+                    }
                     BatteryThermalSnapshot bat = companionHasLiveTelemetry ? _lastBat : _batSvc.Poll(_target);
                     List<PhoneNotificationItem> notifs = companionHasLiveNotifs ? _lastNotifs : _notifSvc.PollActive(_target);
                     WindowsNotificationBridge.PublishBatch(notifs);
@@ -4287,7 +4416,7 @@ namespace SyncFrame.UI.Windows
 
         private void OnUiTick(object sender, EventArgs e)
         {
-            if (_isClosed) return;
+            if (_isClosed || GlassWindowHelper.IsAnyWindowDragging) return;
             _uiTicks++;
 
             if ((_uiTicks % 5) == 0) UpdateClockVisuals();

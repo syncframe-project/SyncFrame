@@ -27,6 +27,7 @@ public sealed record CoreWorkspaceState(
     bool GamingGamepadUhid,
     bool MagicAbsoluteMode,
     bool MagicCalibrated,
+    int MagicCalibrationStep,
     int SuperHubCount,
     string SecuritySuite,
     TelemetryEvent Telemetry,
@@ -52,6 +53,14 @@ public sealed class EventDrivenCoreEngine
     public event Action<string, CallAnswerRoute>? CallActionRequested;
     public event Action? LockPcRequested;
     public event Action<string>? DialNumberRequested;
+    public event Action<string, string>? LaunchModeRequested;
+    public event Action? StopScrcpyRequested;
+    public QuaternionD LastPhoneQuaternion { get; private set; } = QuaternionD.Identity;
+
+    public void UpdatePhoneQuaternion(QuaternionD q)
+    {
+        LastPhoneQuaternion = q.Normalized();
+    }
 
     public EventDrivenCoreEngine(string initialSeedHex = "#38BDF8")
     {
@@ -63,7 +72,7 @@ public sealed class EventDrivenCoreEngine
         var c = ConfigSync.Current;
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.5.0-p1",
+            AppVersion: "v0.5.0-p2",
             Target: "",
             Connected: false,
             IsUsb: false,
@@ -77,6 +86,7 @@ public sealed class EventDrivenCoreEngine
             GamingGamepadUhid: c.GamingGamepadUhid,
             MagicAbsoluteMode: c.MagicAbsoluteMode,
             MagicCalibrated: false,
+            MagicCalibrationStep: -1,
             SuperHubCount: 0,
             SecuritySuite: "X25519MLKEM768+AES-256-GCM",
             Telemetry: new TelemetryEvent(0, 0.0, "Battery", false),
@@ -266,6 +276,45 @@ public sealed class EventDrivenCoreEngine
                     MagicHomography.Enabled = ma;
                     ConfigSync.ApplyLocalChange("MagicAbsoluteMode", ma);
                     return """{"ok":true,"cmd":"set_magic_absolute"}""";
+                case "cal_start":
+                    MagicHomography.StartCalibrationWizard();
+                    UpdateState(s => s with { MagicCalibrationStep = MagicHomography.WizardStep });
+                    return """{"ok":true,"cmd":"cal_start"}""";
+                case "cal_capture":
+                    var qCap = root.TryGetProperty("qx", out var qxE)
+                        ? new QuaternionD(qxE.GetDouble(), root.GetProperty("qy").GetDouble(), root.GetProperty("qz").GetDouble(), root.GetProperty("qw").GetDouble())
+                        : LastPhoneQuaternion;
+                    MagicHomography.CaptureWizardPoint(qCap);
+                    UpdateState(s => s with
+                    {
+                        MagicCalibrationStep = MagicHomography.WizardStep,
+                        MagicCalibrated = MagicHomography.IsCalibrated,
+                        MagicAbsoluteMode = MagicHomography.Enabled
+                    });
+                    return JsonSerializer.Serialize(new { ok = true, cmd = "cal_capture", step = MagicHomography.WizardStep, calibrated = MagicHomography.IsCalibrated });
+                case "cal_cancel":
+                    MagicHomography.CancelCalibrationWizard();
+                    UpdateState(s => s with { MagicCalibrationStep = -1 });
+                    return """{"ok":true,"cmd":"cal_cancel"}""";
+                case "cal_recenter":
+                    MagicHomography.Recenter(LastPhoneQuaternion);
+                    return """{"ok":true,"cmd":"cal_recenter"}""";
+                case "set_target":
+                    string tgt = root.TryGetProperty("target", out var tgtEl) ? (tgtEl.GetString() ?? "") : "";
+                    UpdateState(s => s with { Target = tgt, IsUsb = !string.IsNullOrEmpty(tgt) && !tgt.Contains(':') });
+                    return """{"ok":true,"cmd":"set_target"}""";
+                case "launch_mode":
+                    string mode = root.TryGetProperty("mode", out var mdEl) ? (mdEl.GetString() ?? "Desktop") : "Desktop";
+                    string mTarget = root.TryGetProperty("target", out var mtEl) ? (mtEl.GetString() ?? Snapshot.Target) : Snapshot.Target;
+                    LaunchModeRequested?.Invoke(mode, mTarget);
+                    return JsonSerializer.Serialize(new { ok = true, cmd = "launch_mode", mode });
+                case "stop_scrcpy":
+                    StopScrcpyRequested?.Invoke();
+                    return """{"ok":true,"cmd":"stop_scrcpy"}""";
+                case "parse_lyrics":
+                    string lrc = root.TryGetProperty("lrc", out var lrcEl) ? (lrcEl.GetString() ?? "") : "";
+                    var parsed = LrcBilingualParser.Parse(lrc);
+                    return JsonSerializer.Serialize(new { ok = true, cmd = "parse_lyrics", lines = parsed });
                 case "superhub_add":
                     string txt = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "") : "";
                     SuperHub.Add("text", txt.Length > 36 ? txt[..36] : txt, txt, "PC");

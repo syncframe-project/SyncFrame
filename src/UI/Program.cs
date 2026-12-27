@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.5.0-p1";
+        public const string AppVersion = "v0.5.0-p2";
 
         [STAThread]
         public static void Main(string[] args)
@@ -174,9 +174,9 @@ namespace SyncFrame.UI
                                     GlobalChromaticSyncService.SetPlayingState(ms.IsPlaying);
                                 }
                             };
-                            compBridge.ConnectionChanged += delegate(bool connNow)
+                            compBridge.HandshakeCompleted += delegate
                             {
-                                if (connNow) compBridge.SendConfigSyncHello(cfg);
+                                compBridge.SendConfigSyncHello(cfg);
                             };
                             compBridge.ConfigSyncDetailedReceived += delegate(System.Collections.Generic.Dictionary<string, object> entries, bool isImmediate)
                             {

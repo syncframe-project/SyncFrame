@@ -38,6 +38,13 @@ class MagicInputActivity : Activity(), SensorEventListener {
 
     private var sensorManager: SensorManager? = null
     private var gyroSensor: Sensor? = null
+    private var rotVecSensor: Sensor? = null
+    private var fivePointAbsoluteMode: Boolean = false
+    private var lastQuatFlushMs: Long = 0L
+    private var latestQx: Double = 0.0
+    private var latestQy: Double = 0.0
+    private var latestQz: Double = 0.0
+    private var latestQw: Double = 1.0
     private var gyroClutchHeld: Boolean = false
     private var gyroAlwaysOnInTrackpad: Boolean = false
     private var calibratingGyro: Boolean = false
@@ -120,12 +127,14 @@ class MagicInputActivity : Activity(), SensorEventListener {
         }
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        rotVecSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
         buildUi()
     }
 
     override fun onResume() {
         super.onResume()
         gyroSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        rotVecSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
 
     override fun onPause() {
@@ -157,7 +166,23 @@ class MagicInputActivity : Activity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event == null || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
+        if (event == null) return
+        if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
+            val q = FloatArray(4)
+            SensorManager.getQuaternionFromVector(q, event.values)
+            // Android getQuaternionFromVector returns [w, x, y, z]
+            latestQw = q[0].toDouble(); latestQx = q[1].toDouble(); latestQy = q[2].toDouble(); latestQz = q[3].toDouble()
+            if (fivePointAbsoluteMode && (gyroClutchHeld || (activeTab == 0 && gyroAlwaysOnInTrackpad))) {
+                val now = System.currentTimeMillis()
+                if (now - lastQuatFlushMs >= 16L) {
+                    lastQuatFlushMs = now
+                    SyncFrameLinkService.sendMagicQuat(latestQx, latestQy, latestQz, latestQw)
+                }
+            }
+            return
+        }
+        if (event.sensor.type != Sensor.TYPE_GYROSCOPE) return
+        if (fivePointAbsoluteMode) return
         if (calibratingGyro) {
             calSumX += event.values[0].toDouble()
             calSumY += event.values[1].toDouble()
@@ -290,8 +315,15 @@ class MagicInputActivity : Activity(), SensorEventListener {
             }
             vibrateGentle(20L)
         }
-        trackpadCalBtn = makeActionBtn(tr("Calibrate Screen", "کالیبره با نمایشگر"), colGlassFill, colAccent) {
-            startGyroCalibration()
+        trackpadCalBtn = makeActionBtn(tr("5-Pt Calib: OFF", "کالیبره ۵ نقطه: خاموش"), colGlassFill, colAccent) {
+            fivePointAbsoluteMode = !fivePointAbsoluteMode
+            trackpadCalBtn.text = if (fivePointAbsoluteMode) tr("5-Pt Calib: ON (Tap=Pt)", "۵ نقطه: روشن (ثبت)") else tr("5-Pt Calib: OFF", "کالیبره ۵ نقطه: خاموش")
+            if (fivePointAbsoluteMode) {
+                SyncFrameLinkService.sendMagicCalCapture(latestQx, latestQy, latestQz, latestQw)
+            } else {
+                startGyroCalibration()
+            }
+            vibrateGentle(25L)
         }
         gyroBar.addView(trackpadGyroToggleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { marginEnd = dp(6) })
         gyroBar.addView(trackpadCalBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))

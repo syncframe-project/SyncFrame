@@ -84,7 +84,7 @@ object ConfigSyncStore {
             ed.putLong("ts_$k", if (immediatePatch) maxOf(System.currentTimeMillis(), remoteTs) else remoteTs)
             applied++
         }
-        if (applied > 0) ed.apply()
+        if (applied > 0) ed.commit()
         return applied
     }
 }

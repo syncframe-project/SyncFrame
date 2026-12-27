@@ -22,13 +22,11 @@ public readonly record struct QuaternionD(double X, double Y, double Z, double W
     {
         double cy = Math.Cos(yawRad * 0.5), sy = Math.Sin(yawRad * 0.5);
         double cp = Math.Cos(pitchRad * 0.5), sp = Math.Sin(pitchRad * 0.5);
-        // Yaw around +Y, Pitch around +X
         return new QuaternionD(sp * cy, cp * sy, -sp * sy, cp * cy).Normalized();
     }
 
     public (double Rx, double Ry, double Rz) RotateForwardUnitZ()
     {
-        // Rotate vector (0, 0, 1) by unit quaternion q
         double rx = 2.0 * (X * Z + W * Y);
         double ry = 2.0 * (Y * Z - W * X);
         double rz = 1.0 - 2.0 * (X * X + Y * Y);
@@ -45,7 +43,7 @@ public sealed class OneEuroFilterD
     private double _prevDeriv;
     private bool _initialized;
 
-    public OneEuroFilterD(double minCutoff = 1.35, double beta = 0.05, double dCutoff = 1.0)
+    public OneEuroFilterD(double minCutoff = 1.45, double beta = 0.06, double dCutoff = 1.0)
     {
         _minCutoff = minCutoff;
         _beta = beta;
@@ -53,6 +51,13 @@ public sealed class OneEuroFilterD
     }
 
     public void Reset() => _initialized = false;
+
+    public void SnapTo(double value)
+    {
+        _initialized = true;
+        _prevVal = value;
+        _prevDeriv = 0.0;
+    }
 
     public double Filter(double value, double dtSec)
     {
@@ -84,10 +89,11 @@ public sealed class OneEuroFilterD
 
 /// <summary>
 /// 5-Point Absolute Air-Mouse Screen Calibration Engine (.NET 10):
-/// Uses `GAME_ROTATION_VECTOR` quaternions (no magnetometer interference from laptop metal!)
+/// Uses `GAME_ROTATION_VECTOR` quaternions (immune to laptop magnetometer interference)
 /// and solves a 3x3 Projective Homography from 5 screen targets (Center + 4 Corners).
-/// Moving the phone outside the monitor clamps output to [0..1] WITHOUT ever mutating
-/// the reference quaternion or homography — returning to monitor center ALWAYS lands at (0.5, 0.5)!
+/// Moving the phone outside the monitor clamps output cleanly to the screen edge [0..1]
+/// WITHOUT ever corrupting calibration or accumulating offscreen filter lag — returning to
+/// monitor center ALWAYS lands accurately at (0.5, 0.5)!
 /// </summary>
 public sealed class MagicInputHomography
 {
@@ -95,9 +101,46 @@ public sealed class MagicInputHomography
     private double[] _h = [1, 0, 0.5, 0, 1, 0.5, 0, 0, 1];
     private readonly OneEuroFilterD _fx = new();
     private readonly OneEuroFilterD _fy = new();
+    private readonly QuaternionD?[] _wizardSamples = new QuaternionD?[5];
 
     public bool IsCalibrated { get; private set; }
     public bool Enabled { get; set; }
+    public int WizardStep { get; private set; } = -1; // -1=inactive, 0=Center, 1=TL, 2=TR, 3=BR, 4=BL
+
+    public void StartCalibrationWizard()
+    {
+        Array.Clear(_wizardSamples);
+        WizardStep = 0;
+    }
+
+    public void CancelCalibrationWizard()
+    {
+        WizardStep = -1;
+    }
+
+    /// <summary>
+    /// Captures the current phone quaternion for the active wizard target (0..4).
+    /// Returns true when all 5 points are captured and the 3x3 homography is solved!
+    /// </summary>
+    public bool CaptureWizardPoint(QuaternionD qSample)
+    {
+        if (WizardStep is < 0 or > 4) return false;
+        _wizardSamples[WizardStep] = qSample.Normalized();
+        WizardStep++;
+        if (WizardStep >= 5)
+        {
+            WizardStep = -1;
+            bool ok = Calibrate5Points(
+                _wizardSamples[0]!.Value,
+                _wizardSamples[1]!.Value,
+                _wizardSamples[2]!.Value,
+                _wizardSamples[3]!.Value,
+                _wizardSamples[4]!.Value);
+            if (ok) Enabled = true;
+            return ok;
+        }
+        return false;
+    }
 
     public bool Calibrate5Points(
         QuaternionD qCenter,
@@ -115,7 +158,6 @@ public sealed class MagicInputHomography
         if (!TryProjectTangent(invCenter, qBottomLeft, out double u3, out double v3)) return false;
         if (!TryProjectTangent(invCenter, qCenter, out double uc, out double vc)) return false;
 
-        // Solve 5-point least-squares DLT projective homography H * [u, v, 1]^T ~ [x, y, 1]^T
         (double u, double v, double x, double y)[] pts =
         [
             (u0, v0, 0.0, 0.0),
@@ -167,14 +209,30 @@ public sealed class MagicInputHomography
         double rawX = (_h[0] * u + _h[1] * v + _h[2]) / denom;
         double rawY = (_h[3] * u + _h[4] * v + _h[5]) / denom;
 
-        isOutOfBounds = rawX < 0.0 || rawX > 1.0 || rawY < 0.0 || rawY > 1.0;
+        bool oobX = rawX < 0.0 || rawX > 1.0;
+        bool oobY = rawY < 0.0 || rawY > 1.0;
+        isOutOfBounds = oobX || oobY;
 
-        // Smooth unclamped coordinates, then clamp ONLY the final cursor output!
-        // Thus leaving monitor bounds NEVER corrupts calibration upon re-entry!
-        double smX = _fx.Filter(rawX, dtSec);
-        double smY = _fy.Filter(rawY, dtSec);
-        normX = Math.Clamp(smX, 0.0, 1.0);
-        normY = Math.Clamp(smY, 0.0, 1.0);
+        // Clamp offscreen axes directly to screen boundary so filter state NEVER winds up far offscreen!
+        if (oobX)
+        {
+            normX = Math.Clamp(rawX, 0.0, 1.0);
+            _fx.SnapTo(normX);
+        }
+        else
+        {
+            normX = Math.Clamp(_fx.Filter(rawX, dtSec), 0.0, 1.0);
+        }
+
+        if (oobY)
+        {
+            normY = Math.Clamp(rawY, 0.0, 1.0);
+            _fy.SnapTo(normY);
+        }
+        else
+        {
+            normY = Math.Clamp(_fy.Filter(rawY, dtSec), 0.0, 1.0);
+        }
         return true;
     }
 
@@ -190,7 +248,6 @@ public sealed class MagicInputHomography
 
     private static bool SolveHomographyLeastSquares((double u, double v, double x, double y)[] pts, out double[] h)
     {
-        // Build normal equations (A^T A) * p = A^T b for 8 unknowns (h8 = 1)
         double[,] ata = new double[8, 8];
         double[] atb = new double[8];
 

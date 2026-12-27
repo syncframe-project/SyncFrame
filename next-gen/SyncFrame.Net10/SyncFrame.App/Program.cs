@@ -1,5 +1,7 @@
 using System.Drawing;
+using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using SyncFrame.Core;
 using SyncFrame.Win32;
@@ -7,9 +9,10 @@ using SyncFrame.Win32;
 namespace SyncFrame.App;
 
 /// <summary>
-/// SyncFrame v0.5.0-p1 (.NET 10 LTS + C# 14 + Microsoft.Web.WebView2).
-/// Phase 1 Permanent Host: couples full .NET 10 `EventDrivenCoreEngine`, `CompanionBridgeServer` (port 27189),
-/// `ProcessJobGuard`, and `Win32InputAndSystem` directly to the GPU-accelerated Lumina WebView2 UI.
+/// SyncFrame v0.5.0-p2 (.NET 10 LTS + C# 14 + WebView2 1.0.4443.33).
+/// Phase 2 Permanent Host: serves Lumina v3 UI over GPU WebView2 virtual hostnames (`lumina.syncframe` + `assets.syncframe`),
+/// bridges real async ADB device discovery, File Explorer directory listings, scrcpy v5.2 process hosting,
+/// 5-Point Absolute Air-Mouse quaternion homography, and E2E encrypted Companion Bridge!
 /// </summary>
 internal static class Program
 {
@@ -19,16 +22,50 @@ internal static class Program
         ApplicationConfiguration.Initialize();
 
         using var jobGuard = new ProcessJobGuard();
+        using var scrcpyHost = new ScrcpyProcessHost(jobGuard);
         using var bridgeServer = new CompanionBridgeServer(27189);
         var engine = new EventDrivenCoreEngine("#38BDF8");
+        var scCaps = new ScrcpyCapabilities();
+
         engine.AttachBridgeServer(bridgeServer);
         engine.LockPcRequested += () => Win32InputAndSystem.LockPc();
+        engine.StopScrcpyRequested += () => scrcpyHost.Stop();
+        engine.LaunchModeRequested += (mode, target) =>
+        {
+            if (string.IsNullOrWhiteSpace(target) || !scrcpyHost.HasBinaries) return;
+            var cfg = engine.ConfigSync.Current;
+            ScrcpyLaunchPlan plan = mode switch
+            {
+                "Audio" => ScrcpyPlanBuilder.BuildAudioStreamPlan(target, cfg, "Audio"),
+                "Desktop" => ScrcpyPlanBuilder.BuildDesktopPlan(target, cfg, scCaps),
+                _ => ScrcpyPlanBuilder.BuildDesktopPlan(target, cfg, scCaps)
+            };
+            scrcpyHost.Launch(plan);
+        };
+
         bridgeServer.MagicInputReceived += pkt =>
         {
             switch (pkt.Kind)
             {
+                case "quat":
+                    var q = new QuaternionD(pkt.Qx, pkt.Qy, pkt.Qz, pkt.Qw);
+                    engine.UpdatePhoneQuaternion(q);
+                    if (engine.MagicHomography.Enabled && engine.MagicHomography.IsCalibrated &&
+                        engine.MagicHomography.MapToScreenNormalized(q, 0.016, out double nx, out double ny, out _))
+                    {
+                        Win32InputAndSystem.MoveMouseAbsoluteNormalized(nx, ny);
+                    }
+                    break;
+                case "cal_capture":
+                    engine.ExecuteFrontendCommandJson(JsonSerializer.Serialize(new
+                    {
+                        cmd = "cal_capture",
+                        qx = pkt.Qx, qy = pkt.Qy, qz = pkt.Qz, qw = pkt.Qw
+                    }));
+                    break;
                 case "move":
-                    Win32InputAndSystem.MoveMouseRelative(pkt.Dx, pkt.Dy, engine.ConfigSync.Current.MagicSensitivity);
+                    if (!engine.MagicHomography.Enabled)
+                        Win32InputAndSystem.MoveMouseRelative(pkt.Dx, pkt.Dy, engine.ConfigSync.Current.MagicSensitivity);
                     break;
                 case "abs_xy":
                     Win32InputAndSystem.MoveMouseAbsoluteNormalized(pkt.NormX, pkt.NormY);
@@ -48,18 +85,27 @@ internal static class Program
 
         var form = new Form
         {
-            Text = "SyncFrame v0.5.0-p1 — Lumina Next-Gen (.NET 10 LTS + WebView2)",
+            Text = "SyncFrame v0.5.0-p2 — Lumina v3 (.NET 10 LTS + WebView2)",
             WindowState = FormWindowState.Maximized,
             FormBorderStyle = FormBorderStyle.None,
-            BackColor = Color.FromArgb(6, 7, 10)
+            BackColor = Color.FromArgb(5, 6, 8)
         };
 
         var web = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(6, 7, 10)
+            DefaultBackgroundColor = Color.FromArgb(5, 6, 8)
         };
         form.Controls.Add(web);
+
+        void PostJsonSafe(string json)
+        {
+            if (form.IsDisposed || web.CoreWebView2 is null) return;
+            form.BeginInvoke(() =>
+            {
+                try { web.CoreWebView2?.PostWebMessageAsJson(json); } catch { }
+            });
+        }
 
         form.Load += async (_, _) =>
         {
@@ -67,42 +113,71 @@ internal static class Program
             web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             web.CoreWebView2.Settings.AreDevToolsEnabled = true;
 
-            engine.StateJsonPublished += json =>
-            {
-                if (!form.IsDisposed && web.CoreWebView2 is not null)
-                {
-                    form.BeginInvoke(() =>
-                    {
-                        try { web.CoreWebView2.PostWebMessageAsJson(json); } catch { }
-                    });
-                }
-            };
+            // Map clean virtual hosts so WebView2 loads UI & 4 bespoke dark-glass wallpapers with 0ms GPU speed!
+            string uiDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "ui"));
+            if (!Directory.Exists(uiDir))
+                uiDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "lumina-webview", "ui"));
 
-            web.CoreWebView2.WebMessageReceived += (_, e) =>
+            string repoRoot = ScrcpyProcessHost.ResolveRepoOrInstallRoot(AppContext.BaseDirectory);
+            string assetsDir = Path.Combine(repoRoot, "app", "assets");
+
+            if (Directory.Exists(uiDir))
+                web.CoreWebView2.SetVirtualHostNameToFolderMapping("lumina.syncframe", uiDir, CoreWebView2HostResourceAccessKind.Allow);
+            if (Directory.Exists(assetsDir))
+                web.CoreWebView2.SetVirtualHostNameToFolderMapping("assets.syncframe", assetsDir, CoreWebView2HostResourceAccessKind.Allow);
+
+            engine.StateJsonPublished += json => PostJsonSafe(JsonSerializer.Serialize(new { type = "state", payload = JsonDocument.Parse(json).RootElement }));
+
+            web.CoreWebView2.WebMessageReceived += async (_, e) =>
             {
                 string cmdJson = e.TryGetWebMessageAsString();
-                string reply = engine.ExecuteFrontendCommandJson(cmdJson);
-                if (!string.IsNullOrEmpty(reply))
+                try
                 {
-                    web.CoreWebView2.PostWebMessageAsJson(reply);
+                    using var doc = JsonDocument.Parse(cmdJson);
+                    string cmd = doc.RootElement.TryGetProperty("cmd", out var cEl) ? (cEl.GetString() ?? "") : "";
+
+                    if (cmd == "discover_devices")
+                    {
+                        var devs = await engine.Adb.QueryDevicesAsync();
+                        var ram = Win32InputAndSystem.GetMemoryStats();
+                        PostJsonSafe(JsonSerializer.Serialize(new
+                        {
+                            type = "devices",
+                            devices = devs,
+                            hasBinaries = scrcpyHost.HasBinaries,
+                            pcRamPct = ram.RamPct
+                        }));
+                        return;
+                    }
+                    if (cmd == "list_files")
+                    {
+                        string target = doc.RootElement.TryGetProperty("target", out var tEl) ? (tEl.GetString() ?? engine.Snapshot.Target) : engine.Snapshot.Target;
+                        string dir = doc.RootElement.TryGetProperty("dir", out var dEl) ? (dEl.GetString() ?? "/sdcard") : "/sdcard";
+                        var items = string.IsNullOrWhiteSpace(target) ? [] : await engine.Adb.ListDirectoryAsync(target, dir);
+                        PostJsonSafe(JsonSerializer.Serialize(new { type = "files_list", dir, items }));
+                        return;
+                    }
+                    if (cmd == "exit_app")
+                    {
+                        form.Close();
+                        return;
+                    }
                 }
+                catch { }
+
+                string reply = engine.ExecuteFrontendCommandJson(cmdJson);
+                if (!string.IsNullOrEmpty(reply)) PostJsonSafe(reply);
             };
 
-            string uiPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "ui", "index.html"));
-            if (!File.Exists(uiPath))
-            {
-                uiPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "lumina-webview", "ui", "index.html"));
-            }
-            if (File.Exists(uiPath))
-            {
-                web.Source = new Uri(uiPath);
-            }
+            web.Source = new Uri("https://lumina.syncframe/index.html");
         };
 
         form.KeyPreview = true;
         form.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Escape && e.Shift) form.Close();
+            if (e.Control && e.Alt && e.KeyCode == Keys.P)
+                engine.ExecuteFrontendCommandJson(JsonSerializer.Serialize(new { cmd = "privacy_shield", active = !engine.Snapshot.PrivacyShieldActive }));
         };
 
         Application.Run(form);

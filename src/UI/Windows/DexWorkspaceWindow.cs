@@ -2733,7 +2733,7 @@ namespace SyncFrame.UI.Windows
                     bool act = (_cfg.DexAppDpi == val);
                     Button bd = UiFactory.CreatePillButton(val.ToString(), act ? _t.Primary : _t.SurfaceHigh, act ? _t.OnPrimary : _t.OnSurface, 26, isGlass ? 9 : 13, 8.7);
                     bd.Padding = new Thickness(4, 0, 4, 0);
-                    bd.Click += delegate { _cfg.DexAppDpi = val; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast("App Density: " + val + " DPI", 1.8); _morphSheet.Child = BuildQuickSettingsSheet(); };
+                    bd.Click += delegate { _cfg.DexAppDpi = val; ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexAppDpi"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("DexAppDpi", val); ShowToast("App Density: " + val + " DPI", 1.8); _morphSheet.Child = BuildQuickSettingsSheet(); };
                     Grid.SetColumn(bd, i * 2); dpiGrid.Children.Add(bd);
                 }
                 sp.Children.Add(dpiGrid);
@@ -2747,9 +2747,9 @@ namespace SyncFrame.UI.Windows
                 kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 bool isUhid = !string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase);
                 Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (خودکار)" : "UHID (Auto)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
-                bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: UHID" : "Keyboard: UHID", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
+                bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "KeyboardMode"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("KeyboardMode", "UHID"); ShowToast(fa ? "حالت کیبورد: UHID" : "Keyboard: UHID", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
                 Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (مستقیم)" : "SDK (Direct)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
-                bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
+                bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "KeyboardMode"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("KeyboardMode", "SDK"); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
                 Button bKbFlip = UiFactory.CreatePillButton(fa ? "⇄ هم‌تراز" : "⇄ Align", _t.SurfaceHigh, _t.Primary, 26, isGlass ? 9 : 13, 8.4);
                 bKbFlip.Padding = new Thickness(7, 0, 7, 0); bKbFlip.Margin = new Thickness(0, 0, 4, 0);
                 bKbFlip.Click += delegate

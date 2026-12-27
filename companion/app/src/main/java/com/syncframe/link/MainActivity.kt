@@ -370,7 +370,7 @@ class MainActivity : Activity() {
             setTextColor(colTextPrimary)
         })
         brandCol.addView(TextView(this).apply {
-            text = tr("Lumina Companion • v0.5.0-p1", "همراه لومینا • نسخه 0.5.0-p1")
+            text = tr("Lumina Companion • v0.5.0-p2", "همراه لومینا • نسخه 0.5.0-p2")
             textSize = 11.2f
             setTextColor(colTextMuted)
         })
@@ -1054,7 +1054,7 @@ class MainActivity : Activity() {
         paneSettings.addView(dexSyncCard)
 
         paneSettings.addView(TextView(this).apply {
-            text = tr("SyncFrame v0.5.0-p1 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.5.0-p1 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
+            text = tr("SyncFrame v0.5.0-p2 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.5.0-p2 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
             textSize = 10.6f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER

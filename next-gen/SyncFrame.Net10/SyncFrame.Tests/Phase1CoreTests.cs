@@ -164,12 +164,64 @@ public class Phase1CoreTests
         Assert.True(oobW);
         Assert.Equal(1.0, wx);
 
-        // 3. Return phone back to monitor center (settle filter over a few frames) -> lands right back at (0.5, 0.5)!
+        // 3. Return phone back to monitor center -> lands right back at (0.5, 0.5) with ZERO offscreen windup!
         double rx = 0, ry = 0;
         for (int i = 0; i < 45; i++)
             hom.MapToScreenNormalized(qCenter, 0.016, out rx, out ry, out _);
         Assert.InRange(rx, 0.48, 0.52);
         Assert.InRange(ry, 0.48, 0.52);
+    }
+
+    [Fact]
+    public void MagicInputHomography_5PointWizardProgressesAll5StepsAndAutoEnablesAbsoluteMode()
+    {
+        var engine = new EventDrivenCoreEngine();
+        const double deg = Math.PI / 180.0;
+        var pts = new[]
+        {
+            QuaternionD.FromYawPitch(0, 0),
+            QuaternionD.FromYawPitch(-18 * deg, -10 * deg),
+            QuaternionD.FromYawPitch(18 * deg, -10 * deg),
+            QuaternionD.FromYawPitch(18 * deg, 10 * deg),
+            QuaternionD.FromYawPitch(-18 * deg, 10 * deg),
+        };
+
+        engine.ExecuteFrontendCommandJson("""{"cmd":"cal_start"}""");
+        Assert.Equal(0, engine.Snapshot.MagicCalibrationStep);
+
+        for (int i = 0; i < 5; i++)
+        {
+            var q = pts[i];
+            engine.ExecuteFrontendCommandJson(JsonSerializer.Serialize(new { cmd = "cal_capture", qx = q.X, qy = q.Y, qz = q.Z, qw = q.W }));
+        }
+
+        Assert.Equal(-1, engine.Snapshot.MagicCalibrationStep);
+        Assert.True(engine.Snapshot.MagicCalibrated);
+        Assert.True(engine.Snapshot.MagicAbsoluteMode);
+    }
+
+    [Fact]
+    public void ScrcpyProcessHost_InitializesAndTracksIdleStateCleanly()
+    {
+        using var guard = new ProcessJobGuard();
+        using var host = new ScrcpyProcessHost(guard);
+        Assert.False(host.IsRunning);
+        Assert.Equal("None", host.ActiveMode);
+    }
+
+    [Fact]
+    public void EventDrivenCoreEngine_Phase2LyricsAndSkinCommandsWorkCleanly()
+    {
+        var engine = new EventDrivenCoreEngine();
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_skin","skin":"Material"}""");
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_glass_style","style":"Mica"}""");
+        Assert.Equal("Material", engine.Snapshot.ThemeSkin);
+        Assert.Equal("Mica", engine.Snapshot.GlassBackdropStyle);
+
+        string reply = engine.ExecuteFrontendCommandJson("""{"cmd":"parse_lyrics","lrc":"[00:05.00]Hello
+[00:05.10]سلام"}""");
+        Assert.Contains("Hello", reply);
+        Assert.Contains("\u0633\u0644\u0627\u0645", reply);
     }
 
     [Fact]

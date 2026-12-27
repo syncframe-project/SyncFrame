@@ -7,4 +7,7 @@
     <RootNamespace>SyncFrame.Win32</RootNamespace>
     <AssemblyName>SyncFrame.Win32</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SyncFrame.Core\SyncFrame.Core.csproj" />
+  </ItemGroup>
 </Project>

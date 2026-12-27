@@ -105,6 +105,18 @@ class SyncFrameLinkService : Service() {
             svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "text").put("text", text))
         }
 
+        fun sendMagicQuat(qx: Double, qy: Double, qz: Double, qw: Double) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "quat").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw))
+        }
+
+        fun sendMagicCalCapture(qx: Double, qy: Double, qz: Double, qw: Double) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "cal_capture").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw))
+        }
+
         fun sendMagicLaser(active: Boolean) {
             val svc = activeInstance ?: return
             if (!isConnected) return
@@ -536,7 +548,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.5.0-p1")
+                    put("version", "0.5.0-p2")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())

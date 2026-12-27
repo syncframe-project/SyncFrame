@@ -21,7 +21,9 @@ namespace SyncFrame.Core.Models
             "EncryptionMode",
             "SensitiveClipboardFilter",
             "DexGlassOpacity",
-            "DexGlassBlurRadius"
+            "DexGlassBlurRadius",
+            "GlassBackdropStyle",
+            "ThemeSkin"
         };
 
         public static void MarkKeyUpdated(AppConfig cfg, string key, long utcMs = 0)
@@ -116,6 +118,8 @@ namespace SyncFrame.Core.Models
                 case "SensitiveClipboardFilter": return cfg.SensitiveClipboardFilter;
                 case "DexGlassOpacity": return cfg.DexGlassOpacity;
                 case "DexGlassBlurRadius": return cfg.DexGlassBlurRadius;
+                case "GlassBackdropStyle": return cfg.GlassBackdropStyle ?? "Acrylic";
+                case "ThemeSkin": return cfg.Theme ?? "Glass";
                 default: return "";
             }
         }
@@ -170,6 +174,14 @@ namespace SyncFrame.Core.Models
                     case "DexGlassBlurRadius":
                         int br = Convert.ToInt32(val);
                         cfg.DexGlassBlurRadius = Math.Max(0, Math.Min(36, br));
+                        return true;
+                    case "GlassBackdropStyle":
+                        string gs = Convert.ToString(val) ?? "Acrylic";
+                        if (gs == "Acrylic" || gs == "Blur" || gs == "Crystal" || gs == "Mica") { cfg.GlassBackdropStyle = gs; return true; }
+                        return false;
+                    case "ThemeSkin":
+                        string ts = Convert.ToString(val) ?? "Glass";
+                        cfg.Theme = string.Equals(ts, "Material", StringComparison.OrdinalIgnoreCase) ? "Material" : "Glass";
                         return true;
                     default:
                         return false;

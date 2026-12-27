@@ -15,11 +15,28 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.4.0-p3";
+        public const string AppVersion = "v0.4.0-rc1";
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (args != null && args.Length >= 7 && string.Equals(args[0], "--updater-ui", StringComparison.OrdinalIgnoreCase))
+            {
+                int oldPid = 0;
+                int.TryParse(args[1], out oldPid);
+                string instRoot = args[3];
+                string appDirU = Path.Combine(instRoot, "app");
+                if (!Directory.Exists(appDirU)) appDirU = instRoot;
+                string dataDirU = UserDataPaths.ResolveDataDirectory(instRoot, appDirU);
+                AppConfig uCfg = ConfigStore.Load(Path.Combine(dataDirU, UserDataPaths.ConfigFileName));
+                Application uApp = new Application();
+                UiFactory.LoadAppIcon(Path.Combine(Path.Combine(appDirU, "assets"), "SyncFrame.ico"));
+                UiFactory.ApplyGlobalThemeStyles(uApp, ThemeTokens.FromConfig(uCfg));
+                UpdaterProgressWindow uWin = new UpdaterProgressWindow(uCfg, oldPid, args[2], instRoot, args[4], args[5], args[6]);
+                uApp.Run(uWin);
+                return;
+            }
+
             using (SingleInstanceGuard guard = new SingleInstanceGuard("Global\\SyncFrame_NextGen_SingleInstance_Mutex"))
             {
                 if (!guard.IsFirstInstance)
@@ -42,6 +59,7 @@ namespace SyncFrame.UI
 
                 AppConfig cfg = ConfigStore.Load(cfgPath);
                 AppLogger.QuietMode = cfg.QuietLog;
+                SyncFrame.Services.CompanionBridgeService.ConfigureReceiveSaveFolder(cfg.SharedFilesSaveFolder);
                 AppLogger.Info("Startup", "SyncFrame " + AppVersion + " (Native C# WPF Core) started | Theme=" + cfg.Theme + " | Lang=" + cfg.Lang);
 
                 Application app = new Application();
@@ -167,6 +185,15 @@ namespace SyncFrame.UI
                                 {
                                     ConfigStore.SaveAtomic(cfgPath, cfg);
                                     AppLogger.Info("ConfigSync", "Merged " + merged + " newer setting(s) from SyncFrame Link phone companion");
+                                }
+                            };
+                            SyncFrame.Services.CompanionBridgeService.ConfigureReceiveSaveFolder(cfg.SharedFilesSaveFolder);
+                            compBridge.ShareToPcReceived += delegate(string sKind, string sPath)
+                            {
+                                if (sKind == "file" && !string.IsNullOrWhiteSpace(sPath) && File.Exists(sPath))
+                                {
+                                    bool isScan = Path.GetFileName(sPath).StartsWith("SyncFrame_Scan_", StringComparison.OrdinalIgnoreCase);
+                                    ScanReceivedToastWindow.ShowForFile(cfg, sPath, isScan);
                                 }
                             };
                             compBridge.StartBridgeAndWakeCompanion();

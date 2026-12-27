@@ -402,26 +402,35 @@ namespace SyncFrame.Services
                     string exePath = Path.Combine(normInstall, "SyncFrame.exe");
                     int pid = Process.GetCurrentProcess().Id;
 
-                    string cmdPath = Path.Combine(stagingDir, "apply_local_update.cmd");
                     bool isSource = (kind == "Source");
-                    string script = isSource
-                        ? BuildApplySourceZipScript(pid, payloadRoot, normInstall, exePath, stagingDir)
-                        : BuildApplyUpdateScript(pid, payloadRoot, normInstall, exePath, stagingDir);
-                    File.WriteAllText(cmdPath, script, new UTF8Encoding(false));
-
                     SafeProgress(onProgress, 92, isSource
-                        ? (fa ? "بسته سورس شناسایی شد — در حال جایگزینی، بیلد و اجرای نسخه جدید..." : "Source ZIP detected — updating, building & restarting...")
-                        : (fa ? "بسته پرتابل شناسایی شد — در حال اعمال آپدیت و راه‌اندازی مجدد..." : "Portable ZIP detected — applying update & restarting..."));
+                        ? (fa ? "بسته سورس شناسایی شد — در حال باز کردن پنجره آپدیتر Lumina..." : "Source ZIP detected — launching Lumina Graphical Updater...")
+                        : (fa ? "بسته پرتابل شناسایی شد — در حال باز کردن پنجره آپدیتر Lumina..." : "Portable ZIP detected — launching Lumina Graphical Updater..."));
 
-                    ProcessStartInfo psi = new ProcessStartInfo
+                    string curExe = Process.GetCurrentProcess().MainModule.FileName;
+                    string tempUpdaterExe = Path.Combine(stagingDir, "SyncFrame_Updater.exe");
+                    if (!string.IsNullOrEmpty(curExe) && File.Exists(curExe))
                     {
-                        FileName = "cmd.exe",
-                        Arguments = "/c \"" + cmdPath + "\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = !isSource,
-                        WindowStyle = isSource ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden
-                    };
-                    Process.Start(psi);
+                        File.Copy(curExe, tempUpdaterExe, true);
+                        string updArgs = string.Format("--updater-ui {0} \"{1}\" \"{2}\" \"{3}\" \"{4}\" \"{5}\"",
+                            pid, payloadRoot, normInstall, exePath, stagingDir, kind);
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = tempUpdaterExe,
+                            Arguments = updArgs,
+                            UseShellExecute = false,
+                            WorkingDirectory = stagingDir
+                        });
+                    }
+                    else
+                    {
+                        string cmdPath = Path.Combine(stagingDir, "apply_local_update.cmd");
+                        string script = isSource
+                            ? BuildApplySourceZipScript(pid, payloadRoot, normInstall, exePath, stagingDir)
+                            : BuildApplyUpdateScript(pid, payloadRoot, normInstall, exePath, stagingDir);
+                        File.WriteAllText(cmdPath, script, new UTF8Encoding(false));
+                        Process.Start(new ProcessStartInfo { FileName = "cmd.exe", Arguments = "/c \"" + cmdPath + "\"", UseShellExecute = false, CreateNoWindow = true });
+                    }
 
                     SafeProgress(onProgress, 100, fa ? "در حال بستن نسخه فعلی و اعمال آپدیت..." : "Closing current instance & applying update...");
                     SafeComplete(onCompleted, true, fa ? "آپدیت از فایل ZIP شروع شد!" : "Local ZIP update launched!");

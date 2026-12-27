@@ -34,8 +34,10 @@ namespace SyncFrame.UI.Theme
                 {
                     IntPtr h = new WindowInteropHelper(win).Handle;
                     Win32Native.ApplyWindowIcon(h, UiFactory.AppIconPath);
-                    int blurRad = (cfg != null) ? cfg.DexGlassBlurRadius : 24;
-                    Win32Native.SetDwmGlassDynamic(h, isGlass, false, blurRad);
+                    string style = (cfg != null && !string.IsNullOrEmpty(cfg.GlassBackdropStyle)) ? cfg.GlassBackdropStyle : "Acrylic";
+                    double op = (cfg != null) ? cfg.DexGlassOpacity : 0.50;
+                    ThemeTokens tok = ThemeTokens.FromConfig(cfg);
+                    Win32Native.SetDwmGlassStyle(h, isGlass, style, op, tok.WinBg);
                     Win32Native.EnableDragDropFilter(h);
                     if (isGlass) RefreshClip(win, cornerRadius);
                 }
@@ -76,6 +78,22 @@ namespace SyncFrame.UI.Theme
                     }
                 }
             };
+        }
+
+        public static void ApplyGlassBackdrop(Window win, AppConfig cfg)
+        {
+            if (win == null) return;
+            try
+            {
+                IntPtr h = new WindowInteropHelper(win).Handle;
+                if (h == IntPtr.Zero) return;
+                bool isGlass = (cfg == null || cfg.Theme != "Material");
+                string style = (cfg != null && !string.IsNullOrEmpty(cfg.GlassBackdropStyle)) ? cfg.GlassBackdropStyle : "Acrylic";
+                double op = (cfg != null) ? cfg.DexGlassOpacity : 0.50;
+                ThemeTokens tok = ThemeTokens.FromConfig(cfg);
+                Win32Native.SetDwmGlassStyle(h, isGlass, style, op, tok.WinBg);
+            }
+            catch { }
         }
 
         public static void RefreshClip(Window win, double cornerRadius)

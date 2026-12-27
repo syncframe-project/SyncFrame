@@ -48,7 +48,7 @@ public sealed class EventDrivenCoreEngine
     {
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.4.0-p3",
+            AppVersion: "v0.4.0-rc1",
             Target: "",
             Connected: false,
             IsUsb: false,

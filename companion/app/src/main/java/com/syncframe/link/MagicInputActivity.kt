@@ -39,6 +39,21 @@ class MagicInputActivity : Activity(), SensorEventListener {
     private var sensorManager: SensorManager? = null
     private var gyroSensor: Sensor? = null
     private var gyroClutchHeld: Boolean = false
+    private var gyroAlwaysOnInTrackpad: Boolean = false
+    private var calibratingGyro: Boolean = false
+    private var calSamples: Int = 0
+    private var calSumX: Double = 0.0
+    private var calSumY: Double = 0.0
+    private var calSumZ: Double = 0.0
+    private var gyroBiasX: Double = 0.0
+    private var gyroBiasY: Double = 0.0
+    private var gyroBiasZ: Double = 0.0
+    private var screenGainScale: Double = 1.0
+    private var lastGyroNs: Long = 0L
+    private val filterX = OneEuroFilter(1.25, 0.045, 1.0)
+    private val filterY = OneEuroFilter(1.25, 0.045, 1.0)
+    private lateinit var trackpadGyroToggleBtn: TextView
+    private lateinit var trackpadCalBtn: TextView
     private var laserActive: Boolean = false
     private var timerRunning: Boolean = false
     private var timerElapsedSec: Int = 0
@@ -142,11 +157,50 @@ class MagicInputActivity : Activity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (!gyroClutchHeld || event == null || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
-        val rawDx = -event.values[2] * 26.0
-        val rawDy = -event.values[0] * 26.0
-        if (kotlin.math.abs(rawDx) < 0.7 && kotlin.math.abs(rawDy) < 0.7) return
-        enqueueMagicMove(rawDx, rawDy)
+        if (event == null || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
+        if (calibratingGyro) {
+            calSumX += event.values[0].toDouble()
+            calSumY += event.values[1].toDouble()
+            calSumZ += event.values[2].toDouble()
+            calSamples++
+            return
+        }
+        val activeNow = gyroClutchHeld || (activeTab == 0 && gyroAlwaysOnInTrackpad)
+        if (!activeNow) {
+            lastGyroNs = 0L
+            return
+        }
+        val nowNs = event.timestamp
+        val dtSec = if (lastGyroNs > 0L) ((nowNs - lastGyroNs) / 1_000_000_000.0).coerceIn(0.005, 0.08) else 0.016
+        lastGyroNs = nowNs
+
+        val corrZ = event.values[2].toDouble() - gyroBiasZ
+        val corrX = event.values[0].toDouble() - gyroBiasX
+        val rawDx = -corrZ * 26.0 * screenGainScale
+        val rawDy = -corrX * 26.0 * screenGainScale
+        val smDx = filterX.filter(rawDx, dtSec)
+        val smDy = filterY.filter(rawDy, dtSec)
+        if (kotlin.math.abs(smDx) < 0.55 && kotlin.math.abs(smDy) < 0.55) return
+        enqueueMagicMove(smDx, smDy)
+    }
+
+    private fun startGyroCalibration() {
+        if (calibratingGyro) return
+        calibratingGyro = true
+        calSamples = 0; calSumX = 0.0; calSumY = 0.0; calSumZ = 0.0
+        filterX.reset(); filterY.reset()
+        trackpadCalBtn.text = tr("Hold phone still (1.2s)...", "گوشی را ۱ ثانیه ثابت نگه دارید...")
+        vibrateGentle(25L)
+        uiHandler.postDelayed({
+            calibratingGyro = false
+            if (calSamples > 5) {
+                gyroBiasX = calSumX / calSamples
+                gyroBiasY = calSumY / calSamples
+                gyroBiasZ = calSumZ / calSamples
+            }
+            vibrateGentle(45L)
+            trackpadCalBtn.text = tr("✓ Calibrated (Recalibrate)", "✓ کالیبره شد (کالیبره مجدد)")
+        }, 1250L)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -220,6 +274,28 @@ class MagicInputActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+        val gyroBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(8) }
+        }
+        trackpadGyroToggleBtn = makeActionBtn(tr("Air Mouse Gyro: OFF", "ژیروسکوپ موس: خاموش"), colGlassFill, colText) {
+            gyroAlwaysOnInTrackpad = !gyroAlwaysOnInTrackpad
+            filterX.reset(); filterY.reset(); lastGyroNs = 0L
+            trackpadGyroToggleBtn.text = if (gyroAlwaysOnInTrackpad) tr("Air Mouse Gyro: ON", "ژیروسکوپ موس: روشن") else tr("Air Mouse Gyro: OFF", "ژیروسکوپ موس: خاموش")
+            trackpadGyroToggleBtn.setTextColor(if (gyroAlwaysOnInTrackpad) colOnAccent else colText)
+            trackpadGyroToggleBtn.background = GradientDrawable().apply {
+                cornerRadius = dpf(14f)
+                setColor(if (gyroAlwaysOnInTrackpad) colAccent else colGlassFill)
+                setStroke(dp(1), if (gyroAlwaysOnInTrackpad) colAccent else colGlassStroke)
+            }
+            vibrateGentle(20L)
+        }
+        trackpadCalBtn = makeActionBtn(tr("Calibrate Screen", "کالیبره با نمایشگر"), colGlassFill, colAccent) {
+            startGyroCalibration()
+        }
+        gyroBar.addView(trackpadGyroToggleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { marginEnd = dp(6) })
+        gyroBar.addView(trackpadCalBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        paneTrackpad.addView(gyroBar)
         val padSurface = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             background = GradientDrawable().apply { cornerRadius = dpf(24f); setColor(colGlassFill); setStroke(dp(1), Color.parseColor("#4438BDF8")) }

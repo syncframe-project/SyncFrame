@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Canvas
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.widget.SeekBar
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -68,6 +70,14 @@ class MainActivity : Activity() {
     private lateinit var mediaPermBadge: TextView
     private lateinit var batPermBadge: TextView
     private lateinit var callPermBadge: TextView
+    private lateinit var galleryPermBadge: TextView
+    private lateinit var mediaArtImg: ImageView
+    private lateinit var mediaSeekBar: SeekBar
+    private lateinit var mediaPosTxt: TextView
+    private lateinit var mediaDurTxt: TextView
+    private var userSeekingMedia: Boolean = false
+    private var lastRenderedArtHash: Int = 0
+    private var lastAppliedAccent: Int = Color.parseColor("#38BDF8")
     private lateinit var syncNowBtn: TextView
     private lateinit var pushClipBtn: TextView
 
@@ -87,7 +97,7 @@ class MainActivity : Activity() {
     private var pendingInstallAfterPerm: Boolean = false
     private var isFa: Boolean = false
 
-    private val colAccent = Color.parseColor("#38BDF8")
+    private var colAccent = Color.parseColor("#38BDF8")
     private val colAccentSoft = Color.parseColor("#2638BDF8")
     private val colOnAccent = Color.parseColor("#05070C")
     private val colGlassFill = Color.parseColor("#14FFFFFF")
@@ -263,11 +273,9 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        // Pure Lumina Obsidian backdrop (Zero muddy navy!)
-        val pageBg = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.parseColor("#050608"), Color.parseColor("#0A0C11"), Color.parseColor("#050608"))
-        )
+        val isMatSkin = ConfigSyncStore.getString(this, "ThemeSkin", "Glass").equals("Material", ignoreCase = true)
+        colAccent = SyncFrameLinkService.activeMediaAccentColor
+        val pageBg = CompanionUiHelpers.buildRootBackdrop(colAccent, isMatSkin)
 
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -361,7 +369,7 @@ class MainActivity : Activity() {
             setTextColor(colTextPrimary)
         })
         brandCol.addView(TextView(this).apply {
-            text = tr("Lumina Companion • v0.4.0-p3", "همراه لومینا • نسخه 0.4.0-p3")
+            text = tr("Lumina Companion • v0.4.0-rc1", "همراه لومینا • نسخه 0.4.0-rc1")
             textSize = 11.2f
             setTextColor(colTextMuted)
         })
@@ -480,11 +488,15 @@ class MainActivity : Activity() {
             }
             layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) }
         }
-        mediaArtBadge.addView(ImageView(this).apply {
+        mediaArtImg = ImageView(this).apply {
             setImageResource(R.drawable.ic_stat_syncframe)
             setColorFilter(colAccent)
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
-        })
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+        }
+        mediaArtBadge.clipToOutline = true
+        mediaArtBadge.addView(mediaArtImg)
         mediaHeader.addView(mediaArtBadge)
 
         val mediaMeta = LinearLayout(this).apply {
@@ -520,6 +532,51 @@ class MainActivity : Activity() {
         }
         mediaHeader.addView(mediaStateBadge)
         mediaCard.addView(mediaHeader)
+
+        mediaSeekBar = SeekBar(this).apply {
+            max = 1000
+            progress = 0
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(2)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
+                    if (fromUser && SyncFrameLinkService.activeMediaDurMs > 0L) {
+                        val targetMs = (prog.toLong() * SyncFrameLinkService.activeMediaDurMs) / 1000L
+                        mediaPosTxt.text = CompanionUiHelpers.formatMmSs(targetMs)
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) { userSeekingMedia = true }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    userSeekingMedia = false
+                    val dur = SyncFrameLinkService.activeMediaDurMs
+                    if (dur > 0L && sb != null) {
+                        val targetMs = (sb.progress.toLong() * dur) / 1000L
+                        SyncFrameLinkService.seekActiveMedia(targetMs)
+                    }
+                }
+            })
+        }
+        mediaCard.addView(mediaSeekBar)
+
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        mediaPosTxt = TextView(this).apply {
+            text = "00:00"; textSize = 10.2f; setTextColor(colTextMuted)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        mediaDurTxt = TextView(this).apply {
+            text = "00:00"; textSize = 10.2f; setTextColor(colTextMuted); gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        timeRow.addView(mediaPosTxt); timeRow.addView(mediaDurTxt)
+        mediaCard.addView(timeRow)
 
         // Centered Modern Vector Transport Deck (Always LTR so Prev <- Play/Pause -> Next feels natural!)
         val transportRow = LinearLayout(this).apply {
@@ -745,6 +802,22 @@ class MainActivity : Activity() {
                 }
             } catch (_: Throwable) {}
         })
+        permCard.addView(makeDivider())
+
+        galleryPermBadge = makeStatusChip()
+        permCard.addView(makeActionRow(
+            tr("Gallery & Image Previews (File Explorer)", "گالری و پیش‌نمایش تصاویر فایل‌منیجر"),
+            tr("Required for instant thumbnails & Quick Recent Photos strip on PC", "لازم برای نمایش فوری تامبنیل عکس‌ها و نوار عکس‌های اخیر در ویندوز"),
+            galleryPermBadge
+        ) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO), 206)
+                } else {
+                    requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 206)
+                }
+            } catch (_: Throwable) {}
+        })
         panePerms.addView(permCard)
         rootLayout.addView(panePerms)
 
@@ -901,6 +974,26 @@ class MainActivity : Activity() {
         dexSyncCard.addView(audRow)
 
         dexSyncCard.addView(TextView(this).apply {
+            text = tr("Lumina Design Style (PC & Phone)", "سبک ظاهری لومینا (ویندوز و گوشی)")
+            textSize = 12f; setTextColor(colTextMuted); setPadding(dp(2), 0, dp(2), dp(6))
+        })
+        val curSkin = ConfigSyncStore.getString(this, "ThemeSkin", "Glass")
+        val skinRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        for ((sk, lbl) in listOf("Glass" to tr("Frosty Glass", "فراستی گلس"), "Material" to tr("Material 3", "متریال ۳"))) {
+            val ch = makeSelectChip(lbl) {
+                ConfigSyncStore.setString(this, "ThemeSkin", sk)
+                SyncFrameLinkService.pushConfigSyncNow(this)
+                buildUi(); selectTab(2); refreshUiState()
+            }
+            styleSelectChip(ch, curSkin.equals(sk, ignoreCase = true))
+            skinRow.addView(ch)
+        }
+        dexSyncCard.addView(skinRow)
+
+        dexSyncCard.addView(TextView(this).apply {
             text = tr("Incoming Call Answer Route", "شیوه پاسخ به تماس ورودی")
             textSize = 12f; setTextColor(colTextMuted); setPadding(dp(2), 0, dp(2), dp(6))
         })
@@ -960,7 +1053,7 @@ class MainActivity : Activity() {
         paneSettings.addView(dexSyncCard)
 
         paneSettings.addView(TextView(this).apply {
-            text = tr("SyncFrame v0.4.0-p3 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-p3 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
+            text = tr("SyncFrame v0.4.0-rc1 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-rc1 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
             textSize = 10.6f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER
@@ -1251,6 +1344,39 @@ class MainActivity : Activity() {
         }
         mediaPlayBtn.isPlayingState = playing
 
+        val artBytes = SyncFrameLinkService.activeMediaArtBytes
+        val artHash = artBytes?.contentHashCode() ?: 0
+        if (artHash != lastRenderedArtHash) {
+            lastRenderedArtHash = artHash
+            if (artBytes != null && artBytes.size > 64) {
+                try {
+                    val bmp = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size)
+                    if (bmp != null) {
+                        mediaArtImg.clearColorFilter()
+                        mediaArtImg.setImageBitmap(bmp)
+                    }
+                } catch (_: Throwable) {}
+            } else {
+                mediaArtImg.setImageResource(R.drawable.ic_stat_syncframe)
+                mediaArtImg.setColorFilter(colAccent)
+            }
+        }
+        val liveAcc = SyncFrameLinkService.activeMediaAccentColor
+        if (liveAcc != lastAppliedAccent) {
+            lastAppliedAccent = liveAcc
+            colAccent = liveAcc
+            val isMatNow = ConfigSyncStore.getString(this, "ThemeSkin", "Glass").equals("Material", ignoreCase = true)
+            rootLayout.background = CompanionUiHelpers.buildRootBackdrop(liveAcc, isMatNow)
+            selectTab(activeTabIndex)
+        }
+        val durMs = SyncFrameLinkService.activeMediaDurMs
+        val posMs = SyncFrameLinkService.activeMediaPosMs
+        if (!userSeekingMedia) {
+            mediaPosTxt.text = CompanionUiHelpers.formatMmSs(posMs)
+            mediaDurTxt.text = CompanionUiHelpers.formatMmSs(durMs)
+            mediaSeekBar.progress = if (durMs > 0L) ((posMs * 1000L) / durMs).toInt().coerceIn(0, 1000) else 0
+        }
+
         // Update 5 Permission Badges + Readiness Counter
         var grantedCnt = 0
         val hasOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
@@ -1288,7 +1414,11 @@ class MainActivity : Activity() {
         if (hasCall) grantedCnt++
         styleChip(callPermBadge, hasCall, if (hasCall) tr("Granted", "فعال") else tr("Grant", "اعطا"))
 
-        styleChip(permsSummaryChip, grantedCnt == 5, "$grantedCnt / 5")
+        val hasGallery = CompanionUiHelpers.hasGalleryPermission(this)
+        if (hasGallery) grantedCnt++
+        styleChip(galleryPermBadge, hasGallery, if (hasGallery) tr("Granted", "فعال") else tr("Grant", "اعطا"))
+
+        styleChip(permsSummaryChip, grantedCnt == 6, "$grantedCnt / 6")
 
         val prefs = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
         val curSleep = prefs.getInt(SyncFrameLinkService.PREF_AUTOSLEEP_SEC, 12)

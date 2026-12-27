@@ -188,6 +188,42 @@ namespace SyncFrame.UI.Windows
             palRow.Children.Add(swatches);
             pGen.Children.Add(palRow);
 
+            pGen.Children.Add(new TextBlock
+            {
+                Text = _fa ? "نوع متریال شیشه‌ای پنجره‌ها (فراستی گلس)" : "Glass Backdrop Material (Windows DWM)",
+                Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 2, 4)
+            });
+            Grid gsGrid = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            string[] gsKeys = new string[] { "Acrylic", "Blur", "Crystal", "Mica" };
+            string[] gsLbls = _fa ? new string[] { "آکریلیک", "بلور", "کریستال", "میکا" } : new string[] { "Acrylic", "Blur", "Crystal", "Mica" };
+            Button[] gsBtns = new Button[4];
+            for (int gi = 0; gi < 4; gi++)
+            {
+                gsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                if (gi < 3) gsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+                int capIdx = gi;
+                bool isSel = string.Equals(cfg.GlassBackdropStyle, gsKeys[gi], StringComparison.OrdinalIgnoreCase);
+                Button gb = UiFactory.CreatePillButton(gsLbls[gi], isSel ? _t.Primary : _t.SurfaceHigh, isSel ? _t.OnPrimary : _t.OnSurface, 26, 9, 8.8);
+                gb.Padding = new Thickness(4, 0, 4, 0);
+                gb.Click += delegate
+                {
+                    _cfg.GlassBackdropStyle = gsKeys[capIdx];
+                    ConfigSyncManifest.MarkKeyUpdated(_cfg, "GlassBackdropStyle");
+                    for (int k = 0; k < 4; k++)
+                    {
+                        bool on = (k == capIdx);
+                        gsBtns[k].Background = ThemeTokens.BrushOf(on ? _t.Primary : _t.SurfaceHigh);
+                        gsBtns[k].Foreground = ThemeTokens.BrushOf(on ? _t.OnPrimary : _t.OnSurface);
+                    }
+                    GlassWindowHelper.ApplyGlassBackdrop(this, _cfg);
+                    _txtMsg.Text = (_fa ? "متریال شیشه: " : "Glass Material: ") + gsLbls[capIdx];
+                };
+                gsBtns[gi] = gb;
+                Grid.SetColumn(gb, gi * 2);
+                gsGrid.Children.Add(gb);
+            }
+            pGen.Children.Add(gsGrid);
+
             DockPanel opHdr = new DockPanel { Margin = new Thickness(2, 2, 2, 2) };
             _txtGlassOpacity = new TextBlock { Text = Math.Round(cfg.DexGlassOpacity * 100.0) + "%", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.0, FontWeight = FontWeights.Bold };
             DockPanel.SetDock(_txtGlassOpacity, Dock.Right);
@@ -201,6 +237,7 @@ namespace SyncFrame.UI.Windows
                 _cfg.DexGlassOpacity = Math.Round(_sldGlassOpacity.Value, 2);
                 _txtGlassOpacity.Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%";
                 ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassOpacity");
+                GlassWindowHelper.ApplyGlassBackdrop(this, _cfg);
             };
             pGen.Children.Add(_sldGlassOpacity);
 
@@ -208,7 +245,7 @@ namespace SyncFrame.UI.Windows
             _txtGlassBlur = new TextBlock { Text = cfg.DexGlassBlurRadius + "px", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.0, FontWeight = FontWeights.Bold };
             DockPanel.SetDock(_txtGlassBlur, Dock.Right);
             blHdr.Children.Add(_txtGlassBlur);
-            blHdr.Children.Add(new TextBlock { Text = _fa ? "شدت تاری پس‌زمینه شیشه (0 = شفاف خالص)" : "Frosty Glass Blur Strength (0 = Crystal Clear)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2 });
+            blHdr.Children.Add(new TextBlock { Text = _fa ? "شدت بلور پس‌زمینه پنل‌های DeX (0..36px)" : "DeX Sheet Backdrop Blur Strength (0..36px)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2 });
             pGen.Children.Add(blHdr);
 
             _sldGlassBlur = new Slider { Minimum = 0, Maximum = 36, Value = cfg.DexGlassBlurRadius, IsSnapToTickEnabled = true, TickFrequency = 2, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(2, 0, 2, 10) };
@@ -220,6 +257,65 @@ namespace SyncFrame.UI.Windows
             };
             pGen.Children.Add(_sldGlassBlur);
 
+            // Received Shared Files Save Location Picker (Default: Windows Downloads!)
+            pGen.Children.Add(new TextBlock
+            {
+                Text = _fa ? "محل ذخیره فایل‌های اشتراکی از گوشی (پیش‌فرض: Downloads)" : "Phone-to-PC Shared Files Save Folder (Default: Downloads)",
+                Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 2, 2, 4)
+            });
+            Grid saveDirRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            saveDirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            saveDirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            saveDirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            saveDirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            saveDirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock txtSaveDir = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(cfg.SharedFilesSaveFolder) ? Win32Native.GetDownloadsPath() : cfg.SharedFilesSaveFolder,
+                Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 8.9,
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Border saveDirBox = new Border
+            {
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow), BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
+                BorderThickness = new Thickness(0.8), CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(8, 5, 8, 5), Child = txtSaveDir
+            };
+            Button bPickDir = UiFactory.CreatePillButton(_fa ? "انتخاب..." : "Browse...", _t.PrimaryCont, _t.OnPrimaryCont, 26, 9, 8.6);
+            bPickDir.Padding = new Thickness(9, 0, 9, 0);
+            bPickDir.Click += delegate
+            {
+                try
+                {
+                    using (System.Windows.Forms.FolderBrowserDialog fbd = new System.Windows.Forms.FolderBrowserDialog())
+                    {
+                        fbd.Description = _fa ? "انتخاب پوشه ذخیره فایل‌های دریافتی از گوشی" : "Select folder to save files shared from phone";
+                        fbd.SelectedPath = string.IsNullOrWhiteSpace(_cfg.SharedFilesSaveFolder) ? Win32Native.GetDownloadsPath() : _cfg.SharedFilesSaveFolder;
+                        if (fbd.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(fbd.SelectedPath))
+                        {
+                            _cfg.SharedFilesSaveFolder = fbd.SelectedPath;
+                            txtSaveDir.Text = fbd.SelectedPath;
+                            CompanionBridgeService.ConfigureReceiveSaveFolder(_cfg.SharedFilesSaveFolder);
+                            _txtMsg.Text = _fa ? "محل ذخیره فایل‌های دریافتی تغییر کرد." : "Shared files save folder updated.";
+                        }
+                    }
+                }
+                catch { }
+            };
+            Button bResetDir = UiFactory.CreatePillButton(_fa ? "پیش‌فرض" : "Default", _t.SurfaceHigh, _t.OnSurfaceVar, 26, 9, 8.4);
+            bResetDir.Padding = new Thickness(8, 0, 8, 0);
+            bResetDir.Click += delegate
+            {
+                _cfg.SharedFilesSaveFolder = "";
+                txtSaveDir.Text = Win32Native.GetDownloadsPath();
+                CompanionBridgeService.ConfigureReceiveSaveFolder("");
+                _txtMsg.Text = _fa ? "محل ذخیره به پوشه Downloads ویندوز بازگشت." : "Reset to Windows Downloads folder.";
+            };
+            Grid.SetColumn(saveDirBox, 0); Grid.SetColumn(bPickDir, 2); Grid.SetColumn(bResetDir, 4);
+            saveDirRow.Children.Add(saveDirBox); saveDirRow.Children.Add(bPickDir); saveDirRow.Children.Add(bResetDir);
+            pGen.Children.Add(saveDirRow);
+
             StackPanel aboutSp = new StackPanel();
             aboutSp.Children.Add(new TextBlock
             {
@@ -229,8 +325,8 @@ namespace SyncFrame.UI.Windows
             aboutSp.Children.Add(new TextBlock
             {
                 Text = _fa
-                    ? "SyncFrame v0.4.0-p3 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
-                    : "SyncFrame v0.4.0-p3 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
+                    ? "SyncFrame v0.4.0-rc1 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
+                    : "SyncFrame v0.4.0-rc1 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.9, TextWrapping = TextWrapping.Wrap, LineHeight = 15
             });
             pGen.Children.Add(new Border
@@ -499,6 +595,7 @@ namespace SyncFrame.UI.Windows
             _cfg.OtpAutoClearSec = (_chkOtpAutoClear.IsChecked == true) ? 60 : 0;
 
             ConfigSyncManifest.MarkAllSharedKeysUpdated(_cfg);
+            CompanionBridgeService.ConfigureReceiveSaveFolder(_cfg.SharedFilesSaveFolder);
             ConfigStore.SaveAtomic(_cfgPath, _cfg);
             if (CompanionBridgeService.Current != null && CompanionBridgeService.Current.IsConnected) CompanionBridgeService.Current.SendConfigSyncHello(_cfg);
             ThemeChanged = themeChanged;

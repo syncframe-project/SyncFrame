@@ -90,9 +90,9 @@ namespace SyncFrame.UI.Theme
                 t.GlassCapsuleBg = ColorMath.HslToHex(h, gs, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "C6" : scaleAlpha(0xC6));
                 t.GlassSheetBg = ColorMath.HslToHex(h, gs, 0.07, Math.Abs(frost - 0.50) < 0.01 ? "E2" : scaleAlpha(0xE2));
                 t.GlassWidgetBg = ColorMath.HslToHex(h, gs * 0.90, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "9E" : scaleAlpha(0x9E));
-                // Unified Frosted Glass top-level window backdrop matching Taskbar Capsules & DeX Sheets!
-                t.GlassWindowBg = ColorMath.HslToHex(h, gs, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "B4" : scaleAlpha(0xB4));
-                t.GlassWindowBg2 = ColorMath.HslToHex(h, gs, 0.09, Math.Abs(frost - 0.50) < 0.01 ? "C8" : scaleAlpha(0xC8));
+                // Genuine Translucent Frosted Glass top-level window surface (low alpha so real DWM Acrylic/Blur shines through!)
+                t.GlassWindowBg = ColorMath.HslToHex(h, gs * 0.70, 0.07, Math.Abs(frost - 0.50) < 0.01 ? "4C" : scaleAlpha(0x4C));
+                t.GlassWindowBg2 = ColorMath.HslToHex(h, gs * 0.75, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "64" : scaleAlpha(0x64));
                 t.LuminaRim = "#52FFFFFF";
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");

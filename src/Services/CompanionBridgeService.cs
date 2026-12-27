@@ -66,7 +66,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 31;
+        public const int ExpectedCompanionVersionCode = 32;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
@@ -107,6 +107,42 @@ namespace SyncFrame.Services
         private volatile bool _hasMediaSessionAccess = false;
         private volatile bool _hasOverlayPermission = false;
         private volatile bool _hasWidgetBindPermission = false;
+        private volatile bool _hasGalleryPermission = false;
+        public bool HasGalleryPermission { get { return _hasGalleryPermission; } }
+        private static string _configuredReceiveDir = "";
+
+        public static void ConfigureReceiveSaveFolder(string customFolder)
+        {
+            _configuredReceiveDir = (customFolder ?? "").Trim();
+        }
+
+        public static string ResolveReceiveSaveDirectory(bool isDocScan, string fallbackBaseDir = "")
+        {
+            if (isDocScan)
+            {
+                string picDir = Path.Combine(SyncFrame.Core.Native.Win32Native.GetPicturesPath(), "SyncFrame Scans");
+                try { if (!Directory.Exists(picDir)) Directory.CreateDirectory(picDir); return picDir; } catch { }
+            }
+            if (!string.IsNullOrWhiteSpace(_configuredReceiveDir))
+            {
+                try { if (!Directory.Exists(_configuredReceiveDir)) Directory.CreateDirectory(_configuredReceiveDir); return _configuredReceiveDir; } catch { }
+            }
+            string dlDir = SyncFrame.Core.Native.Win32Native.GetDownloadsPath();
+            if (!string.IsNullOrWhiteSpace(dlDir))
+            {
+                try { if (!Directory.Exists(dlDir)) Directory.CreateDirectory(dlDir); return dlDir; } catch { }
+            }
+            return string.IsNullOrWhiteSpace(fallbackBaseDir) ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) : fallbackBaseDir;
+        }
+
+        private static string BuildUniqueFilePath(string dir, string safeName)
+        {
+            string outPath = Path.Combine(dir, safeName);
+            if (!File.Exists(outPath)) return outPath;
+            string stem = Path.GetFileNameWithoutExtension(safeName);
+            string ext = Path.GetExtension(safeName);
+            return Path.Combine(dir, stem + "_" + DateTime.Now.ToString("HHmmss") + ext);
+        }
         private volatile string _widgetStatusHint = "";
         private DateTime _lastMediaReceivedUtc = DateTime.MinValue;
 
@@ -413,7 +449,7 @@ namespace SyncFrame.Services
                 {
                     SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "version", "0.4.0-p3" },
+                        { "version", "0.4.0-rc1" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }
                     });
@@ -421,7 +457,7 @@ namespace SyncFrame.Services
                 if (_adb != null && !string.IsNullOrWhiteSpace(_target))
                 {
                     _adb.RunShellAsync(_target,
-                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-p3 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-rc1 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
                 }
             }
             catch { }
@@ -1036,6 +1072,7 @@ namespace SyncFrame.Services
                     if (obj.ContainsKey("media_perm")) _hasMediaSessionAccess = Convert.ToBoolean(obj["media_perm"]);
                     if (obj.ContainsKey("overlay_perm")) _hasOverlayPermission = Convert.ToBoolean(obj["overlay_perm"]);
                     if (obj.ContainsKey("widget_perm")) _hasWidgetBindPermission = Convert.ToBoolean(obj["widget_perm"]);
+                    if (obj.ContainsKey("gallery_perm")) _hasGalleryPermission = Convert.ToBoolean(obj["gallery_perm"]);
                     if (obj.ContainsKey("ecdh_pub"))
                     {
                         string peerPub = Convert.ToString(obj["ecdh_pub"]) ?? "";
@@ -1141,18 +1178,46 @@ namespace SyncFrame.Services
                                 byte[] bytes = Convert.FromBase64String(b64);
                                 string safeName = Path.GetFileName(fname);
                                 if (string.IsNullOrWhiteSpace(safeName)) safeName = "SyncFrame_Share.bin";
-                                string deskDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                                if (string.IsNullOrEmpty(deskDir) || !Directory.Exists(deskDir)) deskDir = _baseDir;
-                                string outPath = Path.Combine(deskDir, safeName);
-                                if (File.Exists(outPath))
-                                {
-                                    outPath = Path.Combine(deskDir, Path.GetFileNameWithoutExtension(safeName) + "_" + DateTime.Now.ToString("HHmmss") + Path.GetExtension(safeName));
-                                }
+                                bool isDocScan = safeName.StartsWith("SyncFrame_Scan_", StringComparison.OrdinalIgnoreCase);
+                                string saveDir = ResolveReceiveSaveDirectory(isDocScan, _baseDir);
+                                string outPath = BuildUniqueFilePath(saveDir, safeName);
                                 File.WriteAllBytes(outPath, bytes);
                                 SuperHubService.AddFile(outPath, "Phone");
                                 if (ShareToPcReceived != null) { try { ShareToPcReceived("file", outPath); } catch { } }
                             }
                             catch { }
+                        }
+                    }
+                    else if (kind == "file_pull")
+                    {
+                        string fname = obj.ContainsKey("name") ? (Convert.ToString(obj["name"]) ?? "shared_file.bin") : "shared_file.bin";
+                        string remotePath = obj.ContainsKey("remote_path") ? (Convert.ToString(obj["remote_path"]) ?? "") : "";
+                        long expBytes = 0;
+                        if (obj.ContainsKey("size")) { try { expBytes = Convert.ToInt64(obj["size"]); } catch { } }
+                        if (!string.IsNullOrWhiteSpace(remotePath) && _adb != null && !string.IsNullOrWhiteSpace(_target))
+                        {
+                            ThreadPool.QueueUserWorkItem(delegate
+                            {
+                                try
+                                {
+                                    string safeName = Path.GetFileName(fname);
+                                    if (string.IsNullOrWhiteSpace(safeName)) safeName = "SyncFrame_Share.bin";
+                                    bool isDocScan = safeName.StartsWith("SyncFrame_Scan_", StringComparison.OrdinalIgnoreCase);
+                                    string saveDir = ResolveReceiveSaveDirectory(isDocScan, _baseDir);
+                                    string outPath = BuildUniqueFilePath(saveDir, safeName);
+                                    AdbFileSyncService pullSvc = new AdbFileSyncService(_adb);
+                                    string dlErr;
+                                    if (pullSvc.DownloadFile(_target, remotePath, outPath, expBytes, null, null, out dlErr) && File.Exists(outPath))
+                                    {
+                                        // Clean temporary outbox file on phone once safely downloaded to PC!
+                                        string esc = remotePath.Replace("'", "'\''");
+                                        _adb.RunShellAsync(_target, "rm -f '" + esc + "' 2>/dev/null || true");
+                                        SuperHubService.AddFile(outPath, "Phone");
+                                        if (ShareToPcReceived != null) { try { ShareToPcReceived("file", outPath); } catch { } }
+                                    }
+                                }
+                                catch { }
+                            });
                         }
                     }
                 }

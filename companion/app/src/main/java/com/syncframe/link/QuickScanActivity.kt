@@ -69,7 +69,6 @@ class QuickScanActivity : Activity() {
     }
 
     private fun enhanceAndTransmitScan(file: File): Boolean {
-        if (!SyncFrameLinkService.isConnected) return false
         return try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, opts)
@@ -109,7 +108,7 @@ class QuickScanActivity : Activity() {
             enhanced.compress(Bitmap.CompressFormat.JPEG, 88, bos)
             enhanced.recycle()
             val b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
-            SyncFrameLinkService.sendShareToPc("file", file.name, b64)
+            SyncFrameLinkService.queueScanForPc(file.name, b64)
         } catch (_: Throwable) {
             false
         }

@@ -198,6 +198,7 @@ namespace SyncFrame.Core.Native
 
         private static readonly Guid FOLDERID_Downloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
         private static readonly Guid FOLDERID_Videos = new Guid("18989B1D-99B5-455B-841C-AB7C74E4DDFC");
+        private static readonly Guid FOLDERID_Pictures = new Guid("33E28130-4E1E-4676-835A-98395C3BC3BB");
 
         public static string GetKnownFolder(Guid id, string fallbackSub)
         {
@@ -220,6 +221,7 @@ namespace SyncFrame.Core.Native
 
         public static string GetDownloadsPath() { return GetKnownFolder(FOLDERID_Downloads, "Downloads"); }
         public static string GetVideosPath() { return GetKnownFolder(FOLDERID_Videos, "Videos"); }
+        public static string GetPicturesPath() { return GetKnownFolder(FOLDERID_Pictures, "Pictures"); }
 
         public static void SetDwmGlass(IntPtr hwnd, bool enableGlass)
         {
@@ -258,6 +260,82 @@ namespace SyncFrame.Core.Native
                 if (!enableGlass) SetWindowRgn(hwnd, IntPtr.Zero, true);
             }
             catch { }
+        }
+
+        public static void SetDwmGlassStyle(IntPtr hwnd, bool enableGlass, string style, double opacity = 0.50, string tintHex = "#080B12")
+        {
+            if (hwnd == IntPtr.Zero) return;
+            if (!enableGlass) { SetDwmGlass(hwnd, false); return; }
+
+            string mode = string.IsNullOrWhiteSpace(style) ? "Acrylic" : style.Trim();
+            if (string.Equals(mode, "Blur", StringComparison.OrdinalIgnoreCase))
+            {
+                SetDwmGlass(hwnd, true);
+                return;
+            }
+
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                int corner = 2;
+                DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
+
+                if (string.Equals(mode, "Mica", StringComparison.OrdinalIgnoreCase) && IsWindows11OrGreater())
+                {
+                    int backdrop = 2;
+                    DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
+                    AccentPolicy clearAcc = new AccentPolicy { AccentState = 0 };
+                    int cSz = Marshal.SizeOf(clearAcc);
+                    IntPtr cPtr = Marshal.AllocHGlobal(cSz);
+                    try
+                    {
+                        Marshal.StructureToPtr(clearAcc, cPtr, false);
+                        WindowCompositionAttributeData cData = new WindowCompositionAttributeData { Attribute = 19, SizeOfData = cSz, Data = cPtr };
+                        SetWindowCompositionAttribute(hwnd, ref cData);
+                    }
+                    finally { Marshal.FreeHGlobal(cPtr); }
+                    return;
+                }
+
+                if (IsWindows11OrGreater())
+                {
+                    int autoBd = 0;
+                    DwmSetWindowAttribute(hwnd, 38, ref autoBd, sizeof(int));
+                }
+
+                byte r, g, b;
+                ColorMath.ParseRgb(string.IsNullOrWhiteSpace(tintHex) ? "#080B12" : tintHex, out r, out g, out b);
+                double clOp = Math.Max(0.15, Math.Min(1.0, opacity));
+                int alphaVal = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase)
+                    ? (int)Math.Round(18 + clOp * 64)
+                    : (int)Math.Round(24 + clOp * 124);
+                alphaVal = Math.Max(16, Math.Min(185, alphaVal));
+                int abgr = (alphaVal << 24) | (b << 16) | (g << 8) | r;
+
+                AccentPolicy accent = new AccentPolicy();
+                accent.AccentState = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase) ? 2 : 4;
+                accent.AccentFlags = 2;
+                accent.GradientColor = abgr;
+                accent.AnimationId = 0;
+
+                int size = Marshal.SizeOf(accent);
+                IntPtr ptr = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(accent, ptr, false);
+                    WindowCompositionAttributeData data = new WindowCompositionAttributeData();
+                    data.Attribute = 19;
+                    data.SizeOfData = size;
+                    data.Data = ptr;
+                    SetWindowCompositionAttribute(hwnd, ref data);
+                }
+                finally { Marshal.FreeHGlobal(ptr); }
+            }
+            catch
+            {
+                SetDwmGlass(hwnd, true);
+            }
         }
 
         public static void SetDwmGlassDynamic(IntPtr hwnd, bool enableGlass, bool dragLightweight, int blurRadius = 24)

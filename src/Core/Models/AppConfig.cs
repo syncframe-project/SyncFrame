@@ -152,6 +152,8 @@ namespace SyncFrame.Core.Models
         public double DexGlassLightIntensity { get; set; }
         public int DexGlassBlurRadius { get; set; }
         public double DexGlassOpacity { get; set; }         // 0.15 (Crystal Clear) .. 1.0 (Deep Frosted Matte), default 0.50
+        public string GlassBackdropStyle { get; set; }      // "Acrylic" | "Blur" | "Crystal" | "Mica"
+        public string SharedFilesSaveFolder { get; set; }   // "" = Windows Downloads folder
         public Dictionary<string, long> ConfigKeyTimestamps { get; set; }
         public bool DexLayoutLocked { get; set; }
         public bool GamingGamepadUhid { get; set; }
@@ -237,6 +239,8 @@ namespace SyncFrame.Core.Models
             DexGlassLightIntensity = 0.75;
             DexGlassBlurRadius = 24;
             DexGlassOpacity = 0.50;
+            GlassBackdropStyle = "Acrylic";
+            SharedFilesSaveFolder = "";
             ConfigKeyTimestamps = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             DexLayoutLocked = false;
             GamingGamepadUhid = false;
@@ -360,6 +364,8 @@ namespace SyncFrame.Core.Models
             if (DexGlassLightIntensity < 0.0 || DexGlassLightIntensity > 1.5 || double.IsNaN(DexGlassLightIntensity)) DexGlassLightIntensity = 0.75;
             if (DexGlassBlurRadius < 0 || DexGlassBlurRadius > 36) DexGlassBlurRadius = 24;
             if (DexGlassOpacity < 0.15 || DexGlassOpacity > 1.0 || double.IsNaN(DexGlassOpacity)) DexGlassOpacity = 0.50;
+            if (GlassBackdropStyle != "Acrylic" && GlassBackdropStyle != "Blur" && GlassBackdropStyle != "Crystal" && GlassBackdropStyle != "Mica") GlassBackdropStyle = "Acrylic";
+            if (SharedFilesSaveFolder == null) SharedFilesSaveFolder = "";
             if (ConfigKeyTimestamps == null) ConfigKeyTimestamps = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             if (MagicSensitivity < 0.4 || MagicSensitivity > 2.5 || double.IsNaN(MagicSensitivity)) MagicSensitivity = 1.0;
             if (string.IsNullOrWhiteSpace(MagicLaserColor)) MagicLaserColor = "#FFEF4444";

@@ -682,6 +682,18 @@ namespace SyncFrame.UI.Windows
             _prevLibOpen = _cfg.AudioLibOpen;
             ApplyColumnVisibility(false);
 
+            PreviewKeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Space)
+                {
+                    DependencyObject foc = Keyboard.FocusedElement as DependencyObject;
+                    if (!(foc is System.Windows.Controls.Primitives.TextBoxBase))
+                    {
+                        e.Handled = true;
+                        TogglePlayPause();
+                    }
+                }
+            };
             _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
             _tickTimer.Tick += OnPlaybackTick;
 

@@ -91,6 +91,7 @@ namespace SyncFrame.UI.Windows
         private readonly Border _wallpaperLayer;
         private readonly LuminaGlassAtmosphere _glassAtmosphere;
         private readonly Border _wallpaperDimLayer;
+        private readonly BlurEffect _dexSheetBlurFx;
         private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private readonly Canvas _desktopCanvas;
 
@@ -266,7 +267,8 @@ namespace SyncFrame.UI.Windows
             _rootGrid = new Grid();
 
             // Layer 0: Glassmorphic Wallpaper + Live GPU-Cached Chromatic Caustics + Readability Dimmer
-            _wallpaperLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+            _dexSheetBlurFx = new BlurEffect { Radius = 0.0, RenderingBias = RenderingBias.Performance };
+            _wallpaperLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Effect = _dexSheetBlurFx };
             LuminaMotion.EnableGpuCache(_wallpaperLayer);
             _glassAtmosphere = new LuminaGlassAtmosphere(
                 GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
@@ -628,6 +630,17 @@ namespace SyncFrame.UI.Windows
             {
                 if (e.Key == Key.Escape) { CloseActiveSheet(); CloseContextPopup(); return; }
                 ModifierKeys mods = Keyboard.Modifiers;
+                if (mods == ModifierKeys.None && e.Key == Key.Space && string.IsNullOrEmpty(_openSheetTag))
+                {
+                    DependencyObject foc = Keyboard.FocusedElement as DependencyObject;
+                    bool inText = (foc is System.Windows.Controls.Primitives.TextBoxBase) || (foc is PasswordBox);
+                    if (!inText)
+                    {
+                        e.Handled = true;
+                        TogglePhoneScreenPower();
+                        return;
+                    }
+                }
                 if ((mods & ModifierKeys.Alt) == ModifierKeys.Alt)
                 {
                     Key realKey = (e.Key == Key.System) ? e.SystemKey : e.Key;
@@ -1277,9 +1290,13 @@ namespace SyncFrame.UI.Windows
         // =========================================================================
         private void UpdateAtmosphereBusyState()
         {
-            if (_glassAtmosphere == null) return;
-            bool busy = !string.IsNullOrEmpty(_openSheetTag);
-            _glassAtmosphere.SetInteractionBusy(busy);
+            bool sheetOpen = !string.IsNullOrEmpty(_openSheetTag);
+            if (_glassAtmosphere != null) _glassAtmosphere.SetInteractionBusy(sheetOpen);
+            if (_dexSheetBlurFx != null)
+            {
+                bool useRealBlur = (_t != null && _t.IsGlass && sheetOpen && _cfg.DexGlassBlurRadius > 0);
+                _dexSheetBlurFx.Radius = useRealBlur ? Math.Min(36.0, (double)_cfg.DexGlassBlurRadius) : 0.0;
+            }
         }
 
         private void CheckAndPromptCompanionInstallAsync()
@@ -2770,6 +2787,26 @@ namespace SyncFrame.UI.Windows
                         ApplySkinToWorkspace();
                     };
                     sp.Children.Add(sFrost);
+
+                    DockPanel blHdr = new DockPanel { Margin = new Thickness(2, 0, 2, 2) };
+                    TextBlock blPx = new TextBlock { Text = _cfg.DexGlassBlurRadius + "px", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.6, FontWeight = FontWeights.Bold };
+                    DockPanel.SetDock(blPx, Dock.Right);
+                    blHdr.Children.Add(blPx);
+                    blHdr.Children.Add(new TextBlock { Text = fa ? "شدت بلور پس‌زمینه شیت‌های DeX" : "DeX Sheet Backdrop Blur", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.6 });
+                    sp.Children.Add(blHdr);
+                    Slider sBl = new Slider { Minimum = 0, Maximum = 36, Value = _cfg.DexGlassBlurRadius, IsSnapToTickEnabled = true, TickFrequency = 2, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(0, 0, 0, 6) };
+                    sBl.ValueChanged += delegate
+                    {
+                        _cfg.DexGlassBlurRadius = (int)Math.Round(sBl.Value);
+                        blPx.Text = _cfg.DexGlassBlurRadius + "px";
+                        if (_dexSheetBlurFx != null && !string.IsNullOrEmpty(_openSheetTag)) _dexSheetBlurFx.Radius = _cfg.DexGlassBlurRadius;
+                    };
+                    sBl.PreviewMouseLeftButtonUp += delegate
+                    {
+                        ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassBlurRadius");
+                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    };
+                    sp.Children.Add(sBl);
                 }
 
                 CheckBox chkMagicDex = UiFactory.CreateToggleSwitch(_t, fa ? "موس جادویی و پرزنتر در حالت DeX" : "Magic Mouse & Presenter in DeX", _cfg.MagicInputInDex, true);

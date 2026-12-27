@@ -36,7 +36,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.content.ContentUris
 import android.provider.MediaStore
+import android.util.Size
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -115,6 +117,41 @@ class SyncFrameLinkService : Service() {
             svc.sendJson(JSONObject().put("type", "lock_pc"))
         }
 
+        fun sendShareFilePullToPc(displayName: String, remotePath: String, sizeBytes: Long): Boolean {
+            val svc = activeInstance ?: return false
+            if (!isConnected) return false
+            svc.sendJson(JSONObject().apply {
+                put("type", "share_to_pc")
+                put("kind", "file_pull")
+                put("name", displayName)
+                put("remote_path", remotePath)
+                put("size", sizeBytes)
+            })
+            return true
+        }
+
+        fun seekActiveMedia(posMs: Long) {
+            val svc = activeInstance ?: return
+            activeMediaPosMs = posMs.coerceAtLeast(0L)
+            svc.ioPool.execute {
+                try {
+                    val c = svc.getPrimaryMediaController() ?: return@execute
+                    c.transportControls.seekTo(posMs.coerceAtLeast(0L))
+                    Thread.sleep(150)
+                    svc.pushActiveMediaState(forceArt = false)
+                } catch (_: Throwable) {}
+            }
+        }
+
+        fun queueScanForPc(fileName: String, dataB64: String): Boolean {
+            if (isConnected && sendShareToPc("file", fileName, dataB64)) return true
+            synchronized(pendingScanLock) {
+                pendingScanName = fileName
+                pendingScanB64 = dataB64
+            }
+            return true
+        }
+
         fun sendPrivacyShield(active: Boolean) {
             val svc = activeInstance ?: return
             if (!isConnected) return
@@ -154,6 +191,13 @@ class SyncFrameLinkService : Service() {
         @Volatile var activeMediaTitle: String = ""
         @Volatile var activeMediaArtist: String = ""
         @Volatile var isMediaPlaying: Boolean = false
+        @Volatile var activeMediaPosMs: Long = 0L
+        @Volatile var activeMediaDurMs: Long = 0L
+        @Volatile var activeMediaArtBytes: ByteArray? = null
+        @Volatile var activeMediaAccentColor: Int = Color.parseColor("#38BDF8")
+        private val pendingScanLock = Any()
+        private var pendingScanName: String? = null
+        private var pendingScanB64: String? = null
         @Volatile var connectedSinceMs: Long = 0L
         @Volatile var lastHeartbeatMs: Long = 0L
         @Volatile var onStateChanged: (() -> Unit)? = null
@@ -477,6 +521,7 @@ class SyncFrameLinkService : Service() {
                     pushPhoneMonetPalette()
                     pushActiveNotificationsSnapshot(force = true)
                     sendJson(JSONObject().put("type", "config_sync_hello").put("entries", ConfigSyncStore.buildEntriesJson(applicationContext)))
+                    flushPendingScanIfAny()
                 }
                 updateStatusNotification(true)
                 // Keep connection status quiet inside the low-priority foreground notification (zero popup spam on phone/PC!)
@@ -490,12 +535,13 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.4.0-p3")
+                    put("version", "0.4.0-rc1")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())
                     put("widget_perm", widgetBridge.canBindAnyWidget())
+                    put("gallery_perm", CompanionUiHelpers.hasGalleryPermission(applicationContext))
                 })
 
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
@@ -775,7 +821,10 @@ class SyncFrameLinkService : Service() {
             val playing = (st?.state == PlaybackState.STATE_PLAYING)
             val canSeek = ((st?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
 
-            if (activeMediaTitle != title || activeMediaArtist != artist || isMediaPlaying != playing) {
+            val posChanged = kotlin.math.abs(activeMediaPosMs - posMs) >= 1200L || activeMediaDurMs != durMs
+            activeMediaPosMs = posMs
+            activeMediaDurMs = durMs
+            if (activeMediaTitle != title || activeMediaArtist != artist || isMediaPlaying != playing || posChanged) {
                 activeMediaTitle = title
                 activeMediaArtist = artist
                 isMediaPlaying = playing
@@ -809,6 +858,11 @@ class SyncFrameLinkService : Service() {
                     if (artB64 != null) {
                         msg.put("art", artB64)
                         lastArtTrackKey = trackKey
+                        try {
+                            activeMediaArtBytes = Base64.decode(artB64, Base64.DEFAULT)
+                            activeMediaAccentColor = CompanionUiHelpers.extractVibrantAccent(bmp)
+                            notifyUi()
+                        } catch (_: Throwable) {}
                     }
                 }
             }
@@ -1131,6 +1185,56 @@ class SyncFrameLinkService : Service() {
         }
     }
 
+    private fun flushPendingScanIfAny() {
+        var name: String? = null
+        var b64: String? = null
+        synchronized(pendingScanLock) {
+            name = pendingScanName
+            b64 = pendingScanB64
+            pendingScanName = null
+            pendingScanB64 = null
+        }
+        if (!name.isNullOrEmpty() && !b64.isNullOrEmpty() && isConnected) {
+            sendShareToPc("file", name!!, b64!!)
+        }
+    }
+
+    private fun compressThumbBitmap(bmp: Bitmap?): String? {
+        if (bmp == null || bmp.isRecycled) return null
+        return try {
+            val bos = ByteArrayOutputStream()
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG
+            bmp.compress(fmt, 68, bos)
+            bmp.recycle()
+            Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun loadMediaStoreThumbByPath(rawPath: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            val normPath = if (rawPath.startsWith("/sdcard/")) "/storage/emulated/0/" + rawPath.removePrefix("/sdcard/") else rawPath
+            @Suppress("DEPRECATION")
+            val proj = arrayOf(MediaStore.Images.Media._ID)
+            @Suppress("DEPRECATION")
+            val sel = "${MediaStore.Images.Media.DATA}=? OR ${MediaStore.Images.Media.DISPLAY_NAME}=?"
+            val fname = File(normPath).name
+            contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj, sel, arrayOf(normPath, fname), null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val id = c.getLong(0)
+                    val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                    val tb = contentResolver.loadThumbnail(uri, Size(96, 96), null)
+                    return compressThumbBitmap(tb)
+                }
+            }
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun sendThumbnailsBatch(paths: List<String>) {
         if (!isConnected || paths.isEmpty()) return
         val items = JSONObject()
@@ -1138,7 +1242,7 @@ class SyncFrameLinkService : Service() {
         for (p in paths) {
             var f = File(p)
             if (!f.exists() && p.startsWith("/sdcard/")) f = File("/storage/emulated/0/" + p.removePrefix("/sdcard/"))
-            val b64 = encodeTinyThumbBase64(f, 96)
+            val b64 = encodeTinyThumbBase64(f, 96) ?: loadMediaStoreThumbByPath(p)
             if (!b64.isNullOrEmpty()) {
                 items.put(p, b64)
                 count++
@@ -1154,14 +1258,22 @@ class SyncFrameLinkService : Service() {
         val arr = JSONArray()
         try {
             @Suppress("DEPRECATION")
-            val proj = arrayOf(MediaStore.Images.Media.DATA, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE)
+            val proj = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATA, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE)
             val sort = "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
             contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj, null, null, sort)?.use { c ->
                 while (c.moveToNext() && arr.length() < maxCount) {
-                    val path = c.getString(0) ?: continue
-                    val name = c.getString(1) ?: File(path).name
-                    val size = c.getLong(2)
-                    val b64 = encodeTinyThumbBase64(File(path), 96) ?: ""
+                    val id = c.getLong(0)
+                    val path = c.getString(1) ?: continue
+                    val name = c.getString(2) ?: File(path).name
+                    val size = c.getLong(3)
+                    val b64 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        try {
+                            val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                            compressThumbBitmap(contentResolver.loadThumbnail(uri, Size(96, 96), null))
+                        } catch (_: Throwable) { encodeTinyThumbBase64(File(path), 96) }
+                    } else {
+                        encodeTinyThumbBase64(File(path), 96)
+                    } ?: ""
                     arr.put(JSONObject().apply {
                         put("path", path)
                         put("name", name)

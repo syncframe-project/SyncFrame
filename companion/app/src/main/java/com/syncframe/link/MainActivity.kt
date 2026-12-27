@@ -6,10 +6,14 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -18,6 +22,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -37,10 +42,25 @@ class MainActivity : Activity() {
     private lateinit var statusPillBox: LinearLayout
     private lateinit var telemetryTxt: TextView
     private lateinit var primaryActionBtn: TextView
+
+    // 3-Tab Segmented Navigation
+    private lateinit var tabBtnHome: TextView
+    private lateinit var tabBtnPerms: TextView
+    private lateinit var tabBtnSettings: TextView
+    private lateinit var paneHome: LinearLayout
+    private lateinit var panePerms: LinearLayout
+    private lateinit var paneSettings: LinearLayout
+    private lateinit var permsSummaryChip: TextView
+    private var activeTabIndex: Int = 0
+
+    // Modern Lumina Vector Music Player
     private lateinit var mediaCard: LinearLayout
+    private lateinit var mediaStateBadge: TextView
     private lateinit var mediaTitleTxt: TextView
     private lateinit var mediaArtistTxt: TextView
-    private lateinit var mediaPlayBtn: TextView
+    private lateinit var mediaPlayBtn: VectorTransportButton
+
+    // Permissions & Actions
     private lateinit var overlayPermBadge: TextView
     private lateinit var widPermBadge: TextView
     private lateinit var mediaPermBadge: TextView
@@ -48,6 +68,8 @@ class MainActivity : Activity() {
     private lateinit var callPermBadge: TextView
     private lateinit var syncNowBtn: TextView
     private lateinit var pushClipBtn: TextView
+
+    // Settings Chips
     private lateinit var sleepChip12: TextView
     private lateinit var sleepChip30: TextView
     private lateinit var sleepChip60: TextView
@@ -55,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var widRateBal: TextView
     private lateinit var widRateFast: TextView
 
+    // In-Place Update Banner
     private lateinit var updateBannerCard: LinearLayout
     private lateinit var updateBannerTitle: TextView
     private lateinit var updateBannerSub: TextView
@@ -62,13 +85,113 @@ class MainActivity : Activity() {
     private var pendingInstallAfterPerm: Boolean = false
     private var isFa: Boolean = false
 
+    private val colAccent = Color.parseColor("#38BDF8")
+    private val colAccentSoft = Color.parseColor("#2638BDF8")
+    private val colOnAccent = Color.parseColor("#05070C")
+    private val colGlassFill = Color.parseColor("#14FFFFFF")
+    private val colGlassElevated = Color.parseColor("#1CFFFFFF")
+    private val colGlassStroke = Color.parseColor("#2BFFFFFF")
+    private val colTextPrimary = Color.parseColor("#F8FAFC")
+    private val colTextMuted = Color.parseColor("#A1A8B8")
+    private val colGreen = Color.parseColor("#4ADE80")
+    private val colGreenBg = Color.parseColor("#224ADE80")
+    private val colDanger = Color.parseColor("#FB7185")
+    private val colDangerBg = Color.parseColor("#28FB7185")
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpf(v: Float): Float = v * resources.displayMetrics.density
     private fun tr(en: String, fa: String): String = if (isFa) fa else en
+
+    /**
+     * Crisp hardware-rendered geometric media transport button (Zero ugly Unicode glyphs or emojis!).
+     */
+    private class VectorTransportButton(
+        context: Context,
+        private val kind: String,
+        private val primary: Boolean
+    ) : View(context) {
+        var isPlayingState: Boolean = false
+            set(value) {
+                if (field != value) {
+                    field = value
+                    invalidate()
+                }
+            }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = if (primary) Color.parseColor("#05070C") else Color.parseColor("#F1F5F9")
+        }
+        private val path = Path()
+
+        init {
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                if (primary) {
+                    setColor(Color.parseColor("#38BDF8"))
+                    setStroke((1.2f * context.resources.displayMetrics.density).toInt(), Color.parseColor("#99E0F2FE"))
+                } else {
+                    setColor(Color.parseColor("#1AFFFFFF"))
+                    setStroke((1f * context.resources.displayMetrics.density).toInt(), Color.parseColor("#2CFFFFFF"))
+                }
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val r = minOf(width, height) * 0.22f
+            path.reset()
+
+            when (kind) {
+                "play_pause" -> {
+                    if (isPlayingState) {
+                        val barW = r * 0.52f
+                        val gap = r * 0.36f
+                        val h = r * 1.15f
+                        val rad = barW * 0.35f
+                        canvas.drawRoundRect(cx - gap - barW, cy - h, cx - gap, cy + h, rad, rad, paint)
+                        canvas.drawRoundRect(cx + gap, cy - h, cx + gap + barW, cy + h, rad, rad, paint)
+                    } else {
+                        val ox = r * 0.14f
+                        path.moveTo(cx - r * 0.72f + ox, cy - r * 1.05f)
+                        path.lineTo(cx + r * 1.05f + ox, cy)
+                        path.lineTo(cx - r * 0.72f + ox, cy + r * 1.05f)
+                        path.close()
+                        canvas.drawPath(path, paint)
+                    }
+                }
+                "prev" -> {
+                    val barW = r * 0.34f
+                    val h = r * 0.92f
+                    canvas.drawRoundRect(cx - r * 0.98f, cy - h, cx - r * 0.98f + barW, cy + h, barW * 0.4f, barW * 0.4f, paint)
+                    path.moveTo(cx + r * 0.92f, cy - h)
+                    path.lineTo(cx - r * 0.48f, cy)
+                    path.lineTo(cx + r * 0.92f, cy + h)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                "next" -> {
+                    val barW = r * 0.34f
+                    val h = r * 0.92f
+                    canvas.drawRoundRect(cx + r * 0.98f - barW, cy - h, cx + r * 0.98f, cy + h, barW * 0.4f, barW * 0.4f, paint)
+                    path.moveTo(cx - r * 0.92f, cy - h)
+                    path.lineTo(cx + r * 0.48f, cy)
+                    path.lineTo(cx - r * 0.92f, cy + h)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+            }
+        }
+    }
 
     private fun attachTouchSpring(v: View) {
         v.setOnTouchListener { view, ev ->
             when (ev.action) {
-                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.965f).scaleY(0.965f).setDuration(85).start()
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
             }
             false
@@ -93,7 +216,6 @@ class MainActivity : Activity() {
         }
 
         buildUi()
-
         SyncFrameLinkService.onStateChanged = { runOnUiThread { refreshUiState() } }
 
         if (!SyncFrameLinkService.isUserDisconnected) {
@@ -108,11 +230,18 @@ class MainActivity : Activity() {
         handleIncomingUpdateIntent(intent)
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent != null) {
-            setIntent(intent)
-            handleIncomingUpdateIntent(intent)
+        setIntent(intent)
+        handleIncomingUpdateIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshUiState()
+        if (pendingInstallAfterPerm && ApkUpdateHelper.canRequestPackageInstalls(this)) {
+            pendingInstallAfterPerm = false
+            triggerStagedInPlaceUpdate()
         }
     }
 
@@ -132,193 +261,186 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        // Pure Lumina Obsidian backdrop (Zero muddy navy!)
         val pageBg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#050914"), Color.parseColor("#0B1428"), Color.parseColor("#070C18"))
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#050608"), Color.parseColor("#0A0C11"), Color.parseColor("#050608"))
         )
 
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = pageBg
-            setPadding(dp(18), dp(36), dp(18), dp(28))
+            setPadding(dp(18), dp(38), dp(18), dp(26))
             layoutDirection = if (isFa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
 
-        // 1-Tap In-Place Update Banner (visible automatically whenever a newer APK is staged!)
+        // 1. Optional 1-Tap Staged APK Update Banner
         updateBannerCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#1E3A5F"), Color.parseColor("#10324A"))
+                intArrayOf(Color.parseColor("#2238BDF8"), Color.parseColor("#1814B8A6"))
             ).apply {
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#8838BDF8"))
+                cornerRadius = dpf(20f)
+                setStroke(dp(1), Color.parseColor("#6638BDF8"))
             }
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(12) }
-            setOnClickListener { triggerStagedInPlaceUpdate() }
         }
         val updTxtCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
         }
         updateBannerTitle = TextView(this).apply {
-            text = tr("Update Ready to Install", "آپدیت جدید آماده نصب است")
-            textSize = 13.4f
+            text = tr("SyncFrame Link Update Ready", "آپدیت SyncFrame Link آماده است")
+            textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(colTextPrimary)
         }
         updateBannerSub = TextView(this).apply {
-            text = tr("Tap to update in-place — zero uninstall, permissions kept", "یک لمس برای آپدیت مستقیم روی نسخه فعلی (بدون حذف مجوزها)")
-            textSize = 10.8f
-            setTextColor(Color.parseColor("#BAE6FD"))
+            text = tr("Tap to update in-place", "برای نصب فوری ضربه بزن")
+            textSize = 11.2f
+            setTextColor(colTextMuted)
         }
         updTxtCol.addView(updateBannerTitle)
         updTxtCol.addView(updateBannerSub)
-        val updPill = TextView(this).apply {
-            text = tr("Update", "آپدیت")
-            textSize = 11.8f
+        val updBtn = TextView(this).apply {
+            text = tr("Update", "نصب")
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#06101E"))
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#38BDF8"))
-            }
+            setTextColor(colOnAccent)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(colAccent) }
+            setOnClickListener { triggerStagedInPlaceUpdate() }
         }
+        attachTouchSpring(updBtn)
         updateBannerCard.addView(updTxtCol)
-        updateBannerCard.addView(updPill)
-        attachTouchSpring(updateBannerCard)
+        updateBannerCard.addView(updBtn)
         rootLayout.addView(updateBannerCard)
 
-        val heroBg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#182848"), Color.parseColor("#0E172C"))
-        ).apply {
-            cornerRadius = dp(26).toFloat()
-            setStroke(dp(1), Color.parseColor("#4838BDF8"))
-        }
-
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = heroBg
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+        // 2. Compact Lumina Brand Header + Status Pill
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16) }
+            ).apply { bottomMargin = dp(14) }
         }
-
-        val brandRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
         val logoWrap = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0A0E1E"))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#6638BDF8"))
+                cornerRadius = dpf(16f)
+                setColor(colGlassElevated)
+                setStroke(dp(1), colGlassStroke)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(13) }
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_syncframe_logo)
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            })
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) }
         }
-        brandRow.addView(logoWrap)
+        logoWrap.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_syncframe_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+        })
+        header.addView(logoWrap)
 
-        val titleCol = LinearLayout(this).apply {
+        val brandCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleCol.addView(TextView(this).apply {
+        brandCol.addView(TextView(this).apply {
             text = "SyncFrame Link"
-            textSize = 20.5f
+            textSize = 18.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(colTextPrimary)
         })
-        titleCol.addView(TextView(this).apply {
-            text = tr("Lumina Frame Companion • v0.3.0-p4", "همراه لومینا فریم • نسخه 0.3.0-p4")
-            textSize = 11.5f
-            setTextColor(Color.parseColor("#94A3B8"))
+        brandCol.addView(TextView(this).apply {
+            text = tr("Lumina Companion • v0.3.0", "همراه لومینا • نسخه 0.3.0")
+            textSize = 11.2f
+            setTextColor(colTextMuted)
         })
-        brandRow.addView(titleCol)
+        header.addView(brandCol)
 
-        val langBtn = TextView(this).apply {
-            text = if (isFa) "EN" else "فا"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#E2E8F0"))
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor("#24FFFFFF"))
-                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
-            }
-            setOnClickListener {
-                isFa = !isFa
-                getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
-                    .edit().putString(SyncFrameLinkService.PREF_LANG, if (isFa) "FA" else "EN").apply()
-                buildUi()
-                refreshUiState()
-            }
-        }
-        attachTouchSpring(langBtn)
-        brandRow.addView(langBtn)
-        hero.addView(brandRow)
-
-        statusDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
-        }
-        statusPillTxt = TextView(this).apply {
-            textSize = 12.2f
-            setTypeface(null, Typeface.BOLD)
-        }
         statusPillBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(6), dp(14), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(14)
-                bottomMargin = dp(8)
+            setPadding(dp(11), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(99f)
+                setColor(colGlassFill)
+                setStroke(dp(1), colGlassStroke)
             }
-            addView(statusDot)
-            addView(statusPillTxt)
         }
-        hero.addView(statusPillBox)
-
-        telemetryTxt = TextView(this).apply {
-            textSize = 11.4f
-            setTextColor(Color.parseColor("#B8CBD5E1"))
-            setPadding(dp(2), 0, dp(2), dp(14))
+        statusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(colTextMuted) }
         }
-        hero.addView(telemetryTxt)
-
-        primaryActionBtn = TextView(this).apply {
-            gravity = Gravity.CENTER
-            textSize = 13.8f
+        statusPillTxt = TextView(this).apply {
+            text = tr("Waiting", "در انتظار")
+            textSize = 11.2f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(16), dp(13), dp(16), dp(13))
+            setTextColor(colTextPrimary)
+        }
+        statusPillBox.addView(statusDot)
+        statusPillBox.addView(statusPillTxt)
+        header.addView(statusPillBox)
+        rootLayout.addView(header)
+
+        // 3. Clean 3-Tab Lumina Segmented Navigation Bar
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(16f)
+                setColor(Color.parseColor("#0DFFFFFF"))
+                setStroke(dp(1), colGlassStroke)
+            }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            ).apply { bottomMargin = dp(14) }
+        }
+        tabBtnHome = makeNavTab(tr("Home", "خانه")) { selectTab(0) }
+        tabBtnPerms = makeNavTab(tr("Permissions", "مجوزها")) { selectTab(1) }
+        tabBtnSettings = makeNavTab(tr("Settings", "تنظیمات")) { selectTab(2) }
+        tabBar.addView(tabBtnHome)
+        tabBar.addView(tabBtnPerms)
+        tabBar.addView(tabBtnSettings)
+        rootLayout.addView(tabBar)
+
+        // =================================================================
+        // PANE 0: HOME (Bridge Control + Modern Vector Music Player + Quick Actions)
+        // =================================================================
+        paneHome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // Hero Bridge Action Card
+        val heroCard = makeGlassCard()
+        telemetryTxt = TextView(this).apply {
+            text = readBatterySummary()
+            textSize = 12f
+            setTextColor(colTextMuted)
+            setPadding(dp(2), 0, dp(2), dp(12))
+        }
+        heroCard.addView(telemetryTxt)
+
+        primaryActionBtn = TextView(this).apply {
+            text = tr("Disconnect Safely from PC", "قطع ایمن اتصال از کامپیوتر")
+            textSize = 13.8f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(colOnAccent)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            background = GradientDrawable().apply { cornerRadius = dpf(16f); setColor(colAccent) }
             setOnClickListener {
                 if (SyncFrameLinkService.isConnected) {
-                    startService(Intent(this@MainActivity, SyncFrameLinkService::class.java).apply {
+                    val i = Intent(this@MainActivity, SyncFrameLinkService::class.java).apply {
                         action = SyncFrameLinkService.ACTION_DISCONNECT
-                    })
+                    }
+                    try { startService(i) } catch (_: Throwable) {}
                 } else {
                     SyncFrameLinkService.isUserDisconnected = false
                     val i = Intent(this@MainActivity, SyncFrameLinkService::class.java).apply {
@@ -326,158 +448,177 @@ class MainActivity : Activity() {
                     }
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
-                    } catch (_: Throwable) {
-                        try { startService(i) } catch (_: Throwable) {}
-                    }
+                    } catch (_: Throwable) {}
                 }
-                rootLayout.postDelayed({ refreshUiState() }, 320)
+                refreshUiState()
             }
         }
         attachTouchSpring(primaryActionBtn)
-        hero.addView(primaryActionBtn)
-        rootLayout.addView(hero)
+        heroCard.addView(primaryActionBtn)
+        paneHome.addView(heroCard)
 
-        rootLayout.addView(makeSectionHeader(tr("QUICK PC REMOTE & SYNC", "کنترل سریع و همگام‌سازی")))
-
-        val toolsCard = makeGlassCard()
-
-        val actionRow = LinearLayout(this).apply {
+        // Modern Lumina Vector Music Player Card
+        mediaCard = makeGlassCard()
+        val mediaHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+        val mediaArtBadge = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#3838BDF8"), Color.parseColor("#248B5CF6"))
+            ).apply {
+                cornerRadius = dpf(14f)
+                setStroke(dp(1), Color.parseColor("#4438BDF8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) }
+        }
+        mediaArtBadge.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_stat_syncframe)
+            setColorFilter(colAccent)
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+        })
+        mediaHeader.addView(mediaArtBadge)
+
+        val mediaMeta = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        mediaTitleTxt = TextView(this).apply {
+            text = tr("No active media", "موزیکی در حال پخش نیست")
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colTextPrimary)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        mediaArtistTxt = TextView(this).apply {
+            text = tr("Play music to sync live controls & cover art", "برای همگام‌سازی کاور و کنترل زنده، موزیک پخش کن")
+            textSize = 11.4f
+            setTextColor(colTextMuted)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        mediaMeta.addView(mediaTitleTxt)
+        mediaMeta.addView(mediaArtistTxt)
+        mediaHeader.addView(mediaMeta)
+
+        mediaStateBadge = TextView(this).apply {
+            text = tr("IDLE", "آماده")
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colAccent)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = GradientDrawable().apply { cornerRadius = dpf(99f); setColor(colAccentSoft) }
+        }
+        mediaHeader.addView(mediaStateBadge)
+        mediaCard.addView(mediaHeader)
+
+        // Centered Modern Vector Transport Deck (Always LTR so Prev <- Play/Pause -> Next feels natural!)
+        val transportRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(18f)
+                setColor(Color.parseColor("#0CFFFFFF"))
+                setStroke(dp(1), Color.parseColor("#1EFFFFFF"))
+            }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val btnPrev = VectorTransportButton(this, "prev", false).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setOnClickListener { sendLocalMediaAction("prev") }
+        }
+        mediaPlayBtn = VectorTransportButton(this, "play_pause", true).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply {
+                marginStart = dp(20)
+                marginEnd = dp(20)
+            }
+            setOnClickListener { sendLocalMediaAction("play_pause") }
+        }
+        val btnNext = VectorTransportButton(this, "next", false).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setOnClickListener { sendLocalMediaAction("next") }
+        }
+        attachTouchSpring(btnPrev)
+        attachTouchSpring(mediaPlayBtn)
+        attachTouchSpring(btnNext)
+        transportRow.addView(btnPrev)
+        transportRow.addView(mediaPlayBtn)
+        transportRow.addView(btnNext)
+        mediaCard.addView(transportRow)
+        paneHome.addView(mediaCard)
+
+        // Quick Actions 2-Column Row
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        syncNowBtn = makeQuickTile(tr("Sync Now", "همگام‌سازی فوری")) {
+            val i = Intent(this, SyncFrameLinkService::class.java).apply { action = SyncFrameLinkService.ACTION_SYNC_NOW }
+            try { startService(i) } catch (_: Throwable) {}
+        }
+        pushClipBtn = makeQuickTile(tr("Push Clipboard", "ارسال کلیپ‌بورد")) { pushCurrentClipboardToPc() }
+        quickRow.addView(syncNowBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        quickRow.addView(pushClipBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        paneHome.addView(quickRow)
+
+        val shareTip = makeGlassCard()
+        shareTip.addView(TextView(this).apply {
+            text = tr("Tip: Use Android's Share menu -> SyncFrame PC to send links, photos (EXIF stripped) & files straight to Lumina SuperHub.", "نکته: از منوی Share گوشی روی «SyncFrame PC» بزن تا لینک، عکس (بدون اطلاعات مکان) و فایل مستقیم به سینی SuperHub کامپیوتر برود.")
+            textSize = 11.4f
+            setTextColor(colTextMuted)
+            setLineSpacing(dpf(2f), 1.08f)
+        })
+        paneHome.addView(shareTip)
+        rootLayout.addView(paneHome)
+
+        // =================================================================
+        // PANE 1: PERMISSIONS (Organized 5-Item Readiness Checklist)
+        // =================================================================
+        panePerms = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val permHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) }
         }
-
-        syncNowBtn = TextView(this).apply {
-            text = tr("↻  Sync All Now", "↻  همگام‌سازی فوری")
-            gravity = Gravity.CENTER
-            textSize = 12.2f
+        permHeader.addView(TextView(this).apply {
+            text = tr("BRIDGE PERMISSIONS", "مجوزهای پل ارتباطی")
+            textSize = 11.4f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(11), dp(10), dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(15).toFloat()
-                setColor(Color.parseColor("#2A38BDF8"))
-                setStroke(dp(1), Color.parseColor("#5538BDF8"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            setOnClickListener {
-                if (SyncFrameLinkService.isConnected) {
-                    startService(Intent(this@MainActivity, SyncFrameLinkService::class.java).apply { action = SyncFrameLinkService.ACTION_SYNC_NOW })
-                    text = tr("✓  Synced!", "✓  همگام شد!")
-                    postDelayed({ text = tr("↻  Sync All Now", "↻  همگام‌سازی فوری") }, 1600)
-                }
-            }
-        }
-        attachTouchSpring(syncNowBtn)
-
-        pushClipBtn = TextView(this).apply {
-            text = tr("⬆  Send Clipboard", "⬆  ارسال کلیپ‌بورد")
-            gravity = Gravity.CENTER
-            textSize = 12.2f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(11), dp(10), dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(15).toFloat()
-                setColor(Color.parseColor("#2A8B5CF6"))
-                setStroke(dp(1), Color.parseColor("#558B5CF6"))
-            }
+            setTextColor(colTextMuted)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                if (SyncFrameLinkService.isConnected) {
-                    val clipTxt = try {
-                        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()
-                    } catch (_: Throwable) { null }
-                    if (!clipTxt.isNullOrEmpty()) {
-                        startService(Intent(this@MainActivity, SyncFrameLinkService::class.java).apply {
-                            action = SyncFrameLinkService.ACTION_PUSH_CLIPBOARD
-                            putExtra(SyncFrameLinkService.EXTRA_CLIP_TEXT, clipTxt)
-                        })
-                        text = tr("✓  Sent to PC!", "✓  ارسال شد!")
-                    } else {
-                        text = tr("Clipboard Empty", "کلیپ‌بورد خالی است")
-                    }
-                    postDelayed({ text = tr("⬆  Send Clipboard", "⬆  ارسال کلیپ‌بورد") }, 1600)
-                }
-            }
-        }
-        attachTouchSpring(pushClipBtn)
-
-        actionRow.addView(syncNowBtn)
-        actionRow.addView(pushClipBtn)
-        toolsCard.addView(actionRow)
-
-        mediaCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#1A2742"))
-                setStroke(dp(1), Color.parseColor("#30FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        val mInfoCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-        }
-        mediaTitleTxt = TextView(this).apply {
-            text = tr("No active media", "موزیک فعالی نیست")
-            textSize = 12.6f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            maxLines = 1
-        }
-        mediaArtistTxt = TextView(this).apply {
-            text = tr("Media bridge ready", "پل مدیا آماده است")
-            textSize = 10.6f
-            setTextColor(Color.parseColor("#94A3B8"))
-            maxLines = 1
-        }
-        mInfoCol.addView(mediaTitleTxt)
-        mInfoCol.addView(mediaArtistTxt)
-        mediaCard.addView(mInfoCol)
-
-        val btnPrev = makeMediaPill("⏮") { sendLocalMedia("prev") }
-        mediaPlayBtn = makeMediaPill("▶", true) { sendLocalMedia("play_pause") }
-        val btnNext = makeMediaPill("⏭") { sendLocalMedia("next") }
-        mediaCard.addView(btnPrev)
-        mediaCard.addView(mediaPlayBtn)
-        mediaCard.addView(btnNext)
-        toolsCard.addView(mediaCard)
-
-        toolsCard.addView(TextView(this).apply {
-            text = tr(
-                "Zero-Battery Guard: automatically stops after PC disconnects so background drain is 0%.",
-                "محافظ باتری هوشمند: پس از قطع اتصال از کامپیوتر سرویس خودکار متوقف می‌شود تا مصرف باتری صفر بماند."
-            )
-            textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(dp(2), dp(2), dp(2), dp(0))
         })
-        rootLayout.addView(toolsCard)
-
-        rootLayout.addView(makeSectionHeader(tr("LIVE WIDGETS, MEDIA & PERMISSIONS", "مجوزهای ویجت زنده و مدیا")))
+        permsSummaryChip = makeStatusChip()
+        permHeader.addView(permsSummaryChip)
+        panePerms.addView(permHeader)
 
         val permCard = makeGlassCard()
 
         overlayPermBadge = makeStatusChip()
         permCard.addView(makeActionRow(
-            tr("Display Over Other Apps", "نمایش روی سایر برنامه‌ها"),
-            tr("Required by Android to render live Phone Widgets on DeX", "برای نمایش زنده ویجت‌های گوشی روی دسکتاپ DeX ضروری است"),
+            tr("Display Over Other Apps", "نمایش روی برنامه‌های دیگر"),
+            tr("Required for live Android phone widgets on DeX", "لازم برای نمایش ویجت‌های زنده گوشی روی میزکار DeX"),
             overlayPermBadge
         ) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                }
+                val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                startActivity(i)
             } catch (_: Throwable) {}
         })
         permCard.addView(makeDivider())
@@ -485,20 +626,21 @@ class MainActivity : Activity() {
         widPermBadge = makeStatusChip()
         permCard.addView(makeActionRow(
             tr("Desktop Phone Widgets Binding", "اتصال ویجت‌های گوشی به دسکتاپ"),
-            tr("Allows binding installed phone widgets directly to DeX", "اجازه اتصال مستقیم ویجت‌های نصب‌شده روی گوشی به دسکتاپ"),
+            tr("Allows pinning native phone widgets onto Lumina DeX", "امکان سنجاق ویجت‌های اصلی گوشی روی دسکتاپ ویندوز"),
             widPermBadge
         ) {
             try {
-                val awm = AppWidgetManager.getInstance(this@MainActivity)
+                val awm = AppWidgetManager.getInstance(this)
                 val provs = awm.installedProviders
                 if (provs.isNotEmpty()) {
-                    val tmpHost = AppWidgetHost(this@MainActivity, 0x5346)
+                    val tmpHost = AppWidgetHost(this, 0x5346)
                     val tmpId = tmpHost.allocateAppWidgetId()
                     if (!awm.bindAppWidgetIdIfAllowed(tmpId, provs[0].provider)) {
                         val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
                             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, tmpId)
                             putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provs[0].provider)
                         }
+                        @Suppress("DEPRECATION")
                         startActivityForResult(bindIntent, 305)
                     } else {
                         tmpHost.deleteAppWidgetId(tmpId)
@@ -511,8 +653,8 @@ class MainActivity : Activity() {
 
         mediaPermBadge = makeStatusChip()
         permCard.addView(makeActionRow(
-            tr("Live SeekBar & Cover Art Access", "دسترسی به کاور و سیک‌بار زنده"),
-            tr("Enables YouTube/Deezer cover art, seek bar & lyric-tap jump", "فعال‌سازی کاور یوتیوب/دیزر، سیک‌بار زنده و پرش روی متن آهنگ"),
+            tr("Live SeekBar, Cover & 2-Way Notifications", "کاور زنده، سیک‌بار و اعلان دوطرفه"),
+            tr("Enables album art, inline quick reply & 2-way dismiss", "فعال‌سازی کاور آهنگ، پاسخ سریع پیام و بستن دوطرفه اعلان"),
             mediaPermBadge
         ) {
             try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Throwable) {}
@@ -522,12 +664,11 @@ class MainActivity : Activity() {
         batPermBadge = makeStatusChip()
         permCard.addView(makeActionRow(
             tr("Unrestricted Background Bridge", "اجرای بدون محدودیت در پس‌زمینه"),
-            tr("Prevents Android/HyperOS from pausing the bridge while linked", "جلوگیری از توقف خودکار سرویس توسط HyperOS هنگام اتصال به PC"),
+            tr("Prevents Android/HyperOS from pausing the bridge", "جلوگیری از توقف خودکار سرویس توسط HyperOS"),
             batPermBadge
         ) {
             try {
-                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                i.data = Uri.parse("package:$packageName")
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
                 startActivity(i)
             } catch (_: Throwable) {
                 try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Throwable) {}
@@ -538,7 +679,7 @@ class MainActivity : Activity() {
         callPermBadge = makeStatusChip()
         permCard.addView(makeActionRow(
             tr("Incoming Call Banner & PC Routing", "بنر تماس ورودی و پاسخ روی سیستم"),
-            tr("Shows live caller on Dynamic Bar & answers via Phone or PC Bluetooth HFP", "نمایش تماس روی داینامیک بار و پاسخ از گوشی یا سیستم (بلوتوث HFP)"),
+            tr("Shows caller on Dynamic Bar & answers via Phone or PC HFP", "نمایش تماس روی داینامیک بار و پاسخ روی گوشی یا سیستم"),
             callPermBadge
         ) {
             try {
@@ -549,24 +690,72 @@ class MainActivity : Activity() {
                 }
             } catch (_: Throwable) {}
         })
-        rootLayout.addView(permCard)
+        panePerms.addView(permCard)
+        rootLayout.addView(panePerms)
 
-        rootLayout.addView(makeSectionHeader(tr("PERFORMANCE & PRIVACY", "بهینه‌سازی و حریم خصوصی")))
+        // =================================================================
+        // PANE 2: SETTINGS (Language, Auto-Sleep, Widget Rate & Privacy)
+        // =================================================================
+        paneSettings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
 
         val prefCard = makeGlassCard()
 
+        // Language Toggle Row
+        val langRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        langRow.addView(TextView(this).apply {
+            text = tr("App Language", "زبان برنامه")
+            textSize = 13.4f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colTextPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val langToggle = TextView(this).apply {
+            text = if (isFa) "English" else "فارسی"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colAccent)
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(12f)
+                setColor(colAccentSoft)
+                setStroke(dp(1), Color.parseColor("#5538BDF8"))
+            }
+            setOnClickListener {
+                isFa = !isFa
+                getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putString(SyncFrameLinkService.PREF_LANG, if (isFa) "FA" else "EN").apply()
+                buildUi()
+                selectTab(2)
+                refreshUiState()
+            }
+        }
+        attachTouchSpring(langToggle)
+        langRow.addView(langToggle)
+        prefCard.addView(langRow)
+        prefCard.addView(makeDivider())
+
         prefCard.addView(TextView(this).apply {
             text = tr("Auto-Sleep After PC Disconnect", "توقف خودکار پس از قطع اتصال PC")
-            textSize = 13.2f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(2), 0, dp(2), dp(8))
+            setTextColor(colTextPrimary)
+            setPadding(dp(2), dp(4), dp(2), dp(8))
         })
         val sleepRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
-        sleepChip12 = makeSelectChip(tr("12s (Eco)", "۱۲ ثانیه (اکو)")) { saveAutoSleep(12) }
+        sleepChip12 = makeSelectChip(tr("12s (Eco)", "۱۲ ثانیه")) { saveAutoSleep(12) }
         sleepChip30 = makeSelectChip(tr("30s", "۳۰ ثانیه")) { saveAutoSleep(30) }
         sleepChip60 = makeSelectChip(tr("60s", "۶۰ ثانیه")) { saveAutoSleep(60) }
         sleepRow.addView(sleepChip12); sleepRow.addView(sleepChip30); sleepRow.addView(sleepChip60)
@@ -574,18 +763,18 @@ class MainActivity : Activity() {
 
         prefCard.addView(TextView(this).apply {
             text = tr("Live Widget Refresh Rate", "نرخ تازه‌سازی ویجت‌های زنده")
-            textSize = 13.2f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(colTextPrimary)
             setPadding(dp(2), 0, dp(2), dp(8))
         })
         val widRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
-        widRateEco = makeSelectChip(tr("Eco (20s)", "اکو (۲۰ ثانیه)")) { saveWidgetRate(20) }
-        widRateBal = makeSelectChip(tr("Balanced (12s)", "متعادل (۱۲ ثانیه)")) { saveWidgetRate(12) }
-        widRateFast = makeSelectChip(tr("Smooth (6s)", "روان (۶ ثانیه)")) { saveWidgetRate(6) }
+        widRateEco = makeSelectChip(tr("Eco (20s)", "اکو (۲۰ث)")) { saveWidgetRate(20) }
+        widRateBal = makeSelectChip(tr("Balanced (12s)", "متعادل (۱۲ث)")) { saveWidgetRate(12) }
+        widRateFast = makeSelectChip(tr("Smooth (6s)", "روان (۶ث)")) { saveWidgetRate(6) }
         widRow.addView(widRateEco); widRow.addView(widRateBal); widRow.addView(widRateFast)
         prefCard.addView(widRow)
 
@@ -594,22 +783,22 @@ class MainActivity : Activity() {
         val swRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(2))
+            setPadding(dp(2), dp(4), dp(2), dp(2))
         }
         val swTxtCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
         swTxtCol.addView(TextView(this).apply {
-            text = tr("Show Icon in Phone App Drawer", "نمایش آیکون در منوی برنامه‌های گوشی")
-            textSize = 13.5f
+            text = tr("Show Icon in Phone App Drawer", "نمایش آیکون در منوی برنامه‌ها")
+            textSize = 13.2f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(colTextPrimary)
         })
         swTxtCol.addView(TextView(this).apply {
-            text = tr("Hide from launcher while keeping ADB bridge ready", "مخفی‌سازی از لانچر گوشی بدون اختلال در اتصال ADB")
-            textSize = 11.2f
-            setTextColor(Color.parseColor("#94A3B8"))
+            text = tr("Hide from launcher while keeping ADB bridge ready", "مخفی‌سازی از لانچر بدون اختلال در اتصال ADB")
+            textSize = 11f
+            setTextColor(colTextMuted)
         })
         val swDrawer = Switch(this).apply {
             isChecked = packageManager.getComponentEnabledSetting(ComponentName(this@MainActivity, MainActivity::class.java)) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -625,32 +814,190 @@ class MainActivity : Activity() {
         swRow.addView(swTxtCol)
         swRow.addView(swDrawer)
         prefCard.addView(swRow)
-        rootLayout.addView(prefCard)
+        paneSettings.addView(prefCard)
 
-        rootLayout.addView(TextView(this).apply {
-            text = tr("100% Local ADB Bridge • Zero Cloud • SyncFrame Lumina v0.3.0-p4", "پل کاملاً محلی ADB • بدون سرور ابری • SyncFrame Lumina v0.3.0-p4")
-            textSize = 10.8f
+        paneSettings.addView(TextView(this).apply {
+            text = tr("100% Local ADB Bridge • Zero Cloud • SyncFrame Lumina v0.3.0", "پل کاملاً محلی ADB • بدون سرور ابری • SyncFrame Lumina v0.3.0")
+            textSize = 10.6f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(8))
         })
+        rootLayout.addView(paneSettings)
+
+        selectTab(activeTabIndex)
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(rootLayout)
         }
         setContentView(scroll)
-
-        rootLayout.alpha = 0f
-        rootLayout.translationY = dp(12).toFloat()
-        rootLayout.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
     }
 
-    private fun sendLocalMedia(action: String) {
-        startService(Intent(this, SyncFrameLinkService::class.java).apply {
+    private fun selectTab(idx: Int) {
+        activeTabIndex = idx.coerceIn(0, 2)
+        paneHome.visibility = if (activeTabIndex == 0) View.VISIBLE else View.GONE
+        panePerms.visibility = if (activeTabIndex == 1) View.VISIBLE else View.GONE
+        paneSettings.visibility = if (activeTabIndex == 2) View.VISIBLE else View.GONE
+
+        styleNavTab(tabBtnHome, activeTabIndex == 0)
+        styleNavTab(tabBtnPerms, activeTabIndex == 1)
+        styleNavTab(tabBtnSettings, activeTabIndex == 2)
+    }
+
+    private fun makeNavTab(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 12.2f
+            gravity = Gravity.CENTER
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onClick() }
+        }.also { attachTouchSpring(it) }
+    }
+
+    private fun styleNavTab(tv: TextView, active: Boolean) {
+        tv.setTextColor(if (active) colOnAccent else colTextMuted)
+        tv.background = GradientDrawable().apply {
+            cornerRadius = dpf(12f)
+            setColor(if (active) colAccent else Color.TRANSPARENT)
+        }
+    }
+
+    private fun makeGlassCard(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(22f)
+                setColor(colGlassFill)
+                setStroke(dp(1), colGlassStroke)
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+    }
+
+    private fun makeQuickTile(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 12.6f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(colTextPrimary)
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(16f)
+                setColor(colGlassElevated)
+                setStroke(dp(1), colGlassStroke)
+            }
+            setOnClickListener { onClick() }
+        }.also { attachTouchSpring(it) }
+    }
+
+    private fun makeStatusChip(): TextView {
+        return TextView(this).apply {
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+        }
+    }
+
+    private fun styleChip(chip: TextView, ok: Boolean, label: String) {
+        chip.text = label
+        chip.setTextColor(if (ok) colGreen else colAccent)
+        chip.background = GradientDrawable().apply {
+            cornerRadius = dpf(99f)
+            setColor(if (ok) colGreenBg else colAccentSoft)
+            setStroke(dp(1), if (ok) Color.parseColor("#444ADE80") else Color.parseColor("#4438BDF8"))
+        }
+    }
+
+    private fun makeSelectChip(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 11.4f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(5)
+            }
+            setOnClickListener { onClick() }
+        }.also { attachTouchSpring(it) }
+    }
+
+    private fun styleSelectChip(chip: TextView, selected: Boolean) {
+        chip.setTextColor(if (selected) colOnAccent else colTextMuted)
+        chip.background = GradientDrawable().apply {
+            cornerRadius = dpf(12f)
+            setColor(if (selected) colAccent else Color.parseColor("#12FFFFFF"))
+            setStroke(dp(1), if (selected) colAccent else Color.parseColor("#22FFFFFF"))
+        }
+    }
+
+    private fun makeDivider(): View {
+        return View(this).apply {
+            setBackgroundColor(Color.parseColor("#1CFFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(10)
+            }
+        }
+    }
+
+    private fun makeActionRow(title: String, sub: String, badge: TextView, onClick: () -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            setOnClickListener { onClick() }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
+        }
+        col.addView(TextView(this).apply {
+            text = title
+            textSize = 13.2f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colTextPrimary)
+        })
+        col.addView(TextView(this).apply {
+            text = sub
+            textSize = 11f
+            setTextColor(colTextMuted)
+        })
+        row.addView(col)
+        row.addView(badge)
+        attachTouchSpring(row)
+        return row
+    }
+
+    private fun sendLocalMediaAction(action: String) {
+        val i = Intent(this, SyncFrameLinkService::class.java).apply {
             this.action = SyncFrameLinkService.ACTION_MEDIA_LOCAL
             putExtra(SyncFrameLinkService.EXTRA_MEDIA_ACTION, action)
-        })
+        }
+        try { startService(i) } catch (_: Throwable) {}
+    }
+
+    private fun pushCurrentClipboardToPc() {
+        try {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip
+            val txt = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString() ?: "" else ""
+            if (txt.isNotEmpty()) {
+                val i = Intent(this, SyncFrameLinkService::class.java).apply {
+                    action = SyncFrameLinkService.ACTION_PUSH_CLIPBOARD
+                    putExtra(SyncFrameLinkService.EXTRA_CLIP_TEXT, txt)
+                }
+                startService(i)
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun saveAutoSleep(sec: Int) {
@@ -665,102 +1012,95 @@ class MainActivity : Activity() {
         refreshUiState()
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshUiState()
-        if (pendingInstallAfterPerm && ApkUpdateHelper.canRequestPackageInstalls(this)) {
-            pendingInstallAfterPerm = false
-            triggerStagedInPlaceUpdate()
-        }
-    }
-
-    override fun onDestroy() {
-        SyncFrameLinkService.onStateChanged = null
-        super.onDestroy()
-    }
-
     private fun readBatterySummary(): String {
         return try {
-            val st = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val lv = st?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val temp = (st?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
-            if (lv >= 0) "$lv% • ${"%.1f".format(temp)}°C" else ""
-        } catch (_: Throwable) { "" }
+            val bi = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val lvl = bi?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = (bi?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+            val pct = if (lvl >= 0) (lvl * 100) / scale else 0
+            val tempC = (bi?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+            val widCnt = SyncFrameLinkService.activeWidgetCount
+            if (isFa) {
+                "باتری: $pct%  •  دما: ${String.format(Locale.US, "%.1f", tempC)}°C  •  ویجت فعال: $widCnt"
+            } else {
+                "Battery: $pct%  •  Temp: ${String.format(Locale.US, "%.1f", tempC)}°C  •  Active Widgets: $widCnt"
+            }
+        } catch (_: Throwable) {
+            tr("Local ADB Bridge Ready", "پل محلی ADB آماده است")
+        }
     }
 
     private fun refreshUiState() {
-        stagedApk = ApkUpdateHelper.findStagedUpdateApk(this)
-        val sInfo = stagedApk
+        val sInfo = ApkUpdateHelper.findStagedUpdateApk(this)
+        stagedApk = sInfo
         if (sInfo != null) {
-            updateBannerTitle.text = tr("SyncFrame Link ${sInfo.versionName} Ready", "آپدیت SyncFrame Link (${sInfo.versionName}) آماده است")
-            updateBannerSub.text = tr("Tap once to update in-place — all permissions preserved", "لمس کنید تا بدون حذف نسخه قبلی و مجوزها آپدیت شود")
             updateBannerCard.visibility = View.VISIBLE
+            updateBannerTitle.text = tr("SyncFrame Link ${sInfo.versionName} Ready", "آپدیت SyncFrame Link (${sInfo.versionName}) آماده است")
+            updateBannerSub.text = tr("Tap Update to install in-place without losing settings", "برای نصب فوری بدون حذف تنظیمات ضربه بزن")
         } else {
             updateBannerCard.visibility = View.GONE
         }
-        val conn = SyncFrameLinkService.isConnected
-        val discByUser = SyncFrameLinkService.isUserDisconnected
 
+        val connected = SyncFrameLinkService.isConnected
+        statusPillTxt.text = if (connected) tr("Connected", "متصل به PC") else tr("Standby", "آماده‌باش")
         statusDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(Color.parseColor(if (conn) "#4ADE80" else (if (discByUser) "#F87171" else "#38BDF8")))
+            setColor(if (connected) colGreen else colTextMuted)
         }
         statusPillBox.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(Color.parseColor(if (conn) "#244ADE80" else (if (discByUser) "#24F87171" else "#2238BDF8")))
-            setStroke(dp(1), Color.parseColor(if (conn) "#664ADE80" else (if (discByUser) "#55F87171" else "#5538BDF8")))
-        }
-        statusPillTxt.text = when {
-            conn -> tr("Connected to SyncFrame Desktop", "متصل به دسکتاپ SyncFrame")
-            discByUser -> tr("Disconnected Safely", "قطع اتصال امن انجام شد")
-            else -> tr("Waiting for SyncFrame PC...", "در انتظار اتصال به کامپیوتر...")
-        }
-        statusPillTxt.setTextColor(Color.parseColor(if (conn) "#86EFAC" else (if (discByUser) "#FCA5A5" else "#7DD3FC")))
-
-        val bat = readBatterySummary()
-        val widCnt = SyncFrameLinkService.activeWidgetCount
-        telemetryTxt.text = buildString {
-            if (bat.isNotEmpty()) append(bat)
-            if (conn) {
-                append("  •  $widCnt ${tr("widgets", "ویجت")}")
-                append("  •  Port 27189")
-            }
+            cornerRadius = dpf(99f)
+            setColor(if (connected) colGreenBg else colGlassFill)
+            setStroke(dp(1), if (connected) Color.parseColor("#554ADE80") else colGlassStroke)
         }
 
-        syncNowBtn.alpha = if (conn) 1.0f else 0.45f
-        pushClipBtn.alpha = if (conn) 1.0f else 0.45f
+        telemetryTxt.text = readBatterySummary()
 
-        val medTitle = SyncFrameLinkService.activeMediaTitle
-        if (medTitle.isNotEmpty()) {
-            mediaTitleTxt.text = medTitle
-            mediaArtistTxt.text = SyncFrameLinkService.activeMediaArtist.ifEmpty { tr("Live Audio", "پخش زنده") }
-            mediaPlayBtn.text = if (SyncFrameLinkService.isMediaPlaying) "⏸" else "▶"
-            mediaCard.visibility = View.VISIBLE
-        } else {
-            mediaCard.visibility = if (conn) View.VISIBLE else View.GONE
-            mediaTitleTxt.text = tr("No active media", "موزیک فعالی در حال پخش نیست")
-            mediaArtistTxt.text = tr("Play audio on phone to control", "برای کنترل، موزیکی روی گوشی پخش کن")
-            mediaPlayBtn.text = "▶"
-        }
-
-        if (conn) {
-            primaryActionBtn.text = tr("Disconnect Safely from PC", "قطع اتصال امن از کامپیوتر")
-            primaryActionBtn.setTextColor(Color.parseColor("#FFE4E6"))
+        if (connected) {
+            primaryActionBtn.text = tr("Disconnect Safely from PC", "قطع ایمن اتصال از کامپیوتر")
+            primaryActionBtn.setTextColor(colDanger)
             primaryActionBtn.background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#96BE123C"))
-                setStroke(dp(1), Color.parseColor("#BBFB7185"))
+                cornerRadius = dpf(16f)
+                setColor(colDangerBg)
+                setStroke(dp(1), Color.parseColor("#66FB7185"))
             }
         } else {
-            primaryActionBtn.text = tr("Connect to SyncFrame Desktop", "اتصال به دسکتاپ SyncFrame")
-            primaryActionBtn.setTextColor(Color.parseColor("#06101E"))
+            primaryActionBtn.text = tr("Connect to SyncFrame PC", "اتصال به SyncFrame کامپیوتر")
+            primaryActionBtn.setTextColor(colOnAccent)
             primaryActionBtn.background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#38BDF8"))
+                cornerRadius = dpf(16f)
+                setColor(colAccent)
             }
         }
 
+        // Update Modern Vector Music Player Card
+        val title = SyncFrameLinkService.activeMediaTitle
+        val artist = SyncFrameLinkService.activeMediaArtist
+        val playing = SyncFrameLinkService.isMediaPlaying
+        if (title.isNotBlank()) {
+            mediaTitleTxt.text = title
+            mediaArtistTxt.text = if (artist.isNotBlank()) artist else tr("Playing on phone", "در حال پخش روی گوشی")
+            mediaStateBadge.text = if (playing) tr("PLAYING", "در حال پخش") else tr("PAUSED", "متوقف")
+            mediaStateBadge.setTextColor(if (playing) colGreen else colAccent)
+            mediaStateBadge.background = GradientDrawable().apply {
+                cornerRadius = dpf(99f)
+                setColor(if (playing) colGreenBg else colAccentSoft)
+            }
+        } else {
+            mediaTitleTxt.text = tr("No active media", "موزیکی در حال پخش نیست")
+            mediaArtistTxt.text = tr("Play music to sync live controls & cover art", "برای همگام‌سازی کاور و کنترل زنده، موزیک پخش کن")
+            mediaStateBadge.text = tr("IDLE", "آماده")
+            mediaStateBadge.setTextColor(colTextMuted)
+            mediaStateBadge.background = GradientDrawable().apply {
+                cornerRadius = dpf(99f)
+                setColor(Color.parseColor("#18FFFFFF"))
+            }
+        }
+        mediaPlayBtn.isPlayingState = playing
+
+        // Update 5 Permission Badges + Readiness Counter
+        var grantedCnt = 0
         val hasOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        if (hasOverlay) grantedCnt++
         styleChip(overlayPermBadge, hasOverlay, if (hasOverlay) tr("Granted", "فعال") else tr("Grant", "اعطا"))
 
         val hasWid = try {
@@ -774,21 +1114,27 @@ class MainActivity : Activity() {
                 ok
             }
         } catch (_: Throwable) { false }
+        if (hasWid) grantedCnt++
         styleChip(widPermBadge, hasWid, if (hasWid) tr("Granted", "فعال") else tr("Grant", "اعطا"))
 
         val enabledListeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
         val hasMedia = enabledListeners.contains(packageName) || SyncFrameNotificationListener.isBound
+        if (hasMedia) grantedCnt++
         styleChip(mediaPermBadge, hasMedia, if (hasMedia) tr("Active", "فعال") else tr("Enable", "فعال‌سازی"))
 
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val hasBat = pm.isIgnoringBatteryOptimizations(packageName)
+        if (hasBat) grantedCnt++
         styleChip(batPermBadge, hasBat, if (hasBat) tr("Optimal", "بهینه") else tr("Allow", "مجاز"))
 
         val hasPhoneState = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         val hasAnswer = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
         val hasCall = hasPhoneState && hasAnswer
+        if (hasCall) grantedCnt++
         styleChip(callPermBadge, hasCall, if (hasCall) tr("Granted", "فعال") else tr("Grant", "اعطا"))
+
+        styleChip(permsSummaryChip, grantedCnt == 5, "$grantedCnt / 5")
 
         val prefs = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
         val curSleep = prefs.getInt(SyncFrameLinkService.PREF_AUTOSLEEP_SEC, 12)
@@ -800,119 +1146,5 @@ class MainActivity : Activity() {
         styleSelectChip(widRateEco, curRate == 20)
         styleSelectChip(widRateBal, curRate == 12)
         styleSelectChip(widRateFast, curRate == 6)
-    }
-
-    private fun makeMediaPill(glyph: String, primary: Boolean = false, onClick: () -> Unit): TextView {
-        val tv = TextView(this).apply {
-            text = glyph
-            gravity = Gravity.CENTER
-            textSize = if (primary) 14f else 12.5f
-            setTextColor(if (primary) Color.parseColor("#06101E") else Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(if (primary) "#38BDF8" else "#26FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(if (primary) 36 else 32), dp(if (primary) 36 else 32)).apply {
-                marginStart = dp(5)
-            }
-            setOnClickListener { onClick() }
-        }
-        attachTouchSpring(tv)
-        return tv
-    }
-
-    private fun makeSelectChip(label: String, onClick: () -> Unit): TextView {
-        val tv = TextView(this).apply {
-            text = label
-            gravity = Gravity.CENTER
-            textSize = 11.4f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
-            setOnClickListener { onClick() }
-        }
-        attachTouchSpring(tv)
-        return tv
-    }
-
-    private fun styleSelectChip(tv: TextView, selected: Boolean) {
-        tv.setTextColor(Color.parseColor(if (selected) "#06101E" else "#CBD5E1"))
-        tv.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(Color.parseColor(if (selected) "#38BDF8" else "#1E293B"))
-            setStroke(dp(1), Color.parseColor(if (selected) "#7DD3FC" else "#28FFFFFF"))
-        }
-    }
-
-    private fun makeSectionHeader(label: String): TextView = TextView(this).apply {
-        text = label
-        textSize = 10.8f
-        setTypeface(null, Typeface.BOLD)
-        letterSpacing = 0.08f
-        setTextColor(Color.parseColor("#7DD3FC"))
-        setPadding(dp(6), dp(2), dp(6), dp(8))
-    }
-
-    private fun makeGlassCard(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#111B30"))
-            cornerRadius = dp(22).toFloat()
-            setStroke(dp(1), Color.parseColor("#2EFFFFFF"))
-        }
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(15) }
-    }
-
-    private fun makeDivider(): View = View(this).apply {
-        setBackgroundColor(Color.parseColor("#1FFFFFFF"))
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
-            topMargin = dp(10); bottomMargin = dp(10)
-        }
-    }
-
-    private fun makeStatusChip(): TextView = TextView(this).apply {
-        textSize = 11f
-        setTypeface(null, Typeface.BOLD)
-        setPadding(dp(10), dp(4), dp(10), dp(4))
-    }
-
-    private fun styleChip(tv: TextView, ok: Boolean, txt: String) {
-        tv.text = txt
-        tv.setTextColor(Color.parseColor(if (ok) "#86EFAC" else "#FDE68A"))
-        tv.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(Color.parseColor(if (ok) "#244ADE80" else "#24F59E0B"))
-        }
-    }
-
-    private fun makeActionRow(title: String, sub: String, badge: TextView, onClick: () -> Unit): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            setOnClickListener { onClick() }
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
-                addView(TextView(this@MainActivity).apply {
-                    text = title
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.WHITE)
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = sub
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#94A3B8"))
-                })
-            })
-            addView(badge)
-        }
-        attachTouchSpring(row)
-        return row
     }
 }

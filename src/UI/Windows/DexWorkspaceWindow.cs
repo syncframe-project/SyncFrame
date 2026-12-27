@@ -137,6 +137,7 @@ namespace SyncFrame.UI.Windows
         private readonly DispatcherTimer _iconRefreshTimer;
         private bool _pendingIconRefresh = false;
         private string _widgetGalleryTab = "Lumina";
+        private string _qsTab = "Controls";
         private int _lastFgKbLangId = 0;
         private bool _wasChildScrcpyFocused = false;
         private bool? _androidKnownPersian = null;
@@ -264,7 +265,8 @@ namespace SyncFrame.UI.Windows
                 GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
                 GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
                 _cfg.DexGlassLightMotion,
-                _cfg.DexGlassLightIntensity);
+                _cfg.DexGlassLightIntensity,
+                _cfg.DexGlassFloorReflection);
             _wallpaperDimLayer = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Background = Brushes.Black, Opacity = _cfg.DexWallpaperDim, IsHitTestVisible = false };
             _rootGrid.Children.Add(_wallpaperLayer);
             _rootGrid.Children.Add(_glassAtmosphere.View);
@@ -1750,9 +1752,15 @@ namespace SyncFrame.UI.Windows
                 tile.MouseLeave += delegate { tile.Background = Brushes.Transparent; bPinDesk.Opacity = 0.0; };
                 LuminaMotion.AttachInteractiveSpring(tile, 1.04, 0.95);
 
-                tile.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                tile.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
-                    if (GlassWindowHelper.IsInteractiveSource(e.OriginalSource as DependencyObject)) return;
+                    DependencyObject cur = e.OriginalSource as DependencyObject;
+                    while (cur != null && cur != tile)
+                    {
+                        if (cur is System.Windows.Controls.Primitives.ButtonBase) return;
+                        cur = (cur is Visual) ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur);
+                    }
+                    e.Handled = true;
                     CloseActiveSheet();
                     OnWindowsNotificationClicked(capApp.PackageName, capApp.Name);
                 };
@@ -2001,7 +2009,7 @@ namespace SyncFrame.UI.Windows
             {
                 { "DEFAULT",       "dex_wp_logo.png",    fa ? "لوگوی شیشه‌ای" : "SyncFrame Glass" },
                 { "GLASS_ROSE",    "dex_wp_rose.jpg",    fa ? "برگ گل رز" : "Crystal Rose" },
-                { "GLASS_FEATHER", "dex_wp_feather.jpg", fa ? "پر طاووس و قو" : "Peacock & Swan" },
+                { "GLASS_FEATHER", "dex_wp_feather.jpg", fa ? "بال‌های کریستالی" : "Crystal Wings" },
                 { "GLASS_OWL",     "dex_wp_owl.jpg",     fa ? "جغد و پر طاووس" : "Crystal Owl" }
             };
             for (int i = 0; i < 4; i++)
@@ -2098,8 +2106,12 @@ namespace SyncFrame.UI.Windows
             }
             sp.Children.Add(presets);
 
-            Button bCustom = UiFactory.CreatePillButton(fa ? "📁 انتخاب عکس دلخواه از کامپیوتر..." : "📁 Choose Custom Image from PC...", _t.PrimaryCont, _t.OnPrimaryCont, 32, 11, 9.8);
-            bCustom.Margin = new Thickness(0, 0, 0, 10);
+            Grid customRow = new Grid { Margin = new Thickness(0, 0, 0, 9) };
+            customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            Button bCustom = UiFactory.CreatePillButton(fa ? "انتخاب عکس دلخواه..." : "Import Custom Image...", _t.PrimaryCont, _t.OnPrimaryCont, 31, 11, 9.4);
             bCustom.Click += delegate
             {
                 OpenFileDialog ofd = new OpenFileDialog { Filter = "Images (*.jpg;*.jpeg;*.png;*.bmp;*.webp)|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All Files (*.*)|*.*" };
@@ -2111,7 +2123,32 @@ namespace SyncFrame.UI.Windows
                     CloseActiveSheet();
                 }
             };
-            sp.Children.Add(bCustom);
+
+            const string aiPromptTemplate =
+                "Minimalist dark luxury 16:9 desktop wallpaper in studio obsidian glass photography style: " +
+                "a translucent monochrome white and silver faceted optical crystal sculpture of [YOUR SUBJECT], " +
+                "positioned in the lower-center against a completely solid pure pitch-black background (#040405). " +
+                "Crisp pure white studio rim lighting, delicate internal crystal refraction along sharp contours, " +
+                "subtle dark-glass floor reflection underneath, wide completely empty pure black space on top, left, " +
+                "and right edges for desktop icons. Zero background scenery, zero color cast, monochrome crystal white " +
+                "and smoked obsidian glass only, ultra-clean noise-free 8K studio render, no text, no watermark.";
+
+            Button bCopyPrompt = UiFactory.CreatePillButton(fa ? "کپی پرامپت ساخت پس‌زمینه AI" : "Copy AI Wallpaper Prompt", _t.SurfaceHigh, _t.Primary, 31, 11, 9.2);
+            bCopyPrompt.ToolTip = fa
+                ? "پرامپت اختصاصی سبک کریستال شیشه‌ای SyncFrame را کپی کن، [YOUR SUBJECT] را به سوژه دلخواهت تغییر بده و عکس بساز!"
+                : "Copy SyncFrame's studio dark-glass prompt, replace [YOUR SUBJECT] with anything you want, generate, and import!";
+            bCopyPrompt.Click += delegate
+            {
+                try
+                {
+                    Clipboard.SetText(aiPromptTemplate);
+                    ShowToast(fa ? "پرامپت ساخت پس‌زمینه کپی شد! [YOUR SUBJECT] را به سوژه دلخواه تغییر بده." : "AI Wallpaper Prompt copied! Replace [YOUR SUBJECT] and generate.", 3.4);
+                }
+                catch { }
+            };
+            Grid.SetColumn(bCustom, 0); Grid.SetColumn(bCopyPrompt, 2);
+            customRow.Children.Add(bCustom); customRow.Children.Add(bCopyPrompt);
+            sp.Children.Add(customRow);
 
             // Stage 2 Chromatic & Glass Light Motion Toggles!
             CheckBox chkMusicSync = UiFactory.CreateToggleSwitch(_t, fa ? "🎵 هماهنگی رنگ کل برنامه با کاور موزیک" : "🎵 Sync Entire App Colors with Music Cover", _cfg.GlobalMusicColorSync, true);
@@ -2126,7 +2163,7 @@ namespace SyncFrame.UI.Windows
             sp.Children.Add(chkMusicSync);
 
             CheckBox chkLightMotion = UiFactory.CreateToggleSwitch(_t, fa ? "✨ حرکت آرام نور شیشه‌ای روی پس‌زمینه" : "✨ Animated Glass Light Caustics on Wallpaper", _cfg.DexGlassLightMotion, true);
-            chkLightMotion.Margin = new Thickness(0, 0, 0, 8);
+            chkLightMotion.Margin = new Thickness(0, 0, 0, 4);
             chkLightMotion.Click += delegate
             {
                 _cfg.DexGlassLightMotion = (chkLightMotion.IsChecked == true);
@@ -2134,6 +2171,16 @@ namespace SyncFrame.UI.Windows
                 if (_glassAtmosphere != null) _glassAtmosphere.SetMotionEnabled(_cfg.DexGlassLightMotion);
             };
             sp.Children.Add(chkLightMotion);
+
+            CheckBox chkFloorReflect = UiFactory.CreateToggleSwitch(_t, fa ? "سایه و بازتاب نور جسم روی زمینه" : "Floor Shadow & Ground Light Reflection", _cfg.DexGlassFloorReflection, true);
+            chkFloorReflect.Margin = new Thickness(0, 0, 0, 8);
+            chkFloorReflect.Click += delegate
+            {
+                _cfg.DexGlassFloorReflection = (chkFloorReflect.IsChecked == true);
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                if (_glassAtmosphere != null) _glassAtmosphere.SetFloorReflectionEnabled(_cfg.DexGlassFloorReflection);
+            };
+            sp.Children.Add(chkFloorReflect);
 
             DockPanel lightHdr = new DockPanel { Margin = new Thickness(2, 0, 2, 3) };
             TextBlock lightPctTxt = new TextBlock { Text = Math.Round(_cfg.DexGlassLightIntensity * 100.0) + "%", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.2, FontWeight = FontWeights.Bold };
@@ -2158,28 +2205,29 @@ namespace SyncFrame.UI.Windows
             sDim.PreviewMouseLeftButtonUp += delegate { ConfigStore.SaveAtomic(_cfgPath, _cfg); };
             sDim.LostMouseCapture += delegate { ConfigStore.SaveAtomic(_cfgPath, _cfg); };
             sp.Children.Add(sDim);
-            return sp;
+            return new ScrollViewer { MaxHeight = 520, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
         }
 
         private UIElement BuildQuickSettingsSheet()
         {
             bool fa = (_cfg.Lang == "FA");
             bool isGlass = _t.IsGlass;
-            StackPanel sp = new StackPanel { Width = 368, FlowDirection = AppStrings.Dir(_cfg.Lang) };
+            StackPanel root = new StackPanel { Width = 376, FlowDirection = AppStrings.Dir(_cfg.Lang) };
 
-            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            // Compact Header
+            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             StackPanel hLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             hLeft.Children.Add(new Border
             {
-                Width = 28, Height = 28,
-                CornerRadius = new CornerRadius(isGlass ? 9 : 14),
+                Width = 26, Height = 26,
+                CornerRadius = new CornerRadius(isGlass ? 9 : 13),
                 Background = ThemeTokens.BrushOf(_t.PrimaryCont),
                 Margin = new Thickness(0, 0, 8, 0),
-                Child = VectorIcons.Create("Sliders", 14, _t.OnPrimaryCont)
+                Child = VectorIcons.Create("Sliders", 13.5, _t.OnPrimaryCont)
             });
             StackPanel hCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            hCol.Children.Add(new TextBlock { Text = fa ? "تنظیمات سریع Lumina DeX" : "Lumina Quick Settings", Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 12.6, FontWeight = FontWeights.Bold });
-            hCol.Children.Add(new TextBlock { Text = isGlass ? (fa ? "فراستی گلس" : "Frosty Glass") : (fa ? "متریال ۳ اکسپرسیو" : "Material 3 Expressive"), Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.4, Opacity = 0.80 });
+            hCol.Children.Add(new TextBlock { Text = fa ? "تنظیمات سریع Lumina DeX" : "Lumina Quick Settings", Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 12.2, FontWeight = FontWeights.Bold });
+            hCol.Children.Add(new TextBlock { Text = isGlass ? (fa ? "فراستی گلس" : "Frosty Glass") : (fa ? "متریال ۳ اکسپرسیو" : "Material 3 Expressive"), Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.2, Opacity = 0.80 });
             hLeft.Children.Add(hCol);
             hdr.Children.Add(hLeft);
 
@@ -2193,290 +2241,318 @@ namespace SyncFrame.UI.Windows
                 Child = new TextBlock { Text = _lastBat.ShortChipText, Foreground = ThemeTokens.BrushOf(_t.OkGreen), FontSize = 9.0, FontWeight = FontWeights.Bold }
             };
             hdr.Children.Add(batPill);
-            sp.Children.Add(hdr);
+            root.Children.Add(hdr);
 
-            Grid hwGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
-            hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            hwGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            hwGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(7) });
-            hwGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            Func<string, string, string, bool, Action, Button> makeTile = delegate(string iconKey, string label, string stateSub, bool active, Action onAct)
+            // Clean 2-Tab Segmented Switcher (keeps Quick Settings compact & organized!)
+            bool isCtrlTab = (_qsTab != "Workspace");
+            Grid qsTabs = new Grid();
+            qsTabs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            qsTabs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            qsTabs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Button bTabCtrl = UiFactory.CreatePillButton(fa ? "کنترل و صدا" : "Controls & Audio", isCtrlTab ? _t.Primary : "Transparent", isCtrlTab ? _t.OnPrimary : _t.OnSurfaceVar, 27, isGlass ? 9 : 13, 9.0);
+            Button bTabWs = UiFactory.CreatePillButton(fa ? "میزکار و ورودی" : "Workspace & Input", !isCtrlTab ? _t.Primary : "Transparent", !isCtrlTab ? _t.OnPrimary : _t.OnSurfaceVar, 27, isGlass ? 9 : 13, 9.0);
+            bTabCtrl.Click += delegate { if (_qsTab != "Controls") { _qsTab = "Controls"; _morphSheet.Child = BuildQuickSettingsSheet(); } };
+            bTabWs.Click += delegate { if (_qsTab != "Workspace") { _qsTab = "Workspace"; _morphSheet.Child = BuildQuickSettingsSheet(); } };
+            Grid.SetColumn(bTabCtrl, 0); Grid.SetColumn(bTabWs, 2);
+            qsTabs.Children.Add(bTabCtrl); qsTabs.Children.Add(bTabWs);
+            root.Children.Add(new Border
             {
-                StackPanel tRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                tRow.Children.Add(new Border
-                {
-                    Width = 28, Height = 28,
-                    CornerRadius = new CornerRadius(isGlass ? 9 : 14),
-                    Background = ThemeTokens.BrushOf(active ? ColorMath.SetAlpha(_t.OnPrimary, "28") : (isGlass ? "#22FFFFFF" : _t.SurfaceLow)),
-                    Margin = new Thickness(0, 0, 8, 0),
-                    Child = VectorIcons.Create(iconKey, 14, active ? _t.OnPrimary : _t.Primary)
-                });
-                StackPanel tTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                tTxt.Children.Add(new TextBlock { Text = label, Foreground = ThemeTokens.BrushOf(active ? _t.OnPrimary : _t.OnSurface), FontSize = 9.8, FontWeight = FontWeights.Bold });
-                tTxt.Children.Add(new TextBlock { Text = stateSub, Foreground = ThemeTokens.BrushOf(active ? _t.OnPrimary : _t.OnSurfaceVar), FontSize = 8.0, Opacity = 0.82 });
-                tRow.Children.Add(tTxt);
-
-                Button btn = UiFactory.CreatePillButton("", active ? _t.Primary : (isGlass ? "#22FFFFFF" : _t.SurfaceHigh), active ? _t.OnPrimary : _t.OnSurface, 46, isGlass ? 13 : 18, 9.5);
-                btn.Content = tRow;
-                btn.HorizontalContentAlignment = HorizontalAlignment.Left;
-                btn.Padding = new Thickness(9, 0, 9, 0);
-                btn.Click += delegate { onAct(); };
-                return btn;
-            };
-
-            Button bScr = makeTile(_phoneScreenOff ? "ScreenOff" : "ScreenOn", fa ? "صفحه گوشی" : "Phone Screen", _phoneScreenOff ? (fa ? "خاموش" : "Off") : (fa ? "روشن" : "On"), _phoneScreenOff,
-                delegate { TogglePhoneScreenPower(); _morphSheet.Child = BuildQuickSettingsSheet(); LuminaMotion.AnimateSheetContentSwap(_morphSheet.Child as FrameworkElement); });
-            Button bW = makeTile("Wifi", "Wi-Fi", _lastQs.WifiOn ? (fa ? "متصل" : "On") : (fa ? "خاموش" : "Off"), _lastQs.WifiOn,
-                delegate { _lastQs.WifiOn = !_lastQs.WifiOn; _qsSvc.SetWifi(_target, _lastQs.WifiOn); PushSnapshotToWidgets(); _morphSheet.Child = BuildQuickSettingsSheet(); });
-            Button bB = makeTile("Bluetooth", "Bluetooth", _lastQs.BluetoothOn ? (fa ? "روشن" : "On") : (fa ? "خاموش" : "Off"), _lastQs.BluetoothOn,
-                delegate { _lastQs.BluetoothOn = !_lastQs.BluetoothOn; _qsSvc.SetBluetooth(_target, _lastQs.BluetoothOn); PushSnapshotToWidgets(); _morphSheet.Child = BuildQuickSettingsSheet(); });
-            Button bD = makeTile("Dnd", fa ? "مزاحم نشوید" : "Do Not Disturb", _lastQs.DndOn ? (fa ? "فعال" : "Active") : (fa ? "خاموش" : "Off"), _lastQs.DndOn,
-                delegate { _lastQs.DndOn = !_lastQs.DndOn; _qsSvc.SetDnd(_target, _lastQs.DndOn); PushSnapshotToWidgets(); _morphSheet.Child = BuildQuickSettingsSheet(); });
-
-            Grid.SetRow(bScr, 0); Grid.SetColumn(bScr, 0); hwGrid.Children.Add(bScr);
-            Grid.SetRow(bW,   0); Grid.SetColumn(bW,   2); hwGrid.Children.Add(bW);
-            Grid.SetRow(bB,   2); Grid.SetColumn(bB,   0); hwGrid.Children.Add(bB);
-            Grid.SetRow(bD,   2); Grid.SetColumn(bD,   2); hwGrid.Children.Add(bD);
-            LuminaMotion.AnimateStaggeredChildren(hwGrid, 16, 4);
-            sp.Children.Add(hwGrid);
-
-            StackPanel slCardSp = new StackPanel();
-            Grid volRow = new Grid { Margin = new Thickness(0, 0, 0, 5) };
-            volRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-            volRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            UIElement vIco = VectorIcons.Create("Volume", 13.5, _t.Primary);
-            Grid.SetColumn(vIco, 0); volRow.Children.Add(vIco);
-            Slider sVol = new Slider { Minimum = 0, Maximum = Math.Max(1, _lastQs.VolumeMax), Value = _lastQs.VolumeCur, Style = UiFactory.BuildSlimSliderStyle(_t), VerticalAlignment = VerticalAlignment.Center };
-            sVol.PreviewMouseLeftButtonUp += delegate { _lastQs.VolumeCur = (int)Math.Round(sVol.Value); _qsSvc.SetVolume(_target, _lastQs.VolumeCur); };
-            Grid.SetColumn(sVol, 1); volRow.Children.Add(sVol);
-            slCardSp.Children.Add(volRow);
-
-            Grid briRow = new Grid();
-            briRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-            briRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            UIElement bIco = VectorIcons.Create("ScreenOn", 13.5, _t.WarnAmber);
-            Grid.SetColumn(bIco, 0); briRow.Children.Add(bIco);
-            Slider sBri = new Slider { Minimum = 10, Maximum = 255, Value = Math.Max(10, _lastQs.Brightness), Style = UiFactory.BuildSlimSliderStyle(_t), VerticalAlignment = VerticalAlignment.Center };
-            sBri.PreviewMouseLeftButtonUp += delegate { _lastQs.Brightness = (int)Math.Round(sBri.Value); _qsSvc.SetBrightness(_target, _lastQs.Brightness); };
-            Grid.SetColumn(sBri, 1); briRow.Children.Add(sBri);
-            slCardSp.Children.Add(briRow);
-
-            sp.Children.Add(new Border
-            {
-                Background = ThemeTokens.BrushOf(isGlass ? "#1EFFFFFF" : _t.SurfaceCont),
-                BorderBrush = ThemeTokens.BrushOf(isGlass ? "#28FFFFFF" : _t.WinBorder2),
-                BorderThickness = new Thickness(0.9),
-                CornerRadius = new CornerRadius(isGlass ? 13 : 17),
-                Padding = new Thickness(10, 8, 10, 8),
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                CornerRadius = new CornerRadius(isGlass ? 11 : 15),
+                Padding = new Thickness(3),
                 Margin = new Thickness(0, 0, 0, 9),
-                Child = slCardSp
+                Child = qsTabs
             });
 
-            sp.Children.Add(new TextBlock { Text = fa ? "پوسته ظاهری میزکار" : "Workspace Skin", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
-            Grid skinSeg = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-            skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Button bSkGlass = UiFactory.CreatePillButton(fa ? "فراستی گلس" : "Frosty Glass", isGlass ? _t.PrimaryCont : _t.SurfaceHigh, isGlass ? _t.OnPrimaryCont : _t.OnSurface, 28, isGlass ? 10 : 14, 9.1);
-            bSkGlass.Click += delegate { if (_cfg.Theme != "Glass") { _cfg.Theme = "Glass"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
-            Button bSkMat = UiFactory.CreatePillButton(fa ? "متریال ۳" : "Material 3", !isGlass ? _t.Primary : _t.SurfaceHigh, !isGlass ? _t.OnPrimary : _t.OnSurface, 28, isGlass ? 10 : 14, 9.1);
-            bSkMat.Click += delegate { if (_cfg.Theme != "Material") { _cfg.Theme = "Material"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
-            Grid.SetColumn(bSkGlass, 0); Grid.SetColumn(bSkMat, 2);
-            skinSeg.Children.Add(bSkGlass); skinSeg.Children.Add(bSkMat);
-            sp.Children.Add(skinSeg);
-
-            sp.Children.Add(new TextBlock { Text = fa ? "مکان کپسول‌های تسک‌بار DeX" : "Floating Capsules Position", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
-            Grid posGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            posGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            posGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-            posGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            bool isTop = string.Equals(_cfg.DexWorkspaceDockPos, "Top", StringComparison.OrdinalIgnoreCase);
-            Button bBot = UiFactory.CreatePillButton(fa ? "پایین صفحه" : "Bottom Dock", !isTop ? _t.PrimaryCont : _t.SurfaceHigh, !isTop ? _t.OnPrimaryCont : _t.OnSurface, 28, isGlass ? 10 : 14, 9.1);
-            bBot.Click += delegate { _cfg.DexWorkspaceDockPos = "Bottom"; ConfigStore.SaveAtomic(_cfgPath, _cfg); CloseActiveSheet(); ApplyDockPosition(true); };
-            Button bTop = UiFactory.CreatePillButton(fa ? "بالای صفحه" : "Top Dock", isTop ? _t.PrimaryCont : _t.SurfaceHigh, isTop ? _t.OnPrimaryCont : _t.OnSurface, 28, isGlass ? 10 : 14, 9.1);
-            bTop.Click += delegate { _cfg.DexWorkspaceDockPos = "Top"; ConfigStore.SaveAtomic(_cfgPath, _cfg); CloseActiveSheet(); ApplyDockPosition(true); };
-            Grid.SetColumn(bBot, 0); Grid.SetColumn(bTop, 2);
-            posGrid.Children.Add(bBot); posGrid.Children.Add(bTop);
-            sp.Children.Add(posGrid);
-
-            sp.Children.Add(new TextBlock { Text = fa ? "تراکم نمایش اپ‌ها (Desktop App DPI)" : "App Window Density (Desktop DPI)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
-            Grid dpiGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            int[] dpis = new int[] { 120, 140, 160, 200, 240 };
-            for (int c = 0; c < 5; c++) { dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 4) dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) }); }
-            for (int i = 0; i < 5; i++)
+            StackPanel sp = new StackPanel();
+            if (isCtrlTab)
             {
-                int val = dpis[i];
-                bool act = (_cfg.DexAppDpi == val);
-                Button bd = UiFactory.CreatePillButton(val.ToString(), act ? _t.Primary : _t.SurfaceHigh, act ? _t.OnPrimary : _t.OnSurface, 26, isGlass ? 9 : 13, 8.8);
-                bd.Padding = new Thickness(4, 0, 4, 0);
-                bd.Click += delegate { _cfg.DexAppDpi = val; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast("App Density: " + val + " DPI", 1.8); _morphSheet.Child = BuildQuickSettingsSheet(); };
-                Grid.SetColumn(bd, i * 2); dpiGrid.Children.Add(bd);
-            }
-            sp.Children.Add(dpiGrid);
+                // 2x2 Hardware Toggles
+                Grid hwGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                hwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                hwGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                hwGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
+                hwGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            sp.Children.Add(new TextBlock { Text = fa ? "مسیر پخش صدای DeX" : "DeX Audio Output Route", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
-            Grid audGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            for (int c = 0; c < 3; c++) { audGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); audGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) }); }
-            audGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            string[] routes = new string[] { "PC", "Phone", "Both" };
-            string[] rLbls = fa ? new string[] { "کامپیوتر", "گوشی", "هر دو" } : new string[] { "PC Audio", "Phone", "Both" };
-            for (int i = 0; i < 3; i++)
-            {
-                string rKey = routes[i];
-                bool act = (_cfg.AudioRoute == rKey);
-                Button br = UiFactory.CreatePillButton(rLbls[i], act ? _t.PrimaryCont : _t.SurfaceHigh, act ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
-                br.Click += delegate
+                Func<string, string, string, bool, Action, Button> makeTile = delegate(string iconKey, string label, string stateSub, bool active, Action onAct)
                 {
-                    _cfg.AudioRoute = rKey;
-                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    StackPanel tRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    tRow.Children.Add(new Border
+                    {
+                        Width = 26, Height = 26,
+                        CornerRadius = new CornerRadius(isGlass ? 8 : 13),
+                        Background = ThemeTokens.BrushOf(active ? ColorMath.SetAlpha(_t.OnPrimary, "28") : (isGlass ? "#22FFFFFF" : _t.SurfaceLow)),
+                        Margin = new Thickness(0, 0, 7, 0),
+                        Child = VectorIcons.Create(iconKey, 13, active ? _t.OnPrimary : _t.Primary)
+                    });
+                    StackPanel tTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    tTxt.Children.Add(new TextBlock { Text = label, Foreground = ThemeTokens.BrushOf(active ? _t.OnPrimary : _t.OnSurface), FontSize = 9.4, FontWeight = FontWeights.Bold });
+                    tTxt.Children.Add(new TextBlock { Text = stateSub, Foreground = ThemeTokens.BrushOf(active ? _t.OnPrimary : _t.OnSurfaceVar), FontSize = 7.8, Opacity = 0.82 });
+                    tRow.Children.Add(tTxt);
+
+                    Button btn = UiFactory.CreatePillButton("", active ? _t.Primary : (isGlass ? "#22FFFFFF" : _t.SurfaceHigh), active ? _t.OnPrimary : _t.OnSurface, 42, isGlass ? 12 : 16, 9.2);
+                    btn.Content = tRow;
+                    btn.HorizontalContentAlignment = HorizontalAlignment.Left;
+                    btn.Padding = new Thickness(8, 0, 8, 0);
+                    btn.Click += delegate { onAct(); };
+                    return btn;
+                };
+
+                Button bScr = makeTile(_phoneScreenOff ? "ScreenOff" : "ScreenOn", fa ? "صفحه گوشی" : "Phone Screen", _phoneScreenOff ? (fa ? "خاموش" : "Off") : (fa ? "روشن" : "On"), _phoneScreenOff,
+                    delegate { TogglePhoneScreenPower(); _morphSheet.Child = BuildQuickSettingsSheet(); });
+                Button bW = makeTile("Wifi", "Wi-Fi", _lastQs.WifiOn ? (fa ? "متصل" : "On") : (fa ? "خاموش" : "Off"), _lastQs.WifiOn,
+                    delegate { _lastQs.WifiOn = !_lastQs.WifiOn; _qsSvc.SetWifi(_target, _lastQs.WifiOn); PushSnapshotToWidgets(); _morphSheet.Child = BuildQuickSettingsSheet(); });
+                Button bB = makeTile("Bluetooth", "Bluetooth", _lastQs.BluetoothOn ? (fa ? "روشن" : "On") : (fa ? "خاموش" : "Off"), _lastQs.BluetoothOn,
+                    delegate { _lastQs.BluetoothOn = !_lastQs.BluetoothOn; _qsSvc.SetBluetooth(_target, _lastQs.BluetoothOn); PushSnapshotToWidgets(); _morphSheet.Child = BuildQuickSettingsSheet(); });
+                Button bD = makeTile("Dnd", fa ? "مزاحم نشوید" : "Do Not Disturb", _lastQs.DndOn ? (fa ? "فعال" : "Active") : (fa ? "خاموش" : "Off"), _lastQs.DndOn,
+                    delegate { _lastQs.DndOn = !_lastQs.DndOn; _qsSvc.SetDnd(_target, _lastQs.DndOn); PushSnapshotToWidgets(); _morphSheet.Child = BuildQuickSettingsSheet(); });
+
+                Grid.SetRow(bScr, 0); Grid.SetColumn(bScr, 0); hwGrid.Children.Add(bScr);
+                Grid.SetRow(bW,   0); Grid.SetColumn(bW,   2); hwGrid.Children.Add(bW);
+                Grid.SetRow(bB,   2); Grid.SetColumn(bB,   0); hwGrid.Children.Add(bB);
+                Grid.SetRow(bD,   2); Grid.SetColumn(bD,   2); hwGrid.Children.Add(bD);
+                sp.Children.Add(hwGrid);
+
+                // Sliders Card (Volume + Brightness)
+                StackPanel slCardSp = new StackPanel();
+                Grid volRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                volRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                volRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                UIElement vIco = VectorIcons.Create("Volume", 13, _t.Primary);
+                Grid.SetColumn(vIco, 0); volRow.Children.Add(vIco);
+                Slider sVol = new Slider { Minimum = 0, Maximum = Math.Max(1, _lastQs.VolumeMax), Value = _lastQs.VolumeCur, Style = UiFactory.BuildSlimSliderStyle(_t), VerticalAlignment = VerticalAlignment.Center };
+                sVol.PreviewMouseLeftButtonUp += delegate { _lastQs.VolumeCur = (int)Math.Round(sVol.Value); _qsSvc.SetVolume(_target, _lastQs.VolumeCur); };
+                Grid.SetColumn(sVol, 1); volRow.Children.Add(sVol);
+                slCardSp.Children.Add(volRow);
+
+                Grid briRow = new Grid();
+                briRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                briRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                UIElement bIco = VectorIcons.Create("ScreenOn", 13, _t.WarnAmber);
+                Grid.SetColumn(bIco, 0); briRow.Children.Add(bIco);
+                Slider sBri = new Slider { Minimum = 10, Maximum = 255, Value = Math.Max(10, _lastQs.Brightness), Style = UiFactory.BuildSlimSliderStyle(_t), VerticalAlignment = VerticalAlignment.Center };
+                sBri.PreviewMouseLeftButtonUp += delegate { _lastQs.Brightness = (int)Math.Round(sBri.Value); _qsSvc.SetBrightness(_target, _lastQs.Brightness); };
+                Grid.SetColumn(sBri, 1); briRow.Children.Add(sBri);
+                slCardSp.Children.Add(briRow);
+
+                sp.Children.Add(new Border
+                {
+                    Background = ThemeTokens.BrushOf(isGlass ? "#1CFFFFFF" : _t.SurfaceCont),
+                    BorderBrush = ThemeTokens.BrushOf(isGlass ? "#26FFFFFF" : _t.WinBorder2),
+                    BorderThickness = new Thickness(0.85),
+                    CornerRadius = new CornerRadius(isGlass ? 12 : 16),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 0, 0, 8),
+                    Child = slCardSp
+                });
+
+                // Audio Output Route + 1-Click Reset
+                sp.Children.Add(new TextBlock { Text = fa ? "مسیر پخش صدای DeX" : "DeX Audio Output Route", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 3) });
+                Grid audGrid = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+                for (int c = 0; c < 3; c++) { audGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); audGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) }); }
+                audGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                string[] routes = new string[] { "PC", "Phone", "Both" };
+                string[] rLbls = fa ? new string[] { "کامپیوتر", "گوشی", "هر دو" } : new string[] { "PC Audio", "Phone", "Both" };
+                for (int i = 0; i < 3; i++)
+                {
+                    string rKey = routes[i];
+                    bool act = (_cfg.AudioRoute == rKey);
+                    Button br = UiFactory.CreatePillButton(rLbls[i], act ? _t.PrimaryCont : _t.SurfaceHigh, act ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.8);
+                    br.Click += delegate
+                    {
+                        _cfg.AudioRoute = rKey;
+                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                        _sc.Stop(true);
+                        if (rKey != "Phone") StartWorkspaceAudioBridge();
+                        _morphSheet.Child = BuildQuickSettingsSheet();
+                    };
+                    Grid.SetColumn(br, i * 2); audGrid.Children.Add(br);
+                }
+                Button bAudReset = UiFactory.CreateIconButton("Refresh", 11.0, _t.Primary, _t.SurfaceHigh, 26, fa ? "ریست فوری پل صوتی" : "Reset Audio Bridge");
+                bAudReset.Click += delegate
+                {
                     _sc.Stop(true);
-                    if (rKey != "Phone") StartWorkspaceAudioBridge();
+                    if (_cfg.AudioRoute != "Phone") StartWorkspaceAudioBridge();
+                    ShowToast(fa ? "پل صوتی مجدداً راه‌اندازی شد" : "Audio bridge restarted", 2.0);
+                };
+                Grid.SetColumn(bAudReset, 6); audGrid.Children.Add(bAudReset);
+                sp.Children.Add(audGrid);
+
+                // Call Answer Route Selector (Phone vs PC via Bluetooth HFP)
+                sp.Children.Add(new TextBlock { Text = fa ? "شیوه پاسخ به تماس ورودی" : "Incoming Call Answer Route", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 3) });
+                Grid callGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+                callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+                callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                bool callPc = string.Equals(_cfg.CallAnswerMode, "PC", StringComparison.OrdinalIgnoreCase);
+                Button bCallPh = UiFactory.CreatePillButton(fa ? "روی گوشی" : "On Phone", !callPc ? _t.PrimaryCont : _t.SurfaceHigh, !callPc ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.7);
+                bCallPh.Click += delegate
+                {
+                    _cfg.CallAnswerMode = "Phone";
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ShowToast(fa ? "پاسخ تماس: روی گوشی" : "Call Answer: On Phone", 2.0);
                     _morphSheet.Child = BuildQuickSettingsSheet();
                 };
-                Grid.SetColumn(br, i * 2); audGrid.Children.Add(br);
+                Button bCallPc = UiFactory.CreatePillButton(fa ? "روی سیستم (HFP)" : "On PC (HFP)", callPc ? _t.PrimaryCont : _t.SurfaceHigh, callPc ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.7);
+                bCallPc.Click += delegate
+                {
+                    _cfg.CallAnswerMode = "PC";
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ShowToast(fa ? "پاسخ تماس: روی سیستم (بلوتوث HFP)" : "Call Answer: On PC (Bluetooth HFP)", 2.4);
+                    _morphSheet.Child = BuildQuickSettingsSheet();
+                };
+                Button bCallBt = UiFactory.CreatePillButton(fa ? "بلوتوث ↗" : "BT ↗", _t.SurfaceHigh, _t.Primary, 26, isGlass ? 9 : 13, 8.4);
+                bCallBt.Padding = new Thickness(8, 0, 8, 0);
+                bCallBt.ToolTip = fa ? "باز کردن تنظیمات بلوتوث ویندوز برای اتصال صدای دوطرفه تماس" : "Open Windows Bluetooth settings for HFP two-way call audio";
+                bCallBt.Click += delegate { CallRoutingService.OpenWindowsBluetoothSettings(); };
+                Grid.SetColumn(bCallPh, 0); Grid.SetColumn(bCallPc, 2); Grid.SetColumn(bCallBt, 4);
+                callGrid.Children.Add(bCallPh); callGrid.Children.Add(bCallPc); callGrid.Children.Add(bCallBt);
+                sp.Children.Add(callGrid);
+
+                // Quick Actions 2x2 Grid (SuperHub, Find My Phone, Widgets, Wallpaper)
+                Grid actGrid = new Grid();
+                actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                actGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                actGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
+                actGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                Button bHub = UiFactory.CreatePillButton((fa ? "سینی SuperHub (" : "SuperHub (") + SuperHubService.Count + ")", _t.PrimaryCont, _t.OnPrimaryCont, 28, isGlass ? 9 : 13, 8.9);
+                bHub.Click += delegate { ToggleSheet("SuperHub"); };
+                Button bRing = UiFactory.CreatePillButton(fa ? "پیدا کردن گوشی (زنگ)" : "Find My Phone (Ring)", _t.SurfaceHigh, _t.Primary, 28, isGlass ? 9 : 13, 8.9);
+                bRing.Click += delegate
+                {
+                    bool sent = _companion.IsConnected && _companion.SendFindMyPhone(true);
+                    if (!sent) _adb.RunShellAsync(_target, "cmd notification post -S bigtext -t 'Find My Phone' 'sf_ring' 'SyncFrame is ringing your phone' 2>/dev/null || true");
+                    ShowToast(fa ? "در حال به صدا درآوردن زنگ گوشی (۱۰ ثانیه)..." : "Ringing phone at full volume (10s)...", 3.0);
+                };
+                Button bWids = UiFactory.CreatePillButton(fa ? "ویجت‌ها و Link" : "Widgets & Link", _t.SurfaceHigh, _t.OnSurface, 28, isGlass ? 9 : 13, 8.9);
+                bWids.Click += delegate { ToggleSheet("Widgets"); };
+                Button bWp = UiFactory.CreatePillButton(fa ? "پس‌زمینه و نور" : "Wallpaper Studio", _t.SurfaceHigh, _t.OnSurface, 28, isGlass ? 9 : 13, 8.9);
+                bWp.Click += delegate { ToggleSheet("Wallpaper"); };
+
+                Grid.SetRow(bHub, 0);  Grid.SetColumn(bHub, 0);  actGrid.Children.Add(bHub);
+                Grid.SetRow(bRing, 0); Grid.SetColumn(bRing, 2); actGrid.Children.Add(bRing);
+                Grid.SetRow(bWids, 2); Grid.SetColumn(bWids, 0); actGrid.Children.Add(bWids);
+                Grid.SetRow(bWp, 2);   Grid.SetColumn(bWp, 2);   actGrid.Children.Add(bWp);
+                sp.Children.Add(actGrid);
             }
-            Button bAudReset = UiFactory.CreateIconButton("Refresh", 11.5, _t.Primary, _t.SurfaceHigh, 27, fa ? "ریست فوری پل صوتی" : "Reset Audio Bridge");
-            bAudReset.Click += delegate
+            else
             {
-                _sc.Stop(true);
-                if (_cfg.AudioRoute != "Phone") StartWorkspaceAudioBridge();
-                ShowToast(fa ? "پل صوتی مجدداً راه‌اندازی شد" : "Audio bridge restarted", 2.0);
-            };
-            Grid.SetColumn(bAudReset, 6); audGrid.Children.Add(bAudReset);
-            sp.Children.Add(audGrid);
+                // Tab 2: Workspace, Display Density, Keyboard & Toggles
+                sp.Children.Add(new TextBlock { Text = fa ? "پوسته ظاهری میزکار" : "Workspace Skin", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
+                Grid skinSeg = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                skinSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Button bSkGlass = UiFactory.CreatePillButton(fa ? "فراستی گلس" : "Frosty Glass", isGlass ? _t.PrimaryCont : _t.SurfaceHigh, isGlass ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
+                bSkGlass.Click += delegate { if (_cfg.Theme != "Glass") { _cfg.Theme = "Glass"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
+                Button bSkMat = UiFactory.CreatePillButton(fa ? "متریال ۳" : "Material 3", !isGlass ? _t.Primary : _t.SurfaceHigh, !isGlass ? _t.OnPrimary : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
+                bSkMat.Click += delegate { if (_cfg.Theme != "Material") { _cfg.Theme = "Material"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ApplySkinToWorkspace(); _morphSheet.Child = BuildQuickSettingsSheet(); } };
+                Grid.SetColumn(bSkGlass, 0); Grid.SetColumn(bSkMat, 2);
+                skinSeg.Children.Add(bSkGlass); skinSeg.Children.Add(bSkMat);
+                sp.Children.Add(skinSeg);
 
-            // Call Answer Route Selector (Phone vs PC via Bluetooth HFP)
-            sp.Children.Add(new TextBlock { Text = fa ? "شیوه پاسخ به تماس ورودی" : "Incoming Call Answer Route", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
-            Grid callGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
-            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
-            callGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            bool callPc = string.Equals(_cfg.CallAnswerMode, "PC", StringComparison.OrdinalIgnoreCase);
-            Button bCallPh = UiFactory.CreatePillButton(fa ? "روی گوشی" : "On Phone", !callPc ? _t.PrimaryCont : _t.SurfaceHigh, !callPc ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.9);
-            bCallPh.Click += delegate
-            {
-                _cfg.CallAnswerMode = "Phone";
-                ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                ShowToast(fa ? "پاسخ تماس: روی گوشی" : "Call Answer: On Phone", 2.0);
-                _morphSheet.Child = BuildQuickSettingsSheet();
-            };
-            Button bCallPc = UiFactory.CreatePillButton(fa ? "روی سیستم (HFP)" : "On PC (HFP)", callPc ? _t.PrimaryCont : _t.SurfaceHigh, callPc ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.9);
-            bCallPc.Click += delegate
-            {
-                _cfg.CallAnswerMode = "PC";
-                ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                ShowToast(fa ? "پاسخ تماس: روی سیستم (بلوتوث HFP)" : "Call Answer: On PC (Bluetooth HFP)", 2.4);
-                _morphSheet.Child = BuildQuickSettingsSheet();
-            };
-            Button bCallBt = UiFactory.CreatePillButton(fa ? "بلوتوث ↗" : "BT ↗", _t.SurfaceHigh, _t.Primary, 27, isGlass ? 9 : 13, 8.5);
-            bCallBt.Padding = new Thickness(8, 0, 8, 0);
-            bCallBt.ToolTip = fa ? "باز کردن تنظیمات بلوتوث ویندوز برای اتصال صدای دوطرفه تماس" : "Open Windows Bluetooth settings for HFP two-way call audio";
-            bCallBt.Click += delegate { CallRoutingService.OpenWindowsBluetoothSettings(); };
-            Grid.SetColumn(bCallPh, 0); Grid.SetColumn(bCallPc, 2); Grid.SetColumn(bCallBt, 4);
-            callGrid.Children.Add(bCallPh); callGrid.Children.Add(bCallPc); callGrid.Children.Add(bCallBt);
-            sp.Children.Add(callGrid);
+                sp.Children.Add(new TextBlock { Text = fa ? "مکان کپسول‌های تسک‌بار DeX" : "Floating Capsules Position", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
+                Grid posGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                posGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                posGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                posGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                bool isTop = string.Equals(_cfg.DexWorkspaceDockPos, "Top", StringComparison.OrdinalIgnoreCase);
+                Button bBot = UiFactory.CreatePillButton(fa ? "پایین صفحه" : "Bottom Dock", !isTop ? _t.PrimaryCont : _t.SurfaceHigh, !isTop ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
+                bBot.Click += delegate { _cfg.DexWorkspaceDockPos = "Bottom"; ConfigStore.SaveAtomic(_cfgPath, _cfg); CloseActiveSheet(); ApplyDockPosition(true); };
+                Button bTop = UiFactory.CreatePillButton(fa ? "بالای صفحه" : "Top Dock", isTop ? _t.PrimaryCont : _t.SurfaceHigh, isTop ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 9.0);
+                bTop.Click += delegate { _cfg.DexWorkspaceDockPos = "Top"; ConfigStore.SaveAtomic(_cfgPath, _cfg); CloseActiveSheet(); ApplyDockPosition(true); };
+                Grid.SetColumn(bBot, 0); Grid.SetColumn(bTop, 2);
+                posGrid.Children.Add(bBot); posGrid.Children.Add(bTop);
+                sp.Children.Add(posGrid);
 
-            sp.Children.Add(new TextBlock { Text = fa ? "حالت کیبورد و تغییر زبان (فارسی / انگلیسی)" : "Keyboard Mode & Language Switch", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
-            Grid kbGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
-            kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
-            kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            bool isUhid = !string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase);
-            Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (سوییچ زبان)" : "UHID (Auto Lang)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.7);
-            bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: UHID (تغییر زبان خودکار)" : "Keyboard: UHID (Auto Language Switch)", 2.2); _morphSheet.Child = BuildQuickSettingsSheet(); };
-            Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (متن مستقیم)" : "SDK (Direct Text)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 27, isGlass ? 9 : 13, 8.7);
-            bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
-            Button bKbFlip = UiFactory.CreatePillButton(fa ? "⇄ هم‌تراز" : "⇄ Align", _t.SurfaceHigh, _t.Primary, 27, isGlass ? 9 : 13, 8.6);
-            bKbFlip.Padding = new Thickness(8, 0, 8, 0);
-            bKbFlip.Margin = new Thickness(0, 0, 4, 0);
-            bKbFlip.ToolTip = fa ? "اگر زبان گوشی با ویندوز برعکس شد، یک بار کلیک کن تا هم‌تراز شوند" : "Flip Android keyboard once to align with Windows language";
-            bKbFlip.Click += delegate
-            {
-                _adb.RunShellAsync(_target, "input keyevent 204 2>/dev/null || true");
-                uint pTmp; int curWin = Win32Native.GetForegroundKeyboardLangId(out pTmp);
-                _androidKnownPersian = ((curWin & 0x3FF) == 0x29);
-                ShowToast(fa ? "⇄ زبان کیبورد گوشی با ویندوز هم‌تراز شد" : "⇄ Aligned phone keyboard with Windows", 2.2);
-            };
-            Button bKbPhone = UiFactory.CreatePillButton(fa ? "زبان ↗" : "Layouts ↗", _t.SurfaceHigh, _t.OnSurfaceVar, 27, isGlass ? 9 : 13, 8.4);
-            bKbPhone.Padding = new Thickness(7, 0, 7, 0);
-            bKbPhone.ToolTip = fa ? "تنظیمات زبان کیبورد فیزیکی اندروید" : "Android Physical Keyboard Layouts";
-            bKbPhone.Click += delegate
-            {
-                _adb.RunShellAsync(_target, "am start -a android.settings.HARD_KEYBOARD_SETTINGS 2>/dev/null || am start -a android.settings.INPUT_METHOD_SETTINGS 2>/dev/null || true");
-                ShowToast(fa ? "تنظیمات کیبورد فیزیکی روی گوشی باز شد" : "Opened Phone Physical Keyboard settings", 3.0);
-            };
-            StackPanel kbRightSp = new StackPanel { Orientation = Orientation.Horizontal };
-            kbRightSp.Children.Add(bKbFlip);
-            kbRightSp.Children.Add(bKbPhone);
-            Grid.SetColumn(bKbUhid, 0); Grid.SetColumn(bKbSdk, 2); Grid.SetColumn(kbRightSp, 4);
-            kbGrid.Children.Add(bKbUhid); kbGrid.Children.Add(bKbSdk); kbGrid.Children.Add(kbRightSp);
-            sp.Children.Add(kbGrid);
+                sp.Children.Add(new TextBlock { Text = fa ? "تراکم نمایش اپ‌ها (Desktop App DPI)" : "App Window Density (Desktop DPI)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
+                Grid dpiGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                int[] dpis = new int[] { 120, 140, 160, 200, 240 };
+                for (int c = 0; c < 5; c++) { dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); if (c < 4) dpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) }); }
+                for (int i = 0; i < 5; i++)
+                {
+                    int val = dpis[i];
+                    bool act = (_cfg.DexAppDpi == val);
+                    Button bd = UiFactory.CreatePillButton(val.ToString(), act ? _t.Primary : _t.SurfaceHigh, act ? _t.OnPrimary : _t.OnSurface, 26, isGlass ? 9 : 13, 8.7);
+                    bd.Padding = new Thickness(4, 0, 4, 0);
+                    bd.Click += delegate { _cfg.DexAppDpi = val; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast("App Density: " + val + " DPI", 1.8); _morphSheet.Child = BuildQuickSettingsSheet(); };
+                    Grid.SetColumn(bd, i * 2); dpiGrid.Children.Add(bd);
+                }
+                sp.Children.Add(dpiGrid);
 
-            CheckBox chkLockLayout = UiFactory.CreateToggleSwitch(_t, fa ? "قفل چیدمان دسکتاپ (جلوگیری از جابه‌جایی)" : "Lock Desktop Layout (Prevent Accidental Drag)", _cfg.DexLayoutLocked, true);
-            chkLockLayout.Margin = new Thickness(0, 0, 0, 4);
-            chkLockLayout.Click += delegate
-            {
-                _cfg.DexLayoutLocked = (chkLockLayout.IsChecked == true);
-                ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                ShowToast(_cfg.DexLayoutLocked ? (fa ? "چیدمان دسکتاپ قفل شد" : "Desktop layout locked") : (fa ? "چیدمان دسکتاپ باز شد" : "Desktop layout unlocked"), 2.0);
-            };
-            sp.Children.Add(chkLockLayout);
+                sp.Children.Add(new TextBlock { Text = fa ? "حالت کیبورد و تغییر زبان" : "Keyboard Mode & Language Switch", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 4) });
+                Grid kbGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+                kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+                kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                bool isUhid = !string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase);
+                Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (خودکار)" : "UHID (Auto)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
+                bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: UHID" : "Keyboard: UHID", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
+                Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (مستقیم)" : "SDK (Direct)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
+                bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigStore.SaveAtomic(_cfgPath, _cfg); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
+                Button bKbFlip = UiFactory.CreatePillButton(fa ? "⇄ هم‌تراز" : "⇄ Align", _t.SurfaceHigh, _t.Primary, 26, isGlass ? 9 : 13, 8.4);
+                bKbFlip.Padding = new Thickness(7, 0, 7, 0); bKbFlip.Margin = new Thickness(0, 0, 4, 0);
+                bKbFlip.Click += delegate
+                {
+                    _adb.RunShellAsync(_target, "input keyevent 204 2>/dev/null || true");
+                    uint pTmp; int curWin = Win32Native.GetForegroundKeyboardLangId(out pTmp);
+                    _androidKnownPersian = ((curWin & 0x3FF) == 0x29);
+                    ShowToast(fa ? "⇄ زبان کیبورد گوشی با ویندوز هم‌تراز شد" : "⇄ Aligned phone keyboard with Windows", 2.2);
+                };
+                Button bKbPhone = UiFactory.CreatePillButton(fa ? "زبان ↗" : "Layouts ↗", _t.SurfaceHigh, _t.OnSurfaceVar, 26, isGlass ? 9 : 13, 8.3);
+                bKbPhone.Padding = new Thickness(7, 0, 7, 0);
+                bKbPhone.Click += delegate
+                {
+                    _adb.RunShellAsync(_target, "am start -a android.settings.HARD_KEYBOARD_SETTINGS 2>/dev/null || am start -a android.settings.INPUT_METHOD_SETTINGS 2>/dev/null || true");
+                    ShowToast(fa ? "تنظیمات کیبورد فیزیکی روی گوشی باز شد" : "Opened Phone Physical Keyboard settings", 2.6);
+                };
+                StackPanel kbRightSp = new StackPanel { Orientation = Orientation.Horizontal };
+                kbRightSp.Children.Add(bKbFlip); kbRightSp.Children.Add(bKbPhone);
+                Grid.SetColumn(bKbUhid, 0); Grid.SetColumn(bKbSdk, 2); Grid.SetColumn(kbRightSp, 4);
+                kbGrid.Children.Add(bKbUhid); kbGrid.Children.Add(bKbSdk); kbGrid.Children.Add(kbRightSp);
+                sp.Children.Add(kbGrid);
 
-            CheckBox chkGamepad = UiFactory.CreateToggleSwitch(_t, fa ? "حالت گیمینگ: دسته بازی UHID (--gamepad=uhid)" : "Gaming Mode: PC Gamepad UHID (--gamepad=uhid)", _cfg.GamingGamepadUhid, true);
-            chkGamepad.Margin = new Thickness(0, 0, 0, 4);
-            chkGamepad.Click += delegate
-            {
-                _cfg.GamingGamepadUhid = (chkGamepad.IsChecked == true);
-                ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                ShowToast(_cfg.GamingGamepadUhid ? (fa ? "پشتیبانی دسته بازی UHID فعال شد" : "PC Gamepad UHID enabled") : (fa ? "دسته بازی UHID غیرفعال شد" : "PC Gamepad UHID disabled"), 2.2);
-            };
-            sp.Children.Add(chkGamepad);
+                CheckBox chkLockLayout = UiFactory.CreateToggleSwitch(_t, fa ? "قفل چیدمان دسکتاپ (جلوگیری از جابه‌جایی)" : "Lock Desktop Layout (Prevent Accidental Drag)", _cfg.DexLayoutLocked, true);
+                chkLockLayout.Margin = new Thickness(0, 0, 0, 4);
+                chkLockLayout.Click += delegate
+                {
+                    _cfg.DexLayoutLocked = (chkLockLayout.IsChecked == true);
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ShowToast(_cfg.DexLayoutLocked ? (fa ? "چیدمان دسکتاپ قفل شد" : "Desktop layout locked") : (fa ? "چیدمان دسکتاپ باز شد" : "Desktop layout unlocked"), 2.0);
+                };
+                sp.Children.Add(chkLockLayout);
 
-            CheckBox chkAutoHide = UiFactory.CreateToggleSwitch(_t, fa ? "مخفی شدن خودکار کپسول‌ها" : "Auto-Hide Floating Capsules", _cfg.DexTaskbarAutoHide, true);
-            chkAutoHide.Click += delegate
-            {
-                _cfg.DexTaskbarAutoHide = (chkAutoHide.IsChecked == true);
-                ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                if (!_cfg.DexTaskbarAutoHide) _dockOverlay.Visibility = Visibility.Visible;
-            };
-            sp.Children.Add(chkAutoHide);
+                CheckBox chkGamepad = UiFactory.CreateToggleSwitch(_t, fa ? "حالت گیمینگ: دسته بازی UHID (--gamepad=uhid)" : "Gaming Mode: PC Gamepad UHID (--gamepad=uhid)", _cfg.GamingGamepadUhid, true);
+                chkGamepad.Margin = new Thickness(0, 0, 0, 4);
+                chkGamepad.Click += delegate
+                {
+                    _cfg.GamingGamepadUhid = (chkGamepad.IsChecked == true);
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ShowToast(_cfg.GamingGamepadUhid ? (fa ? "پشتیبانی دسته بازی UHID فعال شد" : "PC Gamepad UHID enabled") : (fa ? "دسته بازی UHID غیرفعال شد" : "PC Gamepad UHID disabled"), 2.2);
+                };
+                sp.Children.Add(chkGamepad);
 
-            Grid p3Row = new Grid { Margin = new Thickness(0, 7, 0, 0) };
-            p3Row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            p3Row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-            p3Row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Button bHub = UiFactory.CreatePillButton((fa ? "سینی SuperHub (" : "SuperHub (") + SuperHubService.Count + ")", _t.PrimaryCont, _t.OnPrimaryCont, 29, isGlass ? 10 : 14, 9.0);
-            bHub.Click += delegate { ToggleSheet("SuperHub"); };
-            Button bRing = UiFactory.CreatePillButton(fa ? "پیدا کردن گوشی (زنگ)" : "Find My Phone (Ring)", _t.SurfaceHigh, _t.Primary, 29, isGlass ? 10 : 14, 9.0);
-            bRing.Click += delegate
-            {
-                bool sent = _companion.IsConnected && _companion.SendFindMyPhone(true);
-                if (!sent) _adb.RunShellAsync(_target, "cmd notification post -S bigtext -t 'Find My Phone' 'sf_ring' 'SyncFrame is ringing your phone' 2>/dev/null || true");
-                ShowToast(fa ? "در حال به صدا درآوردن زنگ گوشی (۱۰ ثانیه)..." : "Ringing phone at full volume (10s)...", 3.0);
-            };
-            Grid.SetColumn(bHub, 0); Grid.SetColumn(bRing, 2);
-            p3Row.Children.Add(bHub); p3Row.Children.Add(bRing);
-            sp.Children.Add(p3Row);
+                CheckBox chkAutoHide = UiFactory.CreateToggleSwitch(_t, fa ? "مخفی شدن خودکار کپسول‌ها" : "Auto-Hide Floating Capsules", _cfg.DexTaskbarAutoHide, true);
+                chkAutoHide.Click += delegate
+                {
+                    _cfg.DexTaskbarAutoHide = (chkAutoHide.IsChecked == true);
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    if (!_cfg.DexTaskbarAutoHide) _dockOverlay.Visibility = Visibility.Visible;
+                };
+                sp.Children.Add(chkAutoHide);
+            }
 
-            Grid quickLinks = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-            quickLinks.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            quickLinks.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-            quickLinks.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Button bWids = UiFactory.CreatePillButton(fa ? "ویجت‌ها و Link" : "Widgets & Link", _t.SurfaceHigh, _t.OnSurface, 29, isGlass ? 10 : 15, 9.1);
-            bWids.Click += delegate { ToggleSheet("Widgets"); };
-            Button bWp = UiFactory.CreatePillButton(fa ? "پس‌زمینه و نور" : "Wallpaper Studio", _t.SurfaceHigh, _t.OnSurface, 29, isGlass ? 10 : 15, 9.1);
-            bWp.Click += delegate { ToggleSheet("Wallpaper"); };
-            Grid.SetColumn(bWids, 0); Grid.SetColumn(bWp, 2);
-            quickLinks.Children.Add(bWids); quickLinks.Children.Add(bWp);
-            sp.Children.Add(quickLinks);
-            return sp;
+            root.Children.Add(new ScrollViewer { MaxHeight = 415, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp });
+            return root;
         }
 
         private UIElement BuildNotificationsAndCalendarSheet()
@@ -3097,7 +3173,7 @@ namespace SyncFrame.UI.Windows
                 _wallpaperLayer.Background = MakePresetBrush("#FF040710", ColorMath.SetAlpha(pHex, "CC"), ColorMath.SetAlpha(sHex, "AA"));
                 return;
             }
-            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) return;
+            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMaskFromCustomImage(wp); return; }
             _wallpaperLayer.Background = MakePresetBrush("#FF03050B", "#FF0F172A", "#FF1E293B");
         }
 

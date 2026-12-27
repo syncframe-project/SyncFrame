@@ -148,6 +148,7 @@ namespace SyncFrame.Core.Models
         public bool DexTaskbarAutoHide { get; set; }
         public bool GlobalMusicColorSync { get; set; }
         public bool DexGlassLightMotion { get; set; }
+        public bool DexGlassFloorReflection { get; set; }
         public double DexGlassLightIntensity { get; set; }
         public int DexGlassBlurRadius { get; set; }
         public bool DexLayoutLocked { get; set; }
@@ -221,6 +222,7 @@ namespace SyncFrame.Core.Models
             DexTaskbarAutoHide = false;
             GlobalMusicColorSync = true;
             DexGlassLightMotion = true;
+            DexGlassFloorReflection = true;
             DexGlassLightIntensity = 0.75;
             DexGlassBlurRadius = 24;
             DexLayoutLocked = false;

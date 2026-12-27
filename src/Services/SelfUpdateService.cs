@@ -141,10 +141,15 @@ namespace SyncFrame.Services
             sb.AppendLine(")");
             sb.AppendLine(":syncsrc");
             sb.AppendLine("echo Updating source files - preserving .git, screenshots, adb/scrcpy and settings...");
-            sb.AppendLine("for %%D in (src companion dev tests next-gen .github) do (");
+            sb.AppendLine("for %%D in (src companion dev tests next-gen .github packaging) do (");
             sb.AppendLine("  if exist \"%SRC%\\%%D\" robocopy \"%SRC%\\%%D\" \"%DST%\\%%D\" /MIR /NFL /NDL /NJH /NJS /NP >NUL");
             sb.AppendLine(")");
             sb.AppendLine("if exist \"%SRC%\\app\\assets\" robocopy \"%SRC%\\app\\assets\" \"%DST%\\app\\assets\" /MIR /NFL /NDL /NJH /NJS /NP >NUL");
+            sb.AppendLine("if exist \"%SRC%\\app\\plugins\" robocopy \"%SRC%\\app\\plugins\" \"%DST%\\app\\plugins\" /MIR /NFL /NDL /NJH /NJS /NP >NUL");
+            sb.AppendLine("if exist \"%SRC%\\docs\\RELEASE_SHOWCASE.md\" (");
+            sb.AppendLine("  if not exist \"%DST%\\docs\" mkdir \"%DST%\\docs\"");
+            sb.AppendLine("  copy /Y \"%SRC%\\docs\\RELEASE_SHOWCASE.md\" \"%DST%\\docs\\RELEASE_SHOWCASE.md\" >NUL");
+            sb.AppendLine(")");
             sb.AppendLine("if exist \"%SRC%\\app\\bin\\SyncFrameLink.apk\" (");
             sb.AppendLine("  if not exist \"%DST%\\app\\bin\" mkdir \"%DST%\\app\\bin\"");
             sb.AppendLine("  copy /Y \"%SRC%\\app\\bin\\SyncFrameLink.apk\" \"%DST%\\app\\bin\\SyncFrameLink.apk\" >NUL");

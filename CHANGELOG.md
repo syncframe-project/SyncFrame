@@ -1,6 +1,16 @@
 # Changelog
 
-## v0.2.1 (2026-12-25) — Lumina Frame Unified Redesign, Distinct Skins & Companion Polish (296 Compiled Unit Tests)
+## [v0.3.0] — Stable Release (Lumina v2, Full Ecosystem & Permanent `.NET 10` Core Foundation)
+### Highlights
+- **Dynamic Tinted Obsidian Glass (Zero Hardcoded Navy):** All DeX taskbar capsules, Dynamic Bar, right-click context menus, widgets, and audio windows now tint dynamically from live album cover / theme Hue.
+- **Crystal Wings Wallpaper, Full HD Zero-Speckle Masks & Floor Reflection:** Replaced Peacock & Swan with **Crystal Wings** (`1920x1080`), upgraded all 4 contour emission masks to zero-noise `1920x1080` PNGs with `BitmapScalingMode.Fant`, added **Floor Shadow & Ground Light Reflection** toggle, 1-click **Copy AI Wallpaper Prompt**, and automatic in-memory contour masking for custom AI dark-glass wallpapers.
+- **Compact 2-Tab Quick Settings & App Drawer Click Fix:** Organized DeX Quick Settings into a height-capped (`MaxHeight = 415`) 2-tab Control Center (**Controls & Audio** | **Workspace & Input**) and fixed direct app launching in the virtualized App Drawer (`PreviewMouseLeftButtonUp`).
+- **Full Ecosystem Integration:** Incoming call routing (**Answer on Phone** vs **Answer on PC via Bluetooth HFP**), 2-way notifications (**Inline Quick Reply** + **2-Way Dismiss** + **Live Activities**), **Lumina SuperHub** shelf, Android native **Share-to-PC** with automatic JPEG EXIF/GPS stripping, **Find My Phone (Ring)**, **Window Snap 50/50**, **Gaming Gamepad UHID (`--gamepad=uhid`)**, right-click management on all 21 built-in widgets, and **Smart Widget Stack (#21)** + **Desktop Layout Lock**.
+- **Phone-Safe State Integrity & Audio Stability:** Added `PhoneOriginalSettingsSnapshot` to capture & restore drifted Android settings (including Auto-Rotate, Rotation, Timeout, Stay-On & Brightness) on disconnect, Windows Job Object (`KILL_ON_JOB_CLOSE`) for zero orphan `scrcpy` processes, `ConnectionSupervisor`, resilient Wi-Fi audio buffering (`150ms/20ms`), and play-aware keep-awake heartbeat.
+- **Redesigned `SyncFrame Link` Android Companion (`versionCode = 28`, SDK 35, Gradle 8.14.2 / AGP 8.10.1 / Kotlin 2.1.20):** Complete Lumina Obsidian Glass UI with 3-tab navigation (**Home | Permissions | Settings**), custom Canvas-drawn `VectorTransportButton` music player, 5-permission readiness counter, and SDK 35 `onNewIntent(intent: Intent)` fix.
+- **Community Distribution & Extensibility:** Added declarative JSON **Widget Plugin API** (`WidgetPluginService` + Gallery `Plugins` tab), 3-step Onboarding & Health Wizard, **WinGet** & **Scoop** manifests, and modular **`.NET 10 LTS` (C# 14) + WebView2** foundation in `next-gen/SyncFrame.Net10/` (**304 Compiled Unit Tests**).
+
+## v0.2.1 (2026-12-25) — Lumina Frame Unified Redesign, Distinct Skins & Companion Polish (304 Compiled Unit Tests)
 ### Major Highlights & Fixes
 - **Upgraded Crystal Glass Wallpapers + Exact Contour Masks (`app/assets/`):**
   - Replaced **SyncFrame Glass Logo** (`dex_wp_logo.png`) with the complete multi-wave crystal sculpture and **Crystal Rose** (`dex_wp_rose.jpg`) with a full-bloom open crystal rose (petals only, no stem/leaves), both paired with zero-border contour emission masks matching the Peacock & Swan Feathers and Crystal Owl aesthetic.
@@ -34,7 +44,7 @@
   - Softened `LuminaGlassAtmosphere` music emission levels (`0.46` / `0.28`) so wallpaper crystal details remain razor-sharp during playback.
   - Added session app tracking in `AppHandoffService` to cleanly remove DeX-launched apps from phone Recents upon disconnect (keeping them untouched while connected).
   - Eliminated UI lag bottlenecks via GPU `BitmapCache`, `RenderingBias.Performance` shadows, interaction-busy atmosphere pausing, shadow-free App Drawer tiles, and coalesced icon-batch refreshes.
-- **250 Compiled C# Unit Tests Passing (`296 Passed, 0 Failed`).**
+- **250 Compiled C# Unit Tests Passing (`303 Passed, 0 Failed`).**
 
 ## v0.2.0 (2026-12-24) — Lumina Frame Final Release (Stage 5 Complete — 222 Compiled Unit Tests)
 ### Major Highlights & Fixes

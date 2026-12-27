@@ -30,6 +30,7 @@ namespace SyncFrame.Core.Bridge
     {
         public bool MusicSyncEnabled { get; set; }
         public bool GlassLightMotionEnabled { get; set; }
+        public bool FloorReflectionEnabled { get; set; }
         public string PrimaryHex { get; set; }
         public string SecondaryHex { get; set; }
         public string WallpaperKey { get; set; }
@@ -43,6 +44,7 @@ namespace SyncFrame.Core.Bridge
         {
             MusicSyncEnabled = true;
             GlassLightMotionEnabled = true;
+            FloorReflectionEnabled = true;
             PrimaryHex = "#FF38BDF8";
             SecondaryHex = "#FF8B5CF6";
             WallpaperKey = "DEFAULT";
@@ -107,7 +109,7 @@ namespace SyncFrame.Core.Bridge
         public WorkspaceStateSnapshot()
         {
             ProtocolVersion = "1.0";
-            AppVersion = "v0.3.0-p4";
+            AppVersion = "v0.3.0";
             ThemeSkin = "Glass";
             DeviceModel = "Android Device";
             ConnectionState = "Idle";

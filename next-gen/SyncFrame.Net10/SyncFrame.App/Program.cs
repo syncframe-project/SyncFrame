@@ -1,4 +1,4 @@
-﻿using System.Drawing;
+using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -8,7 +8,7 @@ using SyncFrame.Win32;
 namespace SyncFrame.App;
 
 /// <summary>
-/// SyncFrame v0.3.0-alpha (.NET 10 LTS + C# 14 + Microsoft.Web.WebView2).
+/// SyncFrame v0.3.0 (.NET 10 LTS + C# 14 + Microsoft.Web.WebView2).
 /// Phase 1 Permanent Host: couples zero-UI EventDrivenCoreEngine + Windows ProcessJobGuard
 /// directly to the GPU-accelerated Lumina v2 WebView2 interface with true backdrop-filter glass.
 /// </summary>

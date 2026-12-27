@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.syncframe.link"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.syncframe.link"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 26
-        versionName = "0.3.0-p4"
+        targetSdk = 35
+        versionCode = 28
+        versionName = "0.3.0"
     }
 
     signingConfigs {

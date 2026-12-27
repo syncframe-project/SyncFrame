@@ -170,7 +170,7 @@
         <div class="wp-grid" style="grid-template-columns:repeat(2,1fr)">
           <div class="wp-card" data-wp="dex_wp_logo.png" data-key="DEFAULT"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_logo.png')"></div><span>SyncFrame Glass</span></div>
           <div class="wp-card" data-wp="dex_wp_rose.jpg" data-key="GLASS_ROSE"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_rose.jpg')"></div><span>Crystal Rose</span></div>
-          <div class="wp-card" data-wp="dex_wp_feather.jpg" data-key="GLASS_FEATHER"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_feather.jpg')"></div><span>Peacock &amp; Swan</span></div>
+          <div class="wp-card" data-wp="dex_wp_feather.jpg" data-key="GLASS_FEATHER"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_feather.jpg')"></div><span>Crystal Wings</span></div>
           <div class="wp-card" data-wp="dex_wp_owl.jpg" data-key="GLASS_OWL"><div class="wp-thumb" style="background-image:url('../../../app/assets/dex_wp_owl.jpg')"></div><span>Crystal Owl</span></div>
         </div>
         <div style="font-size:11px;color:#b8c7e0">Test Live Album-Art Chromatic Mood:</div>

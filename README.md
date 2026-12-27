@@ -2,17 +2,17 @@
   <img src="app/assets/logo.png" width="132" alt="SyncFrame Logo" />
 </p>
 
-<h1 align="center">SyncFrame v0.2.1 — Lumina Frame Polish &amp; Companion Redesign</h1>
+<h1 align="center">SyncFrame v0.3.0 — Lumina Frame Polish &amp; Companion Redesign</h1>
 
 <p align="center">
   <strong>Zero-Install Android ↔ Windows Companion Suite — Glassmorphic &amp; Material 3 DeX Workspace, Real Phone Widgets, Optical Contour Music Lighting, Pro Audio Studio &amp; Adaptive SyncFrame Link Companion</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/syncframe-project/SyncFrame/releases"><img src="https://img.shields.io/badge/Version-v0.2.1-10B981" alt="v0.2.1" /></a>
-  <img src="https://img.shields.io/badge/Design-Lumina%20Frame%20v0.2.1-06B6D4" alt="Lumina Frame" />
+  <a href="https://github.com/syncframe-project/SyncFrame/releases"><img src="https://img.shields.io/badge/Version-v0.3.0-10B981" alt="v0.3.0" /></a>
+  <img src="https://img.shields.io/badge/Design-Lumina%20Frame%20v0.3.0-06B6D4" alt="Lumina Frame" />
   <img src="https://img.shields.io/badge/Core-Native%20C%23%20WPF%20%2B%20Kotlin-512BD4" alt="C# WPF + Kotlin" />
-  <img src="https://img.shields.io/badge/Tests-296%20Compiled%20Unit%20Tests-2563EB" alt="296 Tests" />
+  <img src="https://img.shields.io/badge/Tests-304%20Compiled%20Unit%20Tests-2563EB" alt="304 Tests" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT" />
 </p>
 
@@ -46,7 +46,7 @@
 
 ---
 
-## ✨ Highlights (`v0.2.1`)
+## ✨ Highlights (`v0.3.0`)
 
 * **4 Bespoke Crystal Dark-Glass Wallpapers + Exact Optical Contour Lighting:** Upgraded **Full-Wave SyncFrame Crystal Logo**, **Full-Bloom Crystal Rose**, **Peacock &amp; Swan Feathers**, and **Crystal Owl &amp; Feather** — each paired with a zero-border-bleed contour mask so live music colors flow natively through the glass lines.
 * **True Frosty Glass vs. Material 3 Expressive DeX Separation:** Taskbar capsules, Dynamic Island, Expanded Command Hub, App Drawer, Quick Settings, Right-Click Context Menus, and all 20 Lumina Widgets now render with distinct Frosty Glass vs. Material 3 geometry, surfaces, borders, and icon weights — switchable live right inside DeX Quick Settings or Launcher.
@@ -67,6 +67,6 @@
 
 ## 🚀 Build &amp; Release (Zero Visual Studio Required)
 
-1. **Compile `SyncFrame.exe` + Run All 296 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
+1. **Compile `SyncFrame.exe` + Run All 304 Unit Tests:** Double-click **`Build-SyncFrame.bat`**.
 2. **Build Portable GitHub Release ZIP + `SHA256SUMS.txt`:** Run `dev\Build-PortableZip.ps1` (upload both files to GitHub Releases to power the 1-Click Self-Updater).
 3. **Build Android Companion APK (`SyncFrameLink.apk`):** Push to GitHub → **Actions** → **Build SyncFrame Link Companion APK** → download **`SyncFrameLink-APK`** → place `SyncFrameLink.apk` inside `app\bin\`.

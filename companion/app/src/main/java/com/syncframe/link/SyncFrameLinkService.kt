@@ -415,7 +415,7 @@ class SyncFrameLinkService : Service() {
                 } catch (_: Throwable) { 23 }
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.3.0-p4")
+                    put("version", "0.3.0")
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())

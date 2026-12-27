@@ -72,6 +72,7 @@ namespace SyncFrame.Services
             _state.Chromatics.WallpaperDim = _cfg.DexWallpaperDim;
             _state.Chromatics.MusicSyncEnabled = _cfg.GlobalMusicColorSync;
             _state.Chromatics.GlassLightMotionEnabled = _cfg.DexGlassLightMotion;
+            _state.Chromatics.FloorReflectionEnabled = _cfg.DexGlassFloorReflection;
             _state.Chromatics.GlassLightIntensity = _cfg.DexGlassLightIntensity;
             _state.Chromatics.GlassBlurRadius = _cfg.DexGlassBlurRadius;
             _state.LayoutLocked = _cfg.DexLayoutLocked;
@@ -167,11 +168,13 @@ namespace SyncFrame.Services
                 {
                     if (obj.ContainsKey("music_sync")) _cfg.GlobalMusicColorSync = Convert.ToBoolean(obj["music_sync"]);
                     if (obj.ContainsKey("light_motion")) _cfg.DexGlassLightMotion = Convert.ToBoolean(obj["light_motion"]);
+                    if (obj.ContainsKey("floor_reflection")) _cfg.DexGlassFloorReflection = Convert.ToBoolean(obj["floor_reflection"]);
                     if (!string.IsNullOrEmpty(_cfgPath)) ConfigStore.SaveAtomic(_cfgPath, _cfg);
                     PublishState(delegate(WorkspaceStateSnapshot s)
                     {
                         s.Chromatics.MusicSyncEnabled = _cfg.GlobalMusicColorSync;
                         s.Chromatics.GlassLightMotionEnabled = _cfg.DexGlassLightMotion;
+                        s.Chromatics.FloorReflectionEnabled = _cfg.DexGlassFloorReflection;
                     });
                     res.Ok = true;
                     res.Message = "Chromatic options updated";

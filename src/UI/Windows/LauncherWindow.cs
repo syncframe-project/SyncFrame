@@ -355,6 +355,16 @@ namespace SyncFrame.UI.Windows
 
             body.Children.Add(cards);
 
+            TextBlock tMag, sMag;
+            Button cMagic = UiFactory.CreateModeCard(_t,
+                fa ? "موس جادویی، پرزنتر و کیبورد مجازی" : "Magic Mouse, Presenter & Keyboard",
+                fa ? "تاچ‌پد، ایرموس ژیروسکوپ، لیزر پوینتر و تایپ فارسی/انگلیسی روی سیستم (اختیاری)" : "Trackpad, Gyro Air Mouse, Laser Pointer & Virtual Keyboard (Opt-In)",
+                "Sparkles", "#FFA855F7", "OPT-IN", out tMag, out sMag);
+            cMagic.Margin = new Thickness(0, 8, 0, 0);
+            cMagic.MinHeight = 58;
+            cMagic.Click += delegate { GoMode("MagicInput"); };
+            body.Children.Add(cMagic);
+
             _txtStatus = new TextBlock
             {
                 Text = initialStatus ?? "",

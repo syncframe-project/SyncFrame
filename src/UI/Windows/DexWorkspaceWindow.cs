@@ -73,6 +73,9 @@ namespace SyncFrame.UI.Windows
         private Action<List<PhoneNotificationItem>> _compNotifsHandler;
         private Action<string, string> _compShareHandler;
         private Action _superHubChangedHandler;
+        private Action<bool> _winDragStateHandler;
+        private Action<Dictionary<string, object>> _dexMagicHandler;
+        private LaserOverlayWindow _dexLaserWin;
         private ConnectionSupervisor _supervisor;
         private Action<int> _unifiedVolHandler;
         private AudioStudioWindow _floatingAudioWin;
@@ -521,6 +524,15 @@ namespace SyncFrame.UI.Windows
                 catch { }
             };
 
+            _winDragStateHandler = delegate(bool isDragging)
+            {
+                if (_isClosed || _glassAtmosphere == null) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetInteractionBusy(isDragging || !string.IsNullOrEmpty(_openSheetTag));
+                }));
+            };
+            GlassWindowHelper.WindowDragStateChanged += _winDragStateHandler;
             Loaded += delegate
             {
                 RebuildDesktopCanvas(true);
@@ -627,6 +639,8 @@ namespace SyncFrame.UI.Windows
                 if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
                 if (_unifiedVolHandler != null) UnifiedVolumeService.VolumeChangedPercent -= _unifiedVolHandler;
                 if (_superHubChangedHandler != null) SuperHubService.ItemsChanged -= _superHubChangedHandler;
+                if (_winDragStateHandler != null) GlassWindowHelper.WindowDragStateChanged -= _winDragStateHandler;
+                if (_dexLaserWin != null) { try { _dexLaserWin.SetLaserState(false); _dexLaserWin.Close(); } catch { } _dexLaserWin = null; }
                 if (_glassAtmosphere != null) _glassAtmosphere.Dispose();
                 UnwireCompanionEvents();
                 _dynamicCenter.Dispose();
@@ -983,7 +997,35 @@ namespace SyncFrame.UI.Windows
             SuperHubService.ItemsChanged += _superHubChangedHandler;
             _companion.MonetAccentReceived += _compMonetHandler;
             _companion.NotificationsPushReceived += _compNotifsHandler;
+            _dexMagicHandler = delegate(Dictionary<string, object> evt)
+            {
+                if (_isClosed || !_cfg.MagicInputInDex || evt == null) return;
+                string kind = evt.ContainsKey("kind") ? (Convert.ToString(evt["kind"]) ?? "") : "";
+                if (kind == "move")
+                {
+                    double dx = evt.ContainsKey("dx") ? Convert.ToDouble(evt["dx"]) : 0.0;
+                    double dy = evt.ContainsKey("dy") ? Convert.ToDouble(evt["dy"]) : 0.0;
+                    MagicInputInjector.MoveRelative(dx, dy, _cfg.MagicSensitivity);
+                    if (_dexLaserWin != null && _dexLaserWin.IsLaserActive)
+                        Dispatcher.BeginInvoke(new Action(delegate { if (_dexLaserWin != null) _dexLaserWin.SetLaserState(true); }));
+                }
+                else if (kind == "click") MagicInputInjector.MouseButton(evt.ContainsKey("button") ? Convert.ToString(evt["button"]) : "left", evt.ContainsKey("action") ? Convert.ToString(evt["action"]) : "click");
+                else if (kind == "scroll") MagicInputInjector.MouseScroll(evt.ContainsKey("dy") ? Convert.ToInt32(evt["dy"]) : 0, evt.ContainsKey("dx") ? Convert.ToInt32(evt["dx"]) : 0);
+                else if (kind == "shortcut") MagicInputInjector.SendShortcut(evt.ContainsKey("name") ? Convert.ToString(evt["name"]) : "");
+                else if (kind == "text") MagicInputInjector.InjectUnicodeText(evt.ContainsKey("text") ? Convert.ToString(evt["text"]) : "");
+                else if (kind == "laser")
+                {
+                    bool on = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_isClosed) return;
+                        if (on && _dexLaserWin == null) _dexLaserWin = new LaserOverlayWindow(_cfg.MagicLaserColor);
+                        if (_dexLaserWin != null) _dexLaserWin.SetLaserState(on);
+                    }));
+                }
+            };
             _companion.ShareToPcReceived += _compShareHandler;
+            _companion.MagicInputReceived += _dexMagicHandler;
         }
 
         private void UnwireCompanionEvents()
@@ -1004,6 +1046,7 @@ namespace SyncFrame.UI.Windows
             if (_compMonetHandler != null) _companion.MonetAccentReceived -= _compMonetHandler;
             if (_compNotifsHandler != null) _companion.NotificationsPushReceived -= _compNotifsHandler;
             if (_compShareHandler != null) _companion.ShareToPcReceived -= _compShareHandler;
+            if (_dexMagicHandler != null) _companion.MagicInputReceived -= _dexMagicHandler;
         }
 
         // =========================================================================
@@ -1059,15 +1102,16 @@ namespace SyncFrame.UI.Windows
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string remoteDir = "/sdcard/Download/SyncFrame_Shared";
+                string remoteDir = CompanionBridgeService.SharedExtFilesDir;
                 _fileSvc.EnsureRemoteDirectory(_target, remoteDir);
                 string remotePath = remoteDir + "/" + fname;
                 string upErr;
                 bool ok = _fileSvc.UploadFile(_target, localFile, remoteDir, null, null, out upErr);
+                bool dispatched = ok && _companion.DispatchShareFileToApp(remotePath, targetPkg);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (_isClosed) return;
-                    if (ok && _companion.IsConnected && _companion.SendShareFileToApp(remotePath, targetPkg))
+                    if (dispatched)
                     {
                         ShowToast((fa ? "✓ آماده ارسال در " : "✓ Ready to send in ") + targetLbl, 2.6);
                     }
@@ -2594,6 +2638,40 @@ namespace SyncFrame.UI.Windows
                     ShowToast(_cfg.GamingGamepadUhid ? (fa ? "پشتیبانی دسته بازی UHID فعال شد" : "PC Gamepad UHID enabled") : (fa ? "دسته بازی UHID غیرفعال شد" : "PC Gamepad UHID disabled"), 2.2);
                 };
                 sp.Children.Add(chkGamepad);
+
+                if (isGlass)
+                {
+                    DockPanel frHdr = new DockPanel { Margin = new Thickness(2, 4, 2, 2) };
+                    TextBlock frPct = new TextBlock { Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.6, FontWeight = FontWeights.Bold };
+                    DockPanel.SetDock(frPct, Dock.Right);
+                    frHdr.Children.Add(frPct);
+                    frHdr.Children.Add(new TextBlock { Text = fa ? "میزان مات شدن فراستی گلس" : "Frosty Glass Opacity", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.6 });
+                    sp.Children.Add(frHdr);
+                    Slider sFrost = new Slider { Minimum = 0.15, Maximum = 1.0, Value = _cfg.DexGlassOpacity, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(0, 0, 0, 6) };
+                    sFrost.ValueChanged += delegate
+                    {
+                        _cfg.DexGlassOpacity = Math.Round(sFrost.Value, 2);
+                        frPct.Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%";
+                    };
+                    sFrost.PreviewMouseLeftButtonUp += delegate
+                    {
+                        ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassOpacity");
+                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                        ApplySkinToWorkspace();
+                    };
+                    sp.Children.Add(sFrost);
+                }
+
+                CheckBox chkMagicDex = UiFactory.CreateToggleSwitch(_t, fa ? "موس جادویی و پرزنتر در حالت DeX" : "Magic Mouse & Presenter in DeX", _cfg.MagicInputInDex, true);
+                chkMagicDex.Margin = new Thickness(0, 0, 0, 4);
+                chkMagicDex.Click += delegate
+                {
+                    _cfg.MagicInputInDex = (chkMagicDex.IsChecked == true);
+                    ConfigSyncManifest.MarkKeyUpdated(_cfg, "MagicInputInDex");
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    ShowToast(_cfg.MagicInputInDex ? (fa ? "موس جادویی در DeX فعال شد" : "Magic Input enabled in DeX") : (fa ? "موس جادویی در DeX غیرفعال شد" : "Magic Input disabled in DeX"), 2.0);
+                };
+                sp.Children.Add(chkMagicDex);
 
                 CheckBox chkAutoHide = UiFactory.CreateToggleSwitch(_t, fa ? "مخفی شدن خودکار کپسول‌ها" : "Auto-Hide Floating Capsules", _cfg.DexTaskbarAutoHide, true);
                 chkAutoHide.Click += delegate

@@ -15,7 +15,7 @@ namespace SyncFrame.UI
 {
     public static class Program
     {
-        public const string AppVersion = "v0.4.0-p1";
+        public const string AppVersion = "v0.4.0-p2";
 
         [STAThread]
         public static void Main()
@@ -156,6 +156,19 @@ namespace SyncFrame.UI
                                     GlobalChromaticSyncService.SetPlayingState(ms.IsPlaying);
                                 }
                             };
+                            compBridge.ConnectionChanged += delegate(bool connNow)
+                            {
+                                if (connNow) compBridge.SendConfigSyncHello(cfg);
+                            };
+                            compBridge.ConfigSyncReceived += delegate(System.Collections.Generic.Dictionary<string, object> entries)
+                            {
+                                int merged = ConfigSyncManifest.MergeIncoming(cfg, entries);
+                                if (merged > 0)
+                                {
+                                    ConfigStore.SaveAtomic(cfgPath, cfg);
+                                    AppLogger.Info("ConfigSync", "Merged " + merged + " newer setting(s) from SyncFrame Link phone companion");
+                                }
+                            };
                             compBridge.StartBridgeAndWakeCompanion();
                             // Capture phone original settings (Auto-Rotate, Timeout, Stay-On, Brightness) BEFORE launching any mode!
                             power.CaptureOriginalPhoneState(target);
@@ -217,6 +230,13 @@ namespace SyncFrame.UI
                             ShowModalSafe(audWin);
                             sc.Stop(true);
                             mode = audWin.NextAction;
+                        }
+                        else if (mode == "MagicInput")
+                        {
+                            fsm.Transition(SessionState.Active, "Magic Mouse & Presenter active", "MagicInput", DisconnectReason.None);
+                            MagicInputWindow magWin = new MagicInputWindow(AppVersion, cfgPath, cfg, target, adb);
+                            ShowModalSafe(magWin);
+                            mode = magWin.NextAction;
                         }
                         else
                         {

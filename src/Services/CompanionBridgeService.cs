@@ -66,8 +66,9 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 29;
+        public const int ExpectedCompanionVersionCode = 30;
         public const string CompanionPackage = "com.syncframe.link";
+        public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
         public static CompanionBridgeService Current { get; private set; }
@@ -146,6 +147,10 @@ namespace SyncFrame.Services
         public event Action<string> MonetAccentReceived;
         public event Action<List<PhoneNotificationItem>> NotificationsPushReceived;
         public event Action<string, string> ShareToPcReceived;
+        public event Action<Dictionary<string, object>> MagicInputReceived;
+        public event Action<Dictionary<string, byte[]>> ThumbnailBatchReceived;
+        public event Action<List<PhoneRecentPhotoItem>> RecentPhotosReceived;
+        public event Action<Dictionary<string, object>> ConfigSyncReceived;
         private bool _powerHooked = false;
 
         public CompanionBridgeService(AdbRunner adb, string target, string baseDir, bool setAsCurrent = true)
@@ -405,7 +410,7 @@ namespace SyncFrame.Services
                 {
                     SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "version", "0.4.0-p1" },
+                        { "version", "0.4.0-p2" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }
                     });
@@ -413,7 +418,7 @@ namespace SyncFrame.Services
                 if (_adb != null && !string.IsNullOrWhiteSpace(_target))
                 {
                     _adb.RunShellAsync(_target,
-                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-p1 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-p2 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
                 }
             }
             catch { }
@@ -690,6 +695,68 @@ namespace SyncFrame.Services
             return SendCommand("share_file_to_app", d);
         }
 
+        public bool DispatchShareFileToApp(string remotePath, string targetPkg = "")
+        {
+            if (string.IsNullOrWhiteSpace(remotePath) || _adb == null || string.IsNullOrWhiteSpace(_target)) return false;
+            try
+            {
+                string cleanRemote = remotePath.Trim();
+                string fileName = Path.GetFileName(cleanRemote);
+                if (string.IsNullOrWhiteSpace(fileName)) return false;
+                string safeName = fileName.Replace("'", "").Replace("\"", "").Replace(";", "").Replace("|", "");
+                if (string.IsNullOrWhiteSpace(safeName)) safeName = "shared_file.bin";
+
+                string stagedPath = SharedExtFilesDir + "/" + safeName;
+                if (!cleanRemote.StartsWith(SharedExtFilesDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    string srcEsc = cleanRemote.Replace("'", "'\\''");
+                    string dstEsc = stagedPath.Replace("'", "'\\''");
+                    AdbResult cpRes = _adb.Shell(_target, "mkdir -p '" + SharedExtFilesDir + "' && cp -f '" + srcEsc + "' '" + dstEsc + "'", 5000);
+                    if (!cpRes.Success)
+                    {
+                        return SendShareFileToApp(cleanRemote, targetPkg);
+                    }
+                }
+
+                string pkgArg = string.IsNullOrWhiteSpace(targetPkg) ? "" : (" --es target_pkg '" + targetPkg.Replace("'", "") + "'");
+                string amCmd = "am start -n " + CompanionPackage + "/.ShareDispatchActivity --es file_name '" + safeName + "'" + pkgArg + " 2>&1";
+                AdbResult ar = _adb.Shell(_target, amCmd, 3500);
+                if (ar.Success && (ar.Output == null || ar.Output.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0))
+                {
+                    return true;
+                }
+                return SendShareFileToApp(stagedPath, targetPkg);
+            }
+            catch
+            {
+                return SendShareFileToApp(remotePath, targetPkg);
+            }
+        }
+
+        public bool RequestThumbnailsBatch(List<string> remotePaths)
+        {
+            if (!_connected || remotePaths == null || remotePaths.Count == 0) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["paths"] = remotePaths.ToArray();
+            return SendCommand("get_thumbs_batch", d);
+        }
+
+        public bool RequestRecentPhotos(int maxCount = 24)
+        {
+            if (!_connected) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["max"] = Math.Max(6, Math.Min(48, maxCount));
+            return SendCommand("get_recent_photos", d);
+        }
+
+        public bool SendConfigSyncHello(AppConfig cfg)
+        {
+            if (!_connected || cfg == null) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["entries"] = ConfigSyncManifest.BuildSyncPayload(cfg);
+            return SendCommand("config_sync_hello", d);
+        }
+
         public bool SendFindMyPhone(bool start = true)
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
@@ -775,6 +842,83 @@ namespace SyncFrame.Services
                     if (_secureChannel.TryDecryptFrame(encData, out innerJson) && !string.IsNullOrEmpty(innerJson))
                     {
                         ProcessIncomingJson(innerJson);
+                    }
+                    return;
+                }
+                if (type == "magic_input")
+                {
+                    Action<Dictionary<string, object>> mh = MagicInputReceived;
+                    if (mh != null) { try { mh(obj); } catch { } }
+                    return;
+                }
+                if (type == "thumbs_batch")
+                {
+                    Dictionary<string, object> map = obj.ContainsKey("items") ? (obj["items"] as Dictionary<string, object>) : null;
+                    if (map != null && map.Count > 0)
+                    {
+                        Dictionary<string, byte[]> decoded = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+                        foreach (KeyValuePair<string, object> kv in map)
+                        {
+                            string b64 = Convert.ToString(kv.Value) ?? "";
+                            if (b64.Length < 48) continue;
+                            try
+                            {
+                                byte[] raw = Convert.FromBase64String(b64);
+                                if (raw.Length >= 48)
+                                {
+                                    ThumbnailCacheService.StoreThumbnailBytes(kv.Key, raw);
+                                    decoded[kv.Key] = raw;
+                                }
+                            }
+                            catch { }
+                        }
+                        if (decoded.Count > 0 && ThumbnailBatchReceived != null)
+                        {
+                            try { ThumbnailBatchReceived(decoded); } catch { }
+                        }
+                    }
+                    return;
+                }
+                if (type == "recent_photos")
+                {
+                    object[] arr = obj.ContainsKey("items") ? (obj["items"] as object[]) : null;
+                    if (arr != null)
+                    {
+                        List<PhoneRecentPhotoItem> list = new List<PhoneRecentPhotoItem>();
+                        for (int i = 0; i < arr.Length && list.Count < 36; i++)
+                        {
+                            Dictionary<string, object> it = arr[i] as Dictionary<string, object>;
+                            if (it == null) continue;
+                            string pth = it.ContainsKey("path") ? (Convert.ToString(it["path"]) ?? "") : "";
+                            string nm = it.ContainsKey("name") ? (Convert.ToString(it["name"]) ?? "") : "";
+                            long sz = 0;
+                            if (it.ContainsKey("size")) { try { sz = Convert.ToInt64(it["size"]); } catch { } }
+                            string b64 = it.ContainsKey("thumb") ? (Convert.ToString(it["thumb"]) ?? "") : "";
+                            byte[] tb = null;
+                            if (b64.Length >= 48)
+                            {
+                                try
+                                {
+                                    tb = Convert.FromBase64String(b64);
+                                    if (!string.IsNullOrEmpty(pth)) ThumbnailCacheService.StoreThumbnailBytes(pth, tb);
+                                }
+                                catch { }
+                            }
+                            if (!string.IsNullOrEmpty(pth))
+                            {
+                                list.Add(new PhoneRecentPhotoItem { Path = pth, Name = string.IsNullOrEmpty(nm) ? Path.GetFileName(pth) : nm, SizeBytes = sz, ThumbBytes = tb });
+                            }
+                        }
+                        if (RecentPhotosReceived != null) { try { RecentPhotosReceived(list); } catch { } }
+                    }
+                    return;
+                }
+                if (type == "config_sync_hello" || type == "config_patch")
+                {
+                    Dictionary<string, object> entries = obj.ContainsKey("entries") ? (obj["entries"] as Dictionary<string, object>) : null;
+                    if (entries != null && ConfigSyncReceived != null)
+                    {
+                        try { ConfigSyncReceived(entries); } catch { }
                     }
                     return;
                 }

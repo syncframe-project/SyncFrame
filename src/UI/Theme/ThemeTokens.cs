@@ -64,18 +64,30 @@ namespace SyncFrame.UI.Theme
                 // (ZERO hardcoded dark navy — warm covers yield warm smoked glass, emerald yields deep jade glass, etc.!)
                 double gs = Math.Min(0.32, s * 0.42);
                 double gsHigh = Math.Min(0.38, s * 0.48);
-                t.WinBg = ColorMath.HslToHex(h, gs, 0.09, "18");
-                t.WinBg2 = ColorMath.HslToHex(h, gs, 0.10, "24");
+                double frost = (cfg != null && cfg.DexGlassOpacity >= 0.15 && cfg.DexGlassOpacity <= 1.0) ? cfg.DexGlassOpacity : 0.50;
+                double delta = (frost - 0.50) * 2.0;
+                Func<int, string> scaleAlpha = delegate(int baseVal)
+                {
+                    int v = (delta >= 0.0)
+                        ? (int)Math.Round(baseVal + (235 - baseVal) * (delta * 0.72))
+                        : (int)Math.Round(baseVal * (1.0 + delta * 0.65));
+                    v = Math.Max(8, Math.Min(245, v));
+                    return v.ToString("X2");
+                };
+                string winA1 = Math.Abs(frost - 0.50) < 0.01 ? "18" : scaleAlpha(0x18);
+                string winA2 = Math.Abs(frost - 0.50) < 0.01 ? "24" : scaleAlpha(0x24);
+                t.WinBg = ColorMath.HslToHex(h, gs, 0.09, winA1);
+                t.WinBg2 = ColorMath.HslToHex(h, gs, 0.10, winA2);
                 t.WinBorder = "#7CFFFFFF";
                 t.WinBorder2 = "#38FFFFFF";
-                t.SurfaceLow = ColorMath.HslToHex(h, gs * 0.85, 0.06, "36");
-                t.SurfaceCont = ColorMath.HslToHex(h, gs, 0.11, "42");
-                t.SurfaceHigh = ColorMath.HslToHex(h, gsHigh, 0.16, "54");
-                t.SurfaceElevated = ColorMath.HslToHex(h, gs, 0.09, "A4");
-                t.SurfaceOverlay = ColorMath.HslToHex(h, gs, 0.08, "DC");
-                t.GlassCapsuleBg = ColorMath.HslToHex(h, gs, 0.08, "C6");
-                t.GlassSheetBg = ColorMath.HslToHex(h, gs, 0.07, "E2");
-                t.GlassWidgetBg = ColorMath.HslToHex(h, gs * 0.90, 0.08, "9E");
+                t.SurfaceLow = ColorMath.HslToHex(h, gs * 0.85, 0.06, Math.Abs(frost - 0.50) < 0.01 ? "36" : scaleAlpha(0x36));
+                t.SurfaceCont = ColorMath.HslToHex(h, gs, 0.11, Math.Abs(frost - 0.50) < 0.01 ? "42" : scaleAlpha(0x42));
+                t.SurfaceHigh = ColorMath.HslToHex(h, gsHigh, 0.16, Math.Abs(frost - 0.50) < 0.01 ? "54" : scaleAlpha(0x54));
+                t.SurfaceElevated = ColorMath.HslToHex(h, gs, 0.09, Math.Abs(frost - 0.50) < 0.01 ? "A4" : scaleAlpha(0xA4));
+                t.SurfaceOverlay = ColorMath.HslToHex(h, gs, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "DC" : scaleAlpha(0xDC));
+                t.GlassCapsuleBg = ColorMath.HslToHex(h, gs, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "C6" : scaleAlpha(0xC6));
+                t.GlassSheetBg = ColorMath.HslToHex(h, gs, 0.07, Math.Abs(frost - 0.50) < 0.01 ? "E2" : scaleAlpha(0xE2));
+                t.GlassWidgetBg = ColorMath.HslToHex(h, gs * 0.90, 0.08, Math.Abs(frost - 0.50) < 0.01 ? "9E" : scaleAlpha(0x9E));
                 t.LuminaRim = "#52FFFFFF";
                 t.Primary = ColorMath.HslToHex(h, Math.Min(0.98, s + 0.16), 0.77, "FF");
                 t.PrimaryBeam = ColorMath.HslToHex(h, Math.Min(1.0, s + 0.18), 0.82, "48");

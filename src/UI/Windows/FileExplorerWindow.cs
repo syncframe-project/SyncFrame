@@ -41,6 +41,14 @@ namespace SyncFrame.UI.Windows
         private Point _dragOutStart;
         private ListBoxItem _deferredSingleSelectItem = null;
         private readonly System.Windows.Threading.DispatcherTimer _dragProgTimer;
+        private Window _sharePopupWin;
+        private Window _quickLookWin;
+        private readonly Dictionary<string, Border> _thumbSlots = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+        private Action<Dictionary<string, byte[]>> _thumbBatchHandler;
+        private Action<List<PhoneRecentPhotoItem>> _recentPhotosHandler;
+        private Border _recentStripHost;
+        private WrapPanel _recentStripPanel;
+        private bool _showingRecentPhotos = false;
 
         public FileExplorerWindow(AppConfig cfg, string target, AdbFileSyncService sync, Func<List<ChildAppWindowInfo>> getOpenApps = null)
         {
@@ -50,6 +58,7 @@ namespace SyncFrame.UI.Windows
             _getOpenApps = getOpenApps;
             _t = ThemeTokens.FromConfig(cfg);
             _localSyncDir = Path.Combine(Win32Native.GetDownloadsPath(), "SyncFrameSync");
+            ThumbnailCacheService.ConfigureCacheDirectory(AppDomain.CurrentDomain.BaseDirectory);
             bool fa = (cfg.Lang == "FA");
 
             Title = "SyncFrame File Explorer";
@@ -108,6 +117,10 @@ namespace SyncFrame.UI.Windows
             bUp.Margin = new Thickness(0, 0, 5, 0);
             bUp.Click += delegate { GoUp(); };
             navRow.Children.Add(bUp);
+            Button btnPhotos = UiFactory.CreateIconButton("Photo", 13, _t.Primary, _t.SurfaceHigh, 28, fa ? "عکس‌های اخیر گوشی (پیش‌نمایش سریع)" : "Quick Recent Photos Strip");
+            btnPhotos.Margin = new Thickness(0, 0, 5, 0);
+            btnPhotos.Click += delegate { ToggleRecentPhotosStrip(); };
+            navRow.Children.Add(btnPhotos);
 
             string[,] quickDirs = new string[,] { { "SDCard", "/sdcard" }, { "Download", "/sdcard/Download" }, { "Camera", "/sdcard/DCIM/Camera" }, { "Music", "/sdcard/Music" } };
             for (int i = 0; i < quickDirs.GetLength(0); i++)
@@ -165,7 +178,26 @@ namespace SyncFrame.UI.Windows
             VirtualizingStackPanel.SetVirtualizationMode(_lstFiles, VirtualizationMode.Recycling);
             // Item double-click is handled cleanly on each ListBoxItem row below.
 
-            Border listWrap = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Margin = new Thickness(0, 0, 0, 8), Child = _lstFiles };
+            _recentStripPanel = new WrapPanel { Orientation = Orientation.Horizontal };
+            _recentStripHost = new Border
+            {
+                Visibility = Visibility.Collapsed,
+                Background = ThemeTokens.BrushOf(_t.SurfaceCont),
+                BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
+                BorderThickness = new Thickness(0.8),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(6, 5, 6, 5),
+                Margin = new Thickness(0, 0, 0, 6),
+                MaxHeight = 98,
+                Child = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _recentStripPanel }
+            };
+
+            DockPanel listDock = new DockPanel();
+            DockPanel.SetDock(_recentStripHost, Dock.Top);
+            listDock.Children.Add(_recentStripHost);
+            listDock.Children.Add(_lstFiles);
+
+            Border listWrap = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Margin = new Thickness(0, 0, 0, 8), Child = listDock };
             Grid.SetRow(listWrap, 3);
             root.Children.Add(listWrap);
 
@@ -404,10 +436,35 @@ namespace SyncFrame.UI.Windows
                     _txtStatus.Text = fa ? "✓ انتقال فایل به ویندوز کامل شد!" : "✓ Drag-out transfer to Windows complete!";
                 }
             };
+            PreviewKeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key == System.Windows.Input.Key.Space && !(_txtSearch.IsKeyboardFocused))
+                {
+                    List<PhoneFileEntry> sel = GetSelectedEntries();
+                    if (sel.Count > 0 && !sel[0].IsDirectory && ThumbnailCacheService.IsImageFileName(sel[0].Name))
+                    {
+                        e.Handled = true;
+                        OpenQuickLookImage(sel[0]);
+                    }
+                }
+                else if (e.Key == System.Windows.Input.Key.Escape)
+                {
+                    CloseSharePopup();
+                    CloseQuickLook();
+                }
+            };
+
             Closed += delegate
             {
                 _isClosed = true;
+                CloseSharePopup();
+                CloseQuickLook();
                 if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
+                if (CompanionBridgeService.Current != null)
+                {
+                    if (_thumbBatchHandler != null) CompanionBridgeService.Current.ThumbnailBatchReceived -= _thumbBatchHandler;
+                    if (_recentPhotosHandler != null) CompanionBridgeService.Current.RecentPhotosReceived -= _recentPhotosHandler;
+                }
                 _dragProgTimer.Stop();
             };
 
@@ -423,6 +480,13 @@ namespace SyncFrame.UI.Windows
                     _prgTransfer.Foreground = ThemeTokens.BrushOf(_t.Primary);
                 };
                 GlobalChromaticSyncService.PaletteChanged += _chromaticHandler;
+                _thumbBatchHandler = OnThumbBatchArrived;
+                _recentPhotosHandler = OnRecentPhotosArrived;
+                if (CompanionBridgeService.Current != null)
+                {
+                    CompanionBridgeService.Current.ThumbnailBatchReceived += _thumbBatchHandler;
+                    CompanionBridgeService.Current.RecentPhotosReceived += _recentPhotosHandler;
+                }
                 _dragProgTimer.Start(); Navigate("/sdcard");
             };
         }
@@ -457,18 +521,55 @@ namespace SyncFrame.UI.Windows
         private void RenderEntries()
         {
             _lstFiles.Items.Clear();
+            _thumbSlots.Clear();
+            ThumbnailCacheService.ClearInFlight();
             string q = (_txtSearch.Text ?? "").Trim().ToLowerInvariant();
+            List<string> missingThumbs = new List<string>();
+
             for (int i = 0; i < _entries.Count; i++)
             {
                 PhoneFileEntry it = _entries[i];
                 if (q.Length > 0 && it.Name.ToLowerInvariant().IndexOf(q) < 0) continue;
 
+                bool isImg = !it.IsDirectory && ThumbnailCacheService.IsImageFileName(it.Name);
                 Grid row = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(isImg ? 34 : 26) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-                row.Children.Add(new TextBlock { Text = it.IsDirectory ? "📁" : "📄", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+
+                if (isImg)
+                {
+                    Border thumbBox = new Border
+                    {
+                        Width = 28, Height = 28, CornerRadius = new CornerRadius(7),
+                        Background = ThemeTokens.BrushOf(_t.SurfaceHigh),
+                        BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
+                        BorderThickness = new Thickness(0.6),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        ClipToBounds = true
+                    };
+                    System.Windows.Media.Imaging.BitmapSource cached = ThumbnailCacheService.TryGetCached(it.FullPath);
+                    if (cached != null)
+                    {
+                        ImageBrush ib = new ImageBrush { ImageSource = cached, Stretch = Stretch.UniformToFill };
+                        if (ib.CanFreeze) ib.Freeze();
+                        thumbBox.Background = ib;
+                    }
+                    else
+                    {
+                        thumbBox.Child = VectorIcons.Create("Photo", 13, _t.Primary);
+                        if (missingThumbs.Count < 24 && ThumbnailCacheService.MarkInFlightIfNeeded(it.FullPath))
+                            missingThumbs.Add(it.FullPath);
+                    }
+                    _thumbSlots[it.FullPath] = thumbBox;
+                    row.Children.Add(thumbBox);
+                }
+                else
+                {
+                    row.Children.Add(VectorIcons.Create(it.IsDirectory ? "Folder" : "Notes", 14, it.IsDirectory ? _t.Primary : _t.OnSurfaceVar));
+                }
                 TextBlock nm = new TextBlock { Text = it.Name, Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 10.8, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(nm, 1); row.Children.Add(nm);
                 TextBlock sz = new TextBlock { Text = it.SizeText, Foreground = ThemeTokens.BrushOf(it.IsDirectory ? _t.Primary : _t.OnSurfaceVar), FontSize = 9.2, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
@@ -499,13 +600,163 @@ namespace SyncFrame.UI.Windows
                 };
                 _lstFiles.Items.Add(lbi);
             }
+
+            if (missingThumbs.Count > 0 && CompanionBridgeService.Current != null && CompanionBridgeService.Current.IsConnected)
+            {
+                CompanionBridgeService.Current.RequestThumbnailsBatch(missingThumbs);
+            }
+        }
+
+        private void OnThumbBatchArrived(Dictionary<string, byte[]> decoded)
+        {
+            if (_isClosed || decoded == null || decoded.Count == 0) return;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_isClosed) return;
+                foreach (KeyValuePair<string, byte[]> kv in decoded)
+                {
+                    Border slot;
+                    if (_thumbSlots.TryGetValue(kv.Key, out slot) && slot != null)
+                    {
+                        System.Windows.Media.Imaging.BitmapSource bmp = ThumbnailCacheService.TryGetCached(kv.Key);
+                        if (bmp != null)
+                        {
+                            slot.Child = null;
+                            ImageBrush ib = new ImageBrush { ImageSource = bmp, Stretch = Stretch.UniformToFill };
+                            if (ib.CanFreeze) ib.Freeze();
+                            slot.Background = ib;
+                        }
+                    }
+                }
+            }));
+        }
+
+        private void ToggleRecentPhotosStrip()
+        {
+            _showingRecentPhotos = !_showingRecentPhotos;
+            _recentStripHost.Visibility = _showingRecentPhotos ? Visibility.Visible : Visibility.Collapsed;
+            if (_showingRecentPhotos && CompanionBridgeService.Current != null && CompanionBridgeService.Current.IsConnected)
+            {
+                _recentStripPanel.Children.Clear();
+                _recentStripPanel.Children.Add(new TextBlock { Text = (_cfg.Lang == "FA") ? "در حال دریافت عکس‌های اخیر..." : "Loading recent photos...", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.0, Margin = new Thickness(6) });
+                CompanionBridgeService.Current.RequestRecentPhotos(20);
+            }
+        }
+
+        private void OnRecentPhotosArrived(List<PhoneRecentPhotoItem> photos)
+        {
+            if (_isClosed || photos == null) return;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_isClosed) return;
+                _recentStripPanel.Children.Clear();
+                for (int i = 0; i < photos.Count; i++)
+                {
+                    PhoneRecentPhotoItem p = photos[i];
+                    Border card = new Border
+                    {
+                        Width = 64, Height = 64, CornerRadius = new CornerRadius(10),
+                        Margin = new Thickness(3), Background = ThemeTokens.BrushOf(_t.SurfaceHigh),
+                        BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2), BorderThickness = new Thickness(0.8),
+                        Cursor = System.Windows.Input.Cursors.Hand, ToolTip = p.Name, ClipToBounds = true
+                    };
+                    System.Windows.Media.Imaging.BitmapSource bmp = ThumbnailCacheService.TryGetCached(p.Path);
+                    if (bmp != null)
+                    {
+                        ImageBrush ib = new ImageBrush { ImageSource = bmp, Stretch = Stretch.UniformToFill };
+                        if (ib.CanFreeze) ib.Freeze();
+                        card.Background = ib;
+                    }
+                    PhoneRecentPhotoItem cap = p;
+                    card.MouseLeftButtonUp += delegate
+                    {
+                        PhoneFileEntry entry = new PhoneFileEntry { Name = cap.Name, FullPath = cap.Path, SizeBytes = cap.SizeBytes, IsDirectory = false };
+                        OpenQuickLookImage(entry);
+                    };
+                    _recentStripPanel.Children.Add(card);
+                }
+            }));
+        }
+
+        private void OpenQuickLookImage(PhoneFileEntry file)
+        {
+            CloseQuickLook();
+            if (file == null || file.IsDirectory) return;
+            bool fa = (_cfg.Lang == "FA");
+            _txtStatus.Text = (fa ? "پیش‌نمایش تصویر: " : "Quick Look: ") + file.Name;
+
+            Image imgView = new Image { MaxWidth = 520, MaxHeight = 390, Stretch = Stretch.Uniform };
+            System.Windows.Media.Imaging.BitmapSource thumb = ThumbnailCacheService.TryGetCached(file.FullPath);
+            if (thumb != null) imgView.Source = thumb;
+
+            StackPanel sp = new StackPanel { FlowDirection = AppStrings.Dir(_cfg.Lang) };
+            DockPanel hdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            Button bCls = UiFactory.CreateIconButton("Close", 10, _t.OnErrCont, _t.ErrCont, 24);
+            bCls.Click += delegate { CloseQuickLook(); };
+            DockPanel.SetDock(bCls, Dock.Right);
+            hdr.Children.Add(bCls);
+            hdr.Children.Add(new TextBlock { Text = file.Name + "  (" + file.SizeText + ")", Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 11.0, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            sp.Children.Add(hdr);
+            sp.Children.Add(new Border { CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = Brushes.Black, Child = imgView });
+
+            Window ql = new Window
+            {
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                WindowStyle = WindowStyle.None, AllowsTransparency = true,
+                Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
+                Tag = "NoEntranceAnim", FontFamily = new FontFamily("Segoe UI, Tahoma")
+            };
+            ql.Content = UiFactory.CreateHighContrastPopupShell(_t, new Thickness(12), sp, 18.0);
+            ql.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Escape || e.Key == System.Windows.Input.Key.Space) CloseQuickLook(); };
+            ql.Deactivated += delegate { CloseQuickLook(); };
+            _quickLookWin = ql;
+            ql.Show();
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string tmpDir = Path.Combine(Path.GetTempPath(), "SyncFrame_QuickLook");
+                    if (!Directory.Exists(tmpDir)) Directory.CreateDirectory(tmpDir);
+                    string tmpPath = Path.Combine(tmpDir, file.Name);
+                    string err;
+                    if (_sync.DownloadFile(_target, file.FullPath, tmpPath, file.SizeBytes, delegate { return _quickLookWin != ql; }, null, out err) && File.Exists(tmpPath))
+                    {
+                        byte[] raw = File.ReadAllBytes(tmpPath);
+                        System.Windows.Media.Imaging.BitmapSource full = ThumbnailCacheService.DecodeFrozenThumb(raw, 720);
+                        if (full != null)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (_quickLookWin == ql) imgView.Source = full;
+                            }));
+                        }
+                    }
+                }
+                catch { }
+            });
+        }
+
+        private void CloseQuickLook()
+        {
+            if (_quickLookWin != null) { Window w = _quickLookWin; _quickLookWin = null; try { w.Close(); } catch { } }
+        }
+
+        private void CloseSharePopup()
+        {
+            if (_sharePopupWin != null) { Window w = _sharePopupWin; _sharePopupWin = null; try { w.Close(); } catch { } }
         }
 
         private void OpenShareMenuForPhoneFile(PhoneFileEntry file, Button anchor)
         {
             if (file == null || file.IsDirectory) return;
+            CloseSharePopup();
             bool fa = (_cfg.Lang == "FA");
-            ContextMenu cm = new ContextMenu();
+
+            StackPanel sp = new StackPanel { Width = 278, FlowDirection = AppStrings.Dir(_cfg.Lang) };
+            sp.Children.Add(UiFactory.CreateMenuHeader(_t, "Share", fa ? "اشتراک‌گذاری فایل" : "Share File", file.Name));
 
             List<ChildAppWindowInfo> openApps = (_getOpenApps != null) ? _getOpenApps() : null;
             if (openApps != null && openApps.Count > 0)
@@ -513,39 +764,77 @@ namespace SyncFrame.UI.Windows
                 for (int i = 0; i < openApps.Count && i < 5; i++)
                 {
                     ChildAppWindowInfo app = openApps[i];
-                    MenuItem miApp = new MenuItem { Header = (fa ? "ارسال مستقیم به " : "Send directly to ") + app.Label };
                     string pkg = app.PackageName;
                     string lbl = app.Label;
-                    miApp.Click += delegate { ShareRemotePathToAndroidApp(file.FullPath, pkg, lbl); };
-                    cm.Items.Add(miApp);
+                    sp.Children.Add(UiFactory.CreateMenuItemButton(_t, "Share", (fa ? "ارسال مستقیم به " : "Send directly to ") + lbl, delegate
+                    {
+                        CloseSharePopup();
+                        ShareRemotePathToAndroidApp(file.FullPath, pkg, lbl);
+                    }, fa ? "باز" : "Open"));
                 }
-                cm.Items.Add(new Separator());
+                sp.Children.Add(UiFactory.CreateMenuDivider(_t));
             }
 
-            MenuItem miChooser = new MenuItem { Header = fa ? "اشتراک‌گذاری در اپ‌های گوشی (تلگرام، واتساپ، ...)" : "Share via Phone Apps (Telegram, WhatsApp, ...)" };
-            miChooser.Click += delegate { ShareRemotePathToAndroidApp(file.FullPath, "", fa ? "منوی اشتراک" : "Share Sheet"); };
-            cm.Items.Add(miChooser);
+            sp.Children.Add(UiFactory.CreateMenuItemButton(_t, "Apps", fa ? "اشتراک‌گذاری در اپ‌های گوشی (تلگرام، واتساپ...)" : "Share via Phone Apps (Telegram, WhatsApp...)", delegate
+            {
+                CloseSharePopup();
+                ShareRemotePathToAndroidApp(file.FullPath, "", fa ? "منوی اشتراک" : "Share Sheet");
+            }));
 
-            MenuItem miCopyPc = new MenuItem { Header = fa ? "کپی فایل برای ارسال در ویندوز (Ctrl+V)" : "Copy File to Windows Clipboard (Ctrl+V)" };
-            miCopyPc.Click += delegate { DownloadAndCopyToPcClipboardAsync(file); };
-            cm.Items.Add(miCopyPc);
+            if (ThumbnailCacheService.IsImageFileName(file.Name))
+            {
+                sp.Children.Add(UiFactory.CreateMenuItemButton(_t, "Photo", fa ? "پیش‌نمایش سریع تصویر (Space)" : "Quick Look Preview (Space)", delegate
+                {
+                    CloseSharePopup();
+                    OpenQuickLookImage(file);
+                }, "Space"));
+            }
 
-            cm.PlacementTarget = anchor;
-            cm.IsOpen = true;
+            sp.Children.Add(UiFactory.CreateMenuItemButton(_t, "Clipboard", fa ? "کپی فایل در کلیپ‌بورد ویندوز (Ctrl+V)" : "Copy File to Windows Clipboard (Ctrl+V)", delegate
+            {
+                CloseSharePopup();
+                DownloadAndCopyToPcClipboardAsync(file);
+            }, "Ctrl+V"));
+
+            double popRad = _t.IsGlass ? 18.0 : 22.0;
+            Border shell = UiFactory.CreateHighContrastPopupShell(_t, new Thickness(9, 8, 9, 8), sp, popRad);
+            Window pop = new Window
+            {
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStyle = WindowStyle.None, AllowsTransparency = true,
+                Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
+                Tag = "NoEntranceAnim", FontFamily = new FontFamily("Segoe UI, Tahoma"),
+                Content = shell
+            };
+            Point pt = anchor.PointToScreen(new Point(0, anchor.ActualHeight + 4));
+            PresentationSource ps = PresentationSource.FromVisual(this);
+            double sx = (ps != null && ps.CompositionTarget != null) ? ps.CompositionTarget.TransformFromDevice.M11 : 1.0;
+            double sy = (ps != null && ps.CompositionTarget != null) ? ps.CompositionTarget.TransformFromDevice.M22 : 1.0;
+            pop.Left = Math.Max(8, Math.Min(SystemParameters.WorkArea.Right - 304, pt.X * sx - 240));
+            pop.Top = Math.Max(8, Math.Min(SystemParameters.WorkArea.Bottom - 260, pt.Y * sy));
+            pop.Loaded += delegate { LuminaMotion.AnimateMenuOpen(shell, 8.0, 175); };
+            pop.Deactivated += delegate { CloseSharePopup(); };
+            pop.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Escape) CloseSharePopup(); };
+            _sharePopupWin = pop;
+            pop.Show();
         }
 
         private void ShareRemotePathToAndroidApp(string remotePath, string targetPkg, string appLabel)
         {
             bool fa = (_cfg.Lang == "FA");
-            CompanionBridgeService comp = CompanionBridgeService.Current;
-            if (comp != null && comp.IsConnected && comp.SendShareFileToApp(remotePath, targetPkg))
+            _txtStatus.Text = (fa ? "در حال باز کردن اشتراک‌گذاری در " : "Dispatching share to ") + appLabel + "...";
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                _txtStatus.Text = fa ? ("✓ درخواست اشتراک‌گذاری به " + appLabel + " ارسال شد") : ("✓ Shared to " + appLabel);
-            }
-            else
-            {
-                _txtStatus.Text = fa ? "برای اشتراک‌گذاری مستقیم، اپ SyncFrame Link روی گوشی متصل باشد." : "Connect SyncFrame Link on phone for 1-click app sharing.";
-            }
+                CompanionBridgeService comp = CompanionBridgeService.Current;
+                bool ok = (comp != null && comp.DispatchShareFileToApp(remotePath, targetPkg));
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    _txtStatus.Text = ok
+                        ? (fa ? ("✓ فایل در " + appLabel + " برای ارسال باز شد") : ("✓ Opened share sheet in " + appLabel))
+                        : (fa ? "برای اشتراک‌گذاری مستقیم، اپ SyncFrame Link روی گوشی نصب و متصل باشد." : "Install & connect SyncFrame Link on phone for 1-click app sharing.");
+                }));
+            });
         }
 
         private void DownloadAndCopyToPcClipboardAsync(PhoneFileEntry file)
@@ -599,7 +888,7 @@ namespace SyncFrame.UI.Windows
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string remoteDir = "/sdcard/Download/SyncFrame_Shared";
+                string remoteDir = CompanionBridgeService.SharedExtFilesDir;
                 _sync.EnsureRemoteDirectory(_target, remoteDir);
                 string remotePath = remoteDir + "/" + fname;
                 string upErr;

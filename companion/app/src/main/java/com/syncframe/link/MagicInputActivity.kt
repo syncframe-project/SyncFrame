@@ -1,0 +1,417 @@
+package com.syncframe.link
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Locale
+
+class MagicInputActivity : Activity(), SensorEventListener {
+
+    private var isFa: Boolean = false
+    private var activeTab: Int = 0
+
+    private lateinit var tabTrackpad: TextView
+    private lateinit var tabPresenter: TextView
+    private lateinit var tabKeyboard: TextView
+    private lateinit var paneTrackpad: LinearLayout
+    private lateinit var panePresenter: LinearLayout
+    private lateinit var paneKeyboard: LinearLayout
+
+    private var sensorManager: SensorManager? = null
+    private var gyroSensor: Sensor? = null
+    private var gyroClutchHeld: Boolean = false
+    private var laserActive: Boolean = false
+    private var timerRunning: Boolean = false
+    private var timerElapsedSec: Int = 0
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private lateinit var timerTxt: TextView
+    private lateinit var laserBtn: TextView
+    private lateinit var clutchBtn: TextView
+
+    private var lastX: Float = 0f
+    private var lastY: Float = 0f
+    private var downTimeMs: Long = 0L
+    private var totalMoveDist: Float = 0f
+    private var maxPointerCount: Int = 0
+
+    private val colAccent = Color.parseColor("#38BDF8")
+    private val colPurple = Color.parseColor("#A855F7")
+    private val colOnAccent = Color.parseColor("#05070C")
+    private val colGlassFill = Color.parseColor("#16FFFFFF")
+    private val colGlassStroke = Color.parseColor("#2EFFFFFF")
+    private val colText = Color.parseColor("#F8FAFC")
+    private val colMuted = Color.parseColor("#A1A8B8")
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpf(v: Float): Float = v * resources.displayMetrics.density
+    private fun tr(en: String, fa: String): String = if (isFa) fa else en
+
+    private val timerTick = object : Runnable {
+        override fun run() {
+            if (!timerRunning) return
+            timerElapsedSec++
+            val mins = timerElapsedSec / 60
+            val secs = timerElapsedSec % 60
+            timerTxt.text = String.format(Locale.US, "%02d:%02d", mins, secs)
+            if (timerElapsedSec > 0 && timerElapsedSec % 300 == 0) vibrateGentle(60L)
+            uiHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
+        val savedLang = prefs.getString(SyncFrameLinkService.PREF_LANG, null)
+        isFa = when (savedLang) {
+            "FA" -> true
+            "EN" -> false
+            else -> Locale.getDefault().language.equals("fa", ignoreCase = true)
+        }
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        buildUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gyroSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(this)
+        if (laserActive) {
+            laserActive = false
+            SyncFrameLinkService.sendMagicLaser(false)
+        }
+        timerRunning = false
+        uiHandler.removeCallbacks(timerTick)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val volSlides = ConfigSyncStore.getBool(this, "MagicVolumeSlides", true)
+        if (volSlides && activeTab == 1) {
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                SyncFrameLinkService.sendMagicShortcut("slide_prev")
+                vibrateGentle(22L)
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                SyncFrameLinkService.sendMagicShortcut("slide_next")
+                vibrateGentle(22L)
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (!gyroClutchHeld || event == null || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
+        val rawDx = -event.values[2] * 26.0
+        val rawDy = -event.values[0] * 26.0
+        if (kotlin.math.abs(rawDx) < 0.7 && kotlin.math.abs(rawDy) < 0.7) return
+        SyncFrameLinkService.sendMagicMove(rawDx, rawDy)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    private fun vibrateGentle(ms: Long) {
+        try {
+            @Suppress("DEPRECATION")
+            val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(ms)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#050608"), Color.parseColor("#0B0D13"), Color.parseColor("#050608"))
+            )
+            setPadding(dp(16), dp(36), dp(16), dp(20))
+            layoutDirection = if (isFa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
+            text = tr("Magic Mouse & Presenter", "موس جادویی و پرزنتر")
+            textSize = 17.5f; setTypeface(null, Typeface.BOLD); setTextColor(colText)
+        })
+        titleCol.addView(TextView(this).apply {
+            text = if (SyncFrameLinkService.isConnected) tr("Connected to SyncFrame PC", "متصل به SyncFrame کامپیوتر") else tr("Connect PC first for live control", "برای کنترل زنده به PC متصل شوید")
+            textSize = 11f; setTextColor(colMuted)
+        })
+        hdr.addView(titleCol)
+
+        val closeBtn = TextView(this).apply {
+            text = tr("Close", "بستن"); textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FB7185")); setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(Color.parseColor("#24FB7185")) }
+            setOnClickListener { finish() }
+        }
+        hdr.addView(closeBtn)
+        root.addView(hdr)
+
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { cornerRadius = dpf(16f); setColor(Color.parseColor("#10FFFFFF")); setStroke(dp(1), colGlassStroke) }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+        }
+        tabTrackpad = makeTab(tr("Trackpad", "تاچ‌پد")) { selectTab(0) }
+        tabPresenter = makeTab(tr("Presenter", "پرزنتر")) { selectTab(1) }
+        tabKeyboard = makeTab(tr("Keyboard", "کیبورد")) { selectTab(2) }
+        tabs.addView(tabTrackpad); tabs.addView(tabPresenter); tabs.addView(tabKeyboard)
+        root.addView(tabs)
+
+        // PANE 0: TRACKPAD
+        paneTrackpad = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val padSurface = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { cornerRadius = dpf(24f); setColor(colGlassFill); setStroke(dp(1), Color.parseColor("#4438BDF8")) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) }
+        }
+        padSurface.addView(TextView(this).apply {
+            text = tr("Precision Trackpad\n1-Finger Move / Tap = Left Click\n2-Finger Tap = Right Click • 2-Finger Drag = Scroll",
+                "تاچ‌پد لمسی دقیق\nتک‌انگشتی = حرکت / کلیک چپ\nدو انگشتی = کلیک راست و اسکرول روان")
+            textSize = 12.2f; gravity = Gravity.CENTER; setTextColor(colMuted); setPadding(dp(20), dp(20), dp(20), dp(20))
+        })
+        padSurface.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = ev.x; lastY = ev.y; downTimeMs = System.currentTimeMillis(); totalMoveDist = 0f; maxPointerCount = 1 }
+                MotionEvent.ACTION_POINTER_DOWN -> { maxPointerCount = maxOf(maxPointerCount, ev.pointerCount) }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.x - lastX; val dy = ev.y - lastY; lastX = ev.x; lastY = ev.y
+                    totalMoveDist += kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    if (ev.pointerCount >= 2) {
+                        val scrollY = (-dy * 2.2f).toInt()
+                        if (kotlin.math.abs(scrollY) >= 4) SyncFrameLinkService.sendMagicScroll(scrollY, 0)
+                    } else {
+                        SyncFrameLinkService.sendMagicMove(dx * 1.45, dy * 1.45)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dur = System.currentTimeMillis() - downTimeMs
+                    if (dur < 240L && totalMoveDist < dp(12)) {
+                        if (maxPointerCount >= 2) SyncFrameLinkService.sendMagicClick("right", "click")
+                        else SyncFrameLinkService.sendMagicClick("left", "click")
+                        vibrateGentle(15L)
+                    }
+                }
+            }
+            true
+        }
+        paneTrackpad.addView(padSurface)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56))
+        }
+        btnRow.addView(makeActionBtn(tr("Left Click", "کلیک چپ"), colGlassFill, colText) { SyncFrameLinkService.sendMagicClick("left", "click"); vibrateGentle(16L) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(6) })
+        btnRow.addView(makeActionBtn(tr("Right Click", "کلیک راست"), colGlassFill, colText) { SyncFrameLinkService.sendMagicClick("right", "click"); vibrateGentle(16L) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(6) })
+        paneTrackpad.addView(btnRow)
+        root.addView(paneTrackpad)
+
+        // PANE 1: PRO PRESENTER & AIR MOUSE
+        panePresenter = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val timerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { cornerRadius = dpf(18f); setColor(colGlassFill); setStroke(dp(1), colGlassStroke) }
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        timerTxt = TextView(this).apply {
+            text = "00:00"; textSize = 24f; setTypeface(null, Typeface.BOLD); setTextColor(colAccent)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val bTimerToggle = makePillBtn(tr("Start Timer", "شروع تایمر"), colAccent, colOnAccent) {
+            timerRunning = !timerRunning
+            if (timerRunning) uiHandler.postDelayed(timerTick, 1000L) else uiHandler.removeCallbacks(timerTick)
+        }
+        val bTimerReset = makePillBtn(tr("Reset", "ریست"), Color.parseColor("#1EFFFFFF"), colText) {
+            timerRunning = false; uiHandler.removeCallbacks(timerTick); timerElapsedSec = 0; timerTxt.text = "00:00"
+        }
+        timerCard.addView(timerTxt)
+        timerCard.addView(bTimerToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        timerCard.addView(bTimerReset)
+        panePresenter.addView(timerCard)
+
+        val slideRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(130)).apply { bottomMargin = dp(10) }
+        }
+        slideRow.addView(makeActionBtn(tr("◀  Prev Slide", "◀  اسلاید قبل"), colGlassFill, colText) { SyncFrameLinkService.sendMagicShortcut("slide_prev"); vibrateGentle(22L) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(6) })
+        slideRow.addView(makeActionBtn(tr("Next Slide  ▶", "اسلاید بعد  ▶"), colAccent, colOnAccent) { SyncFrameLinkService.sendMagicShortcut("slide_next"); vibrateGentle(22L) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.35f).apply { marginStart = dp(6) })
+        panePresenter.addView(slideRow)
+
+        clutchBtn = TextView(this).apply {
+            text = tr("Hold to Move Air Mouse (Gyroscope)", "نگه دارید برای حرکت موس هوایی (ژیروسکوپ)")
+            textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(colText)
+            background = GradientDrawable().apply { cornerRadius = dpf(20f); setColor(Color.parseColor("#2A8B5CF6")); setStroke(dp(1), colPurple) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(96)).apply { bottomMargin = dp(10) }
+            setOnTouchListener { _, ev ->
+                when (ev.action) {
+                    MotionEvent.ACTION_DOWN -> { gyroClutchHeld = true; vibrateGentle(20L); alpha = 0.85f }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { gyroClutchHeld = false; alpha = 1.0f }
+                }
+                true
+            }
+        }
+        panePresenter.addView(clutchBtn)
+
+        val toolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56))
+        }
+        laserBtn = makeActionBtn(tr("Laser: Off", "لیزر: خاموش"), colGlassFill, colText) {
+            laserActive = !laserActive
+            SyncFrameLinkService.sendMagicLaser(laserActive)
+            laserBtn.text = if (laserActive) tr("Laser: ON", "لیزر: روشن") else tr("Laser: Off", "لیزر: خاموش")
+            vibrateGentle(20L)
+        }
+        toolRow.addView(laserBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(5) })
+        toolRow.addView(makeActionBtn(tr("Blackout (B)", "صفحه سیاه"), colGlassFill, colText) { SyncFrameLinkService.sendMagicShortcut("blackout") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(5) })
+        toolRow.addView(makeActionBtn(tr("Start (F5)", "شروع (F5)"), colGlassFill, colAccent) { SyncFrameLinkService.sendMagicShortcut("f5") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        panePresenter.addView(toolRow)
+        root.addView(panePresenter)
+
+        // PANE 2: VIRTUAL KEYBOARD
+        paneKeyboard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val inputBox = EditText(this).apply {
+            hint = tr("Type Persian/English text or use phone voice dictation...", "متن فارسی یا انگلیسی بنویس (یا از میکروفون کیبورد گوشی برای تایپ صوتی استفاده کن)...")
+            setHintTextColor(colMuted); setTextColor(colText); textSize = 14.5f; minLines = 3; gravity = Gravity.TOP
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dpf(18f); setColor(colGlassFill); setStroke(dp(1), colGlassStroke) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        paneKeyboard.addView(inputBox)
+
+        val kbSendRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(12) }
+        }
+        kbSendRow.addView(makeActionBtn(tr("Send Text to PC", "ارسال متن به ویندوز"), colAccent, colOnAccent) {
+            val txt = inputBox.text?.toString() ?: ""
+            if (txt.isNotEmpty()) { SyncFrameLinkService.sendMagicText(txt); inputBox.setText(""); vibrateGentle(18L) }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f).apply { marginEnd = dp(6) })
+        kbSendRow.addView(makeActionBtn("Enter ↵", colGlassFill, colText) { SyncFrameLinkService.sendMagicShortcut("enter") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.7f).apply { marginEnd = dp(6) })
+        kbSendRow.addView(makeActionBtn("⌫", colGlassFill, colText) { SyncFrameLinkService.sendMagicShortcut("backspace") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.55f))
+        paneKeyboard.addView(kbSendRow)
+
+        val scRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(6) }
+        }
+        for ((lbl, cmd) in listOf("Ctrl+C" to "copy", "Ctrl+V" to "paste", "Ctrl+Z" to "undo", "Alt+Tab" to "alt_tab")) {
+            scRow1.addView(makeActionBtn(lbl, colGlassFill, colText) { SyncFrameLinkService.sendMagicShortcut(cmd) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(4) })
+        }
+        paneKeyboard.addView(scRow1)
+
+        val scRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+        }
+        for ((lbl, cmd) in listOf("Esc" to "esc", "Win+D" to "win_d", "◀" to "left", "▲" to "up", "▼" to "down", "▶" to "right")) {
+            scRow2.addView(makeActionBtn(lbl, colGlassFill, colText) { SyncFrameLinkService.sendMagicShortcut(cmd) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(4) })
+        }
+        paneKeyboard.addView(scRow2)
+        root.addView(paneKeyboard)
+
+        selectTab(0)
+        setContentView(root)
+    }
+
+    private fun selectTab(idx: Int) {
+        activeTab = idx
+        paneTrackpad.visibility = if (idx == 0) View.VISIBLE else View.GONE
+        panePresenter.visibility = if (idx == 1) View.VISIBLE else View.GONE
+        paneKeyboard.visibility = if (idx == 2) View.VISIBLE else View.GONE
+        styleTab(tabTrackpad, idx == 0)
+        styleTab(tabPresenter, idx == 1)
+        styleTab(tabKeyboard, idx == 2)
+    }
+
+    private fun makeTab(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label; textSize = 12f; gravity = Gravity.CENTER; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun styleTab(tv: TextView, active: Boolean) {
+        tv.setTextColor(if (active) colOnAccent else colMuted)
+        tv.background = GradientDrawable().apply { cornerRadius = dpf(12f); setColor(if (active) colAccent else Color.TRANSPARENT) }
+    }
+
+    private fun makeActionBtn(label: String, bgColor: Int, txtColor: Int, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label; textSize = 12.6f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(txtColor)
+            background = GradientDrawable().apply { cornerRadius = dpf(16f); setColor(bgColor); setStroke(dp(1), colGlassStroke) }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makePillBtn(label: String, bgColor: Int, txtColor: Int, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label; textSize = 11.4f; setTypeface(null, Typeface.BOLD); setTextColor(txtColor)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = GradientDrawable().apply { cornerRadius = dpf(12f); setColor(bgColor) }
+            setOnClickListener { onClick() }
+        }
+    }
+}

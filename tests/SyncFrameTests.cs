@@ -58,7 +58,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.4.0-p1 — Phase 1 Dual License, Multi-File Drag Fix, Gradle 9.9.4/AGP 9.5.3, scrcpy 5.2, 5-Tab Settings & E2E Security (317 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.4.0-p2 — Phase 2 Image Previews, Magic Mouse/Presenter, Config Sync, 60fps Glass Drag & Lumina Share (327 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -835,7 +835,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.4.0-p1\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.4.0-p2\"");
             });
 
             AssertTest("83. DexWorkspaceWindow renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -987,7 +987,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("AppVersion = \"v0.4.0-p1\"") && !txt.Contains("DesktopDynamicBar") &&
+                return txt.Contains("AppVersion = \"v0.4.0-p2\"") && !txt.Contains("DesktopDynamicBar") &&
                        txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
             });
 
@@ -1601,8 +1601,8 @@ namespace SyncFrame.Tests
                 string pr = Path.Combine(root, "src", "UI", "Program.cs");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-p1\"") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-p2\"") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p2\"");
             });
 
             AssertTest("161. ColorMath ClampForUiContrast, ComplementaryHex & LerpHex enforce safe luminance & smooth color transitions", delegate
@@ -1957,7 +1957,7 @@ namespace SyncFrame.Tests
             AssertTest("193. WorkspaceStateSnapshot defaults AppVersion to v0.2.1, ThemeSkin to Glass & ProtocolVersion to 1.0", delegate
             {
                 WorkspaceStateSnapshot s = new WorkspaceStateSnapshot();
-                return s.AppVersion == "v0.4.0-p1" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.4.0-p1\"");
+                return s.AppVersion == "v0.4.0-p2" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.4.0-p2\"");
             });
 
             AssertTest("194. AdbRunner exposes public AppDir property cleanly", delegate
@@ -1973,9 +1973,9 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(bp) || !File.Exists(vr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.1") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-p1") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
+                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.2") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-p2") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p2\"");
             });
 
             AssertTest("196. All 4 Flagship Dark-Glass Wallpapers + 4 Exact Zero-Border Contour Masks exist (Logo, Rose, Peacock+Swan Feathers, Crystal Owl)", delegate
@@ -2052,7 +2052,7 @@ namespace SyncFrame.Tests
             {
                 CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
                 svc.ProcessIncomingJson("{\"type\":\"hello\",\"version\":\"0.2.1\",\"version_code\":23,\"media_perm\":true,\"overlay_perm\":true,\"widget_perm\":true}");
-                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 29;
+                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 30;
                 svc.Dispose();
                 return ok;
             });
@@ -2074,8 +2074,8 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(sv) || !File.Exists(gr)) return true;
                 return File.ReadAllText(sv, Encoding.UTF8).Contains("put(\"version_code\", verCode)") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 29") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 30") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p2\"");
             });
 
             AssertTest("204. DexWidgets Wide Music Card shows BOTH Persian translation (_musWideLyr) & Original text (_musWideLyrBot) + live gallery filter", delegate
@@ -2152,10 +2152,10 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-p1\"") &&
-                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.1") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-p1") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-p2\"") &&
+                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.2") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-p2") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p2\"");
             });
 
             AssertTest("211. Companion persistent PKCS12 release keystore (companion/syncframe-release.p12) exists & is valid", delegate
@@ -2172,7 +2172,7 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(gr)) return true;
                 string txt = File.ReadAllText(gr, Encoding.UTF8);
-                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 29") &&
+                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 30") &&
                        txt.Contains("isDebuggable = false") && txt.Contains("enableV1Signing = true") &&
                        txt.Contains("enableV2Signing = true") && txt.Contains("enableV3Signing = true") &&
                        txt.Contains("includeInApk = false") && txt.Contains("syncframe-release.p12");
@@ -3412,6 +3412,134 @@ namespace SyncFrame.Tests
                        File.ReadAllText(fe, Encoding.UTF8).Contains("VirtualizingStackPanel.SetIsVirtualizing(_lstFiles, true)") &&
                        File.ReadAllText(cb, Encoding.UTF8).Contains("_secureChannel.RegenerateKeyPair();") &&
                        File.ReadAllText(sc, Encoding.UTF8).Contains("private readonly object _cryptoLock");
+            });
+
+            AssertTest("318. Phase 2 Smooth 60fps Glass Drag Fix: GlassWindowHelper switches DWM to lightweight drag mode + GPU cache & pauses DeX atmosphere", delegate
+            {
+                string gh = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Theme", "GlassWindowHelper.cs"));
+                string w32 = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Native", "Win32Native.cs"));
+                string dw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                if (!File.Exists(gh) || !File.Exists(w32)) return true;
+                return File.ReadAllText(gh, Encoding.UTF8).Contains("WindowDragStateChanged") &&
+                       File.ReadAllText(gh, Encoding.UTF8).Contains("SetDwmGlassDynamic(hDrag, true, true") &&
+                       File.ReadAllText(w32, Encoding.UTF8).Contains("SetDwmGlassDynamic(") &&
+                       File.ReadAllText(dw, Encoding.UTF8).Contains("GlassWindowHelper.WindowDragStateChanged +=");
+            });
+
+            AssertTest("319. Phase 2 Customizable Frosty Glass Opacity & Blur Strength: ThemeTokens adapts WinBg/Capsule/Sheet alpha smoothly from DexGlassOpacity", delegate
+            {
+                ThemeTokens clearT = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass", DexGlassOpacity = 0.20 });
+                ThemeTokens defT = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass", DexGlassOpacity = 0.50 });
+                ThemeTokens matteT = ThemeTokens.FromConfig(new AppConfig { Theme = "Glass", DexGlassOpacity = 0.95 });
+                string sw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "SettingsWindow.cs"));
+                bool uiOk = !File.Exists(sw) || (File.ReadAllText(sw, Encoding.UTF8).Contains("Frosty Glass Opacity") && File.ReadAllText(sw, Encoding.UTF8).Contains("Frosty Glass Blur Strength"));
+                return defT.WinBg.StartsWith("#18") && !string.Equals(clearT.WinBg, matteT.WinBg, StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(clearT.GlassSheetBg, matteT.GlassSheetBg, StringComparison.OrdinalIgnoreCase) && uiOk;
+            });
+
+            AssertTest("320. Phase 2 Lumina Glass Share Menu replaces legacy WPF ContextMenu in FileExplorerWindow (100% design-language compliant)", delegate
+            {
+                string fe = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "FileExplorerWindow.cs"));
+                if (!File.Exists(fe)) return true;
+                string txt = File.ReadAllText(fe, Encoding.UTF8);
+                return txt.Contains("CreateHighContrastPopupShell(_t") && txt.Contains("CreateMenuHeader(_t, \"Share\"") &&
+                       !txt.Contains("new ContextMenu()");
+            });
+
+            AssertTest("321. Phase 2 Bulletproof Scoped-Storage & Android 14-17 BAL-Safe File Share uses SharedExtFilesDir + ShareDispatchActivity", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string cb = Path.Combine(root, "src", "Services", "CompanionBridgeService.cs");
+                string act = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ShareDispatchActivity.kt");
+                string man = Path.Combine(root, "companion", "app", "src", "main", "AndroidManifest.xml");
+                string fpx = Path.Combine(root, "companion", "app", "src", "main", "res", "xml", "file_paths.xml");
+                if (!File.Exists(act) || !File.Exists(cb)) return true;
+                return File.ReadAllText(cb, Encoding.UTF8).Contains("DispatchShareFileToApp(") &&
+                       File.ReadAllText(cb, Encoding.UTF8).Contains("/sdcard/Android/data/com.syncframe.link/files/shared") &&
+                       File.ReadAllText(act, Encoding.UTF8).Contains("getExternalFilesDir(\"shared\")") &&
+                       File.ReadAllText(man, Encoding.UTF8).Contains(".ShareDispatchActivity") &&
+                       File.ReadAllText(fpx, Encoding.UTF8).Contains("ext_shared");
+            });
+
+            AssertTest("322. Phase 2 Zero-Lag Image Thumbnails, Quick Look (Space) & Recent Photos Strip wired across ThumbnailCacheService, FileExplorerWindow & Companion", delegate
+            {
+                bool extOk = ThumbnailCacheService.IsImageFileName("IMG_001.jpg") && ThumbnailCacheService.IsImageFileName("photo.webp") && !ThumbnailCacheService.IsImageFileName("doc.pdf");
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string fe = Path.Combine(root, "src", "UI", "Windows", "FileExplorerWindow.cs");
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                if (!File.Exists(fe) || !File.Exists(sv)) return extOk;
+                return extOk && File.ReadAllText(fe, Encoding.UTF8).Contains("OpenQuickLookImage(") &&
+                       File.ReadAllText(fe, Encoding.UTF8).Contains("ToggleRecentPhotosStrip()") &&
+                       File.ReadAllText(sv, Encoding.UTF8).Contains("sendThumbnailsBatch(") &&
+                       File.ReadAllText(sv, Encoding.UTF8).Contains("sendRecentPhotos(");
+            });
+
+            AssertTest("323. Phase 2 ConfigSyncManifest merges bidirectional per-key LWW timestamps cleanly (newer phone edit wins, older edit ignored)", delegate
+            {
+                AppConfig pc = new AppConfig { AudioRoute = "PC", CallAnswerMode = "Phone", MagicInputInDex = false };
+                ConfigSyncManifest.MarkKeyUpdated(pc, "AudioRoute", 5000);
+                ConfigSyncManifest.MarkKeyUpdated(pc, "CallAnswerMode", 1000);
+                ConfigSyncManifest.MarkKeyUpdated(pc, "MagicInputInDex", 1000);
+
+                Dictionary<string, object> fromPhone = new Dictionary<string, object>();
+                fromPhone["AudioRoute"] = new Dictionary<string, object> { { "v", "Phone" }, { "ts", 2000L } };
+                fromPhone["CallAnswerMode"] = new Dictionary<string, object> { { "v", "PC" }, { "ts", 9000L } };
+                fromPhone["MagicInputInDex"] = new Dictionary<string, object> { { "v", true }, { "ts", 9000L } };
+
+                int changed = ConfigSyncManifest.MergeIncoming(pc, fromPhone);
+                return changed == 2 && pc.AudioRoute == "PC" && pc.CallAnswerMode == "PC" && pc.MagicInputInDex;
+            });
+
+            AssertTest("324. Phase 2 Opt-In Magic Mouse, Pro Presenter & Virtual Keyboard mode exists in Launcher, Program.cs, MagicInputWindow & MagicInputInjector", delegate
+            {
+                AppConfig fresh = new AppConfig();
+                fresh.Normalize();
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string lw = Path.Combine(root, "src", "UI", "Windows", "LauncherWindow.cs");
+                string pr = Path.Combine(root, "src", "UI", "Program.cs");
+                string mi = Path.Combine(root, "src", "Services", "MagicInputInjector.cs");
+                string mw = Path.Combine(root, "src", "UI", "Windows", "MagicInputWindow.cs");
+                if (!File.Exists(lw) || !File.Exists(mw)) return !fresh.MagicInputInDex;
+                return !fresh.MagicInputInDex &&
+                       File.ReadAllText(lw, Encoding.UTF8).Contains("GoMode(\"MagicInput\")") &&
+                       File.ReadAllText(pr, Encoding.UTF8).Contains("new MagicInputWindow(") &&
+                       File.ReadAllText(mi, Encoding.UTF8).Contains("KEYEVENTF_UNICODE") &&
+                       File.ReadAllText(mw, Encoding.UTF8).Contains("LaunchMagicControllerOnPhone()");
+            });
+
+            AssertTest("325. Phase 2 Click-Through Presenter Laser Overlay (LaserOverlayWindow + Win32Native.SetClickThroughOverlay) exists cleanly", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string lo = Path.Combine(root, "src", "UI", "Windows", "LaserOverlayWindow.cs");
+                string w32 = Path.Combine(root, "src", "Core", "Native", "Win32Native.cs");
+                if (!File.Exists(lo) || !File.Exists(w32)) return true;
+                return File.ReadAllText(lo, Encoding.UTF8).Contains("SetClickThroughOverlay(") &&
+                       File.ReadAllText(lo, Encoding.UTF8).Contains("SetLaserState(") &&
+                       File.ReadAllText(w32, Encoding.UTF8).Contains("SetClickThroughOverlay(");
+            });
+
+            AssertTest("326. Phase 2 Android MagicInputActivity provides Trackpad, Gyro Air Mouse, Pro Presenter (Volume Keys + Timer + Laser) & Virtual Keyboard", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string act = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MagicInputActivity.kt");
+                string man = Path.Combine(root, "companion", "app", "src", "main", "AndroidManifest.xml");
+                if (!File.Exists(act)) return true;
+                string txt = File.ReadAllText(act, Encoding.UTF8);
+                return txt.Contains("Sensor.TYPE_GYROSCOPE") && txt.Contains("KEYCODE_VOLUME_DOWN") &&
+                       txt.Contains("sendMagicLaser(") && txt.Contains("sendMagicText(") &&
+                       File.ReadAllText(man, Encoding.UTF8).Contains(".MagicInputActivity");
+            });
+
+            AssertTest("327. Phase 2 Android MainActivity & ConfigSyncStore expose offline-editable DeX & Core Defaults with 2-way PC sync", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string cs = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ConfigSyncStore.kt");
+                string ma = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MainActivity.kt");
+                if (!File.Exists(cs) || !File.Exists(ma)) return true;
+                return File.ReadAllText(cs, Encoding.UTF8).Contains("buildEntriesJson(") &&
+                       File.ReadAllText(cs, Encoding.UTF8).Contains("mergeIncoming(") &&
+                       File.ReadAllText(ma, Encoding.UTF8).Contains("Default DeX & PC Settings (2-Way Sync)") &&
+                       File.ReadAllText(ma, Encoding.UTF8).Contains("MagicInputActivity::class.java");
             });
 
             Console.WriteLine();

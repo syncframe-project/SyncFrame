@@ -12,6 +12,13 @@ namespace SyncFrame.UI.Theme
 {
     public static class GlassWindowHelper
     {
+        public static event Action<bool> WindowDragStateChanged;
+
+        private static void RaiseDragState(bool dragging)
+        {
+            Action<bool> h = WindowDragStateChanged;
+            if (h != null) { try { h(dragging); } catch { } }
+        }
         public static void AttachGlass(Window win, AppConfig cfg, double cornerRadius)
         {
             if (win == null) return;
@@ -24,7 +31,8 @@ namespace SyncFrame.UI.Theme
                 {
                     IntPtr h = new WindowInteropHelper(win).Handle;
                     Win32Native.ApplyWindowIcon(h, UiFactory.AppIconPath);
-                    Win32Native.SetDwmGlass(h, isGlass);
+                    int blurRad = (cfg != null) ? cfg.DexGlassBlurRadius : 24;
+                    Win32Native.SetDwmGlassDynamic(h, isGlass, false, blurRad);
                     Win32Native.EnableDragDropFilter(h);
                     if (isGlass) RefreshClip(win, cornerRadius);
                 }
@@ -34,10 +42,12 @@ namespace SyncFrame.UI.Theme
             win.Loaded += delegate(object s, RoutedEventArgs e)
             {
                 if (isGlass) RefreshClip(win, cornerRadius);
-                if (!string.Equals(win.Tag as string, "NoEntranceAnim", StringComparison.Ordinal))
+                FrameworkElement shell = win.Content as FrameworkElement;
+                if (shell != null)
                 {
-                    FrameworkElement shell = win.Content as FrameworkElement;
-                    if (shell != null) LuminaMotion.AnimateEntrance(shell, 12.0, 0.965, 220);
+                    LuminaMotion.EnableGpuCache(shell);
+                    if (!string.Equals(win.Tag as string, "NoEntranceAnim", StringComparison.Ordinal))
+                        LuminaMotion.AnimateEntrance(shell, 12.0, 0.965, 220);
                 }
             };
 
@@ -50,7 +60,22 @@ namespace SyncFrame.UI.Theme
             {
                 if (!IsInteractiveSource(e.OriginalSource as DependencyObject))
                 {
-                    try { win.DragMove(); } catch { }
+                    IntPtr hDrag = IntPtr.Zero;
+                    bool curGlass = (cfg == null || cfg.Theme != "Material");
+                    int curBlur = (cfg != null) ? cfg.DexGlassBlurRadius : 24;
+                    try
+                    {
+                        hDrag = new WindowInteropHelper(win).Handle;
+                        RaiseDragState(true);
+                        if (curGlass && hDrag != IntPtr.Zero) Win32Native.SetDwmGlassDynamic(hDrag, true, true, curBlur);
+                        win.DragMove();
+                    }
+                    catch { }
+                    finally
+                    {
+                        if (curGlass && hDrag != IntPtr.Zero) Win32Native.SetDwmGlassDynamic(hDrag, true, false, curBlur);
+                        RaiseDragState(false);
+                    }
                 }
             };
         }

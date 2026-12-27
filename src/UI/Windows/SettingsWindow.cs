@@ -43,6 +43,10 @@ namespace SyncFrame.UI.Windows
         private readonly CheckBox _chkAutoClip;
         private readonly CheckBox _chkQuietLog;
 
+        private readonly Slider _sldGlassOpacity;
+        private readonly TextBlock _txtGlassOpacity;
+        private readonly Slider _sldGlassBlur;
+        private readonly TextBlock _txtGlassBlur;
         private readonly TextBlock _txtMsg;
 
         public bool ThemeChanged { get; private set; }
@@ -184,6 +188,38 @@ namespace SyncFrame.UI.Windows
             palRow.Children.Add(swatches);
             pGen.Children.Add(palRow);
 
+            DockPanel opHdr = new DockPanel { Margin = new Thickness(2, 2, 2, 2) };
+            _txtGlassOpacity = new TextBlock { Text = Math.Round(cfg.DexGlassOpacity * 100.0) + "%", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.0, FontWeight = FontWeights.Bold };
+            DockPanel.SetDock(_txtGlassOpacity, Dock.Right);
+            opHdr.Children.Add(_txtGlassOpacity);
+            opHdr.Children.Add(new TextBlock { Text = _fa ? "میزان مات شدن و شیشه‌ای بودن (فراستی گلس)" : "Frosty Glass Opacity (Clear ↔ Matte)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2 });
+            pGen.Children.Add(opHdr);
+
+            _sldGlassOpacity = new Slider { Minimum = 0.15, Maximum = 1.0, Value = cfg.DexGlassOpacity, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(2, 0, 2, 6) };
+            _sldGlassOpacity.ValueChanged += delegate
+            {
+                _cfg.DexGlassOpacity = Math.Round(_sldGlassOpacity.Value, 2);
+                _txtGlassOpacity.Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%";
+                ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassOpacity");
+            };
+            pGen.Children.Add(_sldGlassOpacity);
+
+            DockPanel blHdr = new DockPanel { Margin = new Thickness(2, 0, 2, 2) };
+            _txtGlassBlur = new TextBlock { Text = cfg.DexGlassBlurRadius + "px", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.0, FontWeight = FontWeights.Bold };
+            DockPanel.SetDock(_txtGlassBlur, Dock.Right);
+            blHdr.Children.Add(_txtGlassBlur);
+            blHdr.Children.Add(new TextBlock { Text = _fa ? "شدت تاری پس‌زمینه شیشه (0 = شفاف خالص)" : "Frosty Glass Blur Strength (0 = Crystal Clear)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2 });
+            pGen.Children.Add(blHdr);
+
+            _sldGlassBlur = new Slider { Minimum = 0, Maximum = 36, Value = cfg.DexGlassBlurRadius, IsSnapToTickEnabled = true, TickFrequency = 2, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(2, 0, 2, 10) };
+            _sldGlassBlur.ValueChanged += delegate
+            {
+                _cfg.DexGlassBlurRadius = (int)Math.Round(_sldGlassBlur.Value);
+                _txtGlassBlur.Text = _cfg.DexGlassBlurRadius + "px";
+                ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassBlurRadius");
+            };
+            pGen.Children.Add(_sldGlassBlur);
+
             StackPanel aboutSp = new StackPanel();
             aboutSp.Children.Add(new TextBlock
             {
@@ -193,8 +229,8 @@ namespace SyncFrame.UI.Windows
             aboutSp.Children.Add(new TextBlock
             {
                 Text = _fa
-                    ? "SyncFrame v0.4.0-p1 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
-                    : "SyncFrame v0.4.0-p1 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
+                    ? "SyncFrame v0.4.0-p2 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
+                    : "SyncFrame v0.4.0-p2 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.9, TextWrapping = TextWrapping.Wrap, LineHeight = 15
             });
             pGen.Children.Add(new Border
@@ -448,7 +484,9 @@ namespace SyncFrame.UI.Windows
             _cfg.SensitiveClipboardFilter = _chkSensClip.IsChecked == true;
             _cfg.OtpAutoClearSec = (_chkOtpAutoClear.IsChecked == true) ? 60 : 0;
 
+            ConfigSyncManifest.MarkAllSharedKeysUpdated(_cfg);
             ConfigStore.SaveAtomic(_cfgPath, _cfg);
+            if (CompanionBridgeService.Current != null && CompanionBridgeService.Current.IsConnected) CompanionBridgeService.Current.SendConfigSyncHello(_cfg);
             ThemeChanged = themeChanged;
             Close();
         }

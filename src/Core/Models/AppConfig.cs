@@ -151,6 +151,8 @@ namespace SyncFrame.Core.Models
         public bool DexGlassFloorReflection { get; set; }
         public double DexGlassLightIntensity { get; set; }
         public int DexGlassBlurRadius { get; set; }
+        public double DexGlassOpacity { get; set; }         // 0.15 (Crystal Clear) .. 1.0 (Deep Frosted Matte), default 0.50
+        public Dictionary<string, long> ConfigKeyTimestamps { get; set; }
         public bool DexLayoutLocked { get; set; }
         public bool GamingGamepadUhid { get; set; }
         public bool StripShareExif { get; set; }
@@ -234,6 +236,8 @@ namespace SyncFrame.Core.Models
             DexGlassFloorReflection = true;
             DexGlassLightIntensity = 0.75;
             DexGlassBlurRadius = 24;
+            DexGlassOpacity = 0.50;
+            ConfigKeyTimestamps = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             DexLayoutLocked = false;
             GamingGamepadUhid = false;
             StripShareExif = true;
@@ -355,6 +359,8 @@ namespace SyncFrame.Core.Models
             if (DexCalendarMode != "Persian" && DexCalendarMode != "Gregorian") DexCalendarMode = (Lang == "FA") ? "Persian" : "Gregorian";
             if (DexGlassLightIntensity < 0.0 || DexGlassLightIntensity > 1.5 || double.IsNaN(DexGlassLightIntensity)) DexGlassLightIntensity = 0.75;
             if (DexGlassBlurRadius < 0 || DexGlassBlurRadius > 36) DexGlassBlurRadius = 24;
+            if (DexGlassOpacity < 0.15 || DexGlassOpacity > 1.0 || double.IsNaN(DexGlassOpacity)) DexGlassOpacity = 0.50;
+            if (ConfigKeyTimestamps == null) ConfigKeyTimestamps = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             if (MagicSensitivity < 0.4 || MagicSensitivity > 2.5 || double.IsNaN(MagicSensitivity)) MagicSensitivity = 1.0;
             if (string.IsNullOrWhiteSpace(MagicLaserColor)) MagicLaserColor = "#FFEF4444";
             if (EncryptionMode != "Standard" && EncryptionMode != "StrictVault") EncryptionMode = "Standard";

@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
@@ -34,6 +35,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -69,6 +71,48 @@ class SyncFrameLinkService : Service() {
 
         @Volatile var isConnected: Boolean = false
         @Volatile private var activeInstance: SyncFrameLinkService? = null
+
+        fun sendMagicMove(dx: Double, dy: Double) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "move").put("dx", dx).put("dy", dy))
+        }
+
+        fun sendMagicClick(button: String, action: String) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "click").put("button", button).put("action", action))
+        }
+
+        fun sendMagicScroll(dy: Int, dx: Int) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "scroll").put("dy", dy).put("dx", dx))
+        }
+
+        fun sendMagicShortcut(name: String) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "shortcut").put("name", name))
+        }
+
+        fun sendMagicText(text: String) {
+            val svc = activeInstance ?: return
+            if (!isConnected || text.isEmpty()) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "text").put("text", text))
+        }
+
+        fun sendMagicLaser(active: Boolean) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "laser").put("active", active))
+        }
+
+        fun pushConfigSyncNow(ctx: Context) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "config_patch").put("entries", ConfigSyncStore.buildEntriesJson(ctx)))
+        }
 
         fun sendShareToPc(kind: String, textOrName: String, dataB64: String): Boolean {
             val svc = activeInstance ?: return false
@@ -409,6 +453,7 @@ class SyncFrameLinkService : Service() {
                 ioPool.execute {
                     pushPhoneMonetPalette()
                     pushActiveNotificationsSnapshot(force = true)
+                    sendJson(JSONObject().put("type", "config_sync_hello").put("entries", ConfigSyncStore.buildEntriesJson(applicationContext)))
                 }
                 updateStatusNotification(true)
                 // Keep connection status quiet inside the low-priority foreground notification (zero popup spam on phone/PC!)
@@ -422,7 +467,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.4.0-p1")
+                    put("version", "0.4.0-p2")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
@@ -607,6 +652,28 @@ class SyncFrameLinkService : Service() {
                 }
                 "find_my_phone" -> {
                     if (obj.optBoolean("active", true)) startFindMyPhoneRing() else stopFindMyPhoneRing()
+                }
+                "get_thumbs_batch" -> {
+                    val arr = obj.optJSONArray("paths")
+                    if (arr != null && arr.length() > 0) {
+                        val paths = ArrayList<String>()
+                        for (i in 0 until minOf(24, arr.length())) {
+                            val p = arr.optString(i)
+                            if (p.isNotEmpty()) paths.add(p)
+                        }
+                        ioPool.execute { sendThumbnailsBatch(paths) }
+                    }
+                }
+                "get_recent_photos" -> {
+                    val maxCnt = obj.optInt("max", 20).coerceIn(6, 36)
+                    ioPool.execute { sendRecentPhotos(maxCnt) }
+                }
+                "config_sync_hello", "config_patch" -> {
+                    val entries = obj.optJSONObject("entries")
+                    if (entries != null) {
+                        val merged = ConfigSyncStore.mergeIncoming(applicationContext, entries)
+                        if (merged > 0) notifyUi()
+                    }
                 }
                 "share_file_to_app" -> {
                     val remotePath = obj.optString("path", "")
@@ -997,6 +1064,73 @@ class SyncFrameLinkService : Service() {
                 mainHandler.postDelayed({ stopFindMyPhoneRing() }, 10000L)
             } catch (_: Throwable) {}
         }
+    }
+
+    private fun encodeTinyThumbBase64(file: File, targetSize: Int = 96): String? {
+        return try {
+            if (!file.exists() || !file.isFile || !file.canRead()) return null
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+            var sample = 1
+            val minDim = minOf(opts.outWidth, opts.outHeight)
+            while (minDim / (sample * 2) >= targetSize) sample *= 2
+            val decOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, decOpts) ?: return null
+            val bos = ByteArrayOutputStream()
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG
+            bmp.compress(fmt, 68, bos)
+            bmp.recycle()
+            Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun sendThumbnailsBatch(paths: List<String>) {
+        if (!isConnected || paths.isEmpty()) return
+        val items = JSONObject()
+        var count = 0
+        for (p in paths) {
+            var f = File(p)
+            if (!f.exists() && p.startsWith("/sdcard/")) f = File("/storage/emulated/0/" + p.removePrefix("/sdcard/"))
+            val b64 = encodeTinyThumbBase64(f, 96)
+            if (!b64.isNullOrEmpty()) {
+                items.put(p, b64)
+                count++
+            }
+        }
+        if (count > 0) {
+            sendJson(JSONObject().put("type", "thumbs_batch").put("items", items))
+        }
+    }
+
+    private fun sendRecentPhotos(maxCount: Int) {
+        if (!isConnected) return
+        val arr = JSONArray()
+        try {
+            @Suppress("DEPRECATION")
+            val proj = arrayOf(MediaStore.Images.Media.DATA, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE)
+            val sort = "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
+            contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj, null, null, sort)?.use { c ->
+                while (c.moveToNext() && arr.length() < maxCount) {
+                    val path = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: File(path).name
+                    val size = c.getLong(2)
+                    val b64 = encodeTinyThumbBase64(File(path), 96) ?: ""
+                    arr.put(JSONObject().apply {
+                        put("path", path)
+                        put("name", name)
+                        put("size", size)
+                        put("thumb", b64)
+                    })
+                }
+            }
+        } catch (_: Throwable) {}
+        sendJson(JSONObject().put("type", "recent_photos").put("items", arr))
     }
 
     private fun sharePhoneFileToApp(remotePath: String, targetPkg: String) {

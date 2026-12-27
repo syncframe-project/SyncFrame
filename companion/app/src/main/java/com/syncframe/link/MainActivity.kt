@@ -359,7 +359,7 @@ class MainActivity : Activity() {
             setTextColor(colTextPrimary)
         })
         brandCol.addView(TextView(this).apply {
-            text = tr("Lumina Companion • v0.4.0-p1", "همراه لومینا • نسخه 0.4.0-p1")
+            text = tr("Lumina Companion • v0.4.0-p2", "همراه لومینا • نسخه 0.4.0-p2")
             textSize = 11.2f
             setTextColor(colTextMuted)
         })
@@ -571,6 +571,31 @@ class MainActivity : Activity() {
         quickRow.addView(syncNowBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         quickRow.addView(pushClipBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
         paneHome.addView(quickRow)
+
+        val magicCardBtn = TextView(this).apply {
+            text = tr("Magic Mouse, Presenter & Virtual Keyboard", "موس جادویی، پرزنتر و کیبورد مجازی ویندوز")
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(colTextPrimary)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#2A8B5CF6"), Color.parseColor("#2438BDF8"))
+            ).apply {
+                cornerRadius = dpf(18f)
+                setStroke(dp(1), Color.parseColor("#66A855F7"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, MagicInputActivity::class.java))
+            }
+        }
+        attachTouchSpring(magicCardBtn)
+        paneHome.addView(magicCardBtn)
 
         val shareTip = makeGlassCard()
         shareTip.addView(TextView(this).apply {
@@ -816,8 +841,96 @@ class MainActivity : Activity() {
         prefCard.addView(swRow)
         paneSettings.addView(prefCard)
 
+        val dexSyncCard = makeGlassCard()
+        dexSyncCard.addView(TextView(this).apply {
+            text = tr("Default DeX & PC Settings (2-Way Sync)", "تنظیمات پیش‌فرض DeX و اتصال (سینک دوطرفه با PC)")
+            textSize = 13.2f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(colAccent)
+            setPadding(dp(2), 0, dp(2), dp(10))
+        })
+
+        dexSyncCard.addView(TextView(this).apply {
+            text = tr("Default DeX Audio Route", "مسیر پیش‌فرض پخش صدا")
+            textSize = 12f; setTextColor(colTextMuted); setPadding(dp(2), 0, dp(2), dp(6))
+        })
+        val curAud = ConfigSyncStore.getString(this, "AudioRoute", "PC")
+        val audRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        for ((k, lbl) in listOf("PC" to tr("PC", "سیستم"), "Phone" to tr("Phone", "گوشی"), "Both" to tr("Both", "هر دو"))) {
+            val ch = makeSelectChip(lbl) {
+                ConfigSyncStore.setString(this, "AudioRoute", k)
+                SyncFrameLinkService.pushConfigSyncNow(this)
+                buildUi(); selectTab(2); refreshUiState()
+            }
+            styleSelectChip(ch, curAud == k)
+            audRow.addView(ch)
+        }
+        dexSyncCard.addView(audRow)
+
+        dexSyncCard.addView(TextView(this).apply {
+            text = tr("Incoming Call Answer Route", "شیوه پاسخ به تماس ورودی")
+            textSize = 12f; setTextColor(colTextMuted); setPadding(dp(2), 0, dp(2), dp(6))
+        })
+        val curCall = ConfigSyncStore.getString(this, "CallAnswerMode", "Phone")
+        val callRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        for ((k, lbl) in listOf("Phone" to tr("On Phone", "روی گوشی"), "PC" to tr("On PC (HFP)", "روی سیستم"))) {
+            val ch = makeSelectChip(lbl) {
+                ConfigSyncStore.setString(this, "CallAnswerMode", k)
+                SyncFrameLinkService.pushConfigSyncNow(this)
+                buildUi(); selectTab(2); refreshUiState()
+            }
+            styleSelectChip(ch, curCall == k)
+            callRow.addView(ch)
+        }
+        dexSyncCard.addView(callRow)
+
+        val magicDexRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(4))
+        }
+        magicDexRow.addView(TextView(this).apply {
+            text = tr("Enable Magic Mouse inside DeX", "فعال‌سازی موس جادویی در حالت DeX")
+            textSize = 12.6f; setTypeface(null, Typeface.BOLD); setTextColor(colTextPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        magicDexRow.addView(Switch(this).apply {
+            isChecked = ConfigSyncStore.getBool(this@MainActivity, "MagicInputInDex", false)
+            setOnCheckedChangeListener { _, chk ->
+                ConfigSyncStore.setBool(this@MainActivity, "MagicInputInDex", chk)
+                SyncFrameLinkService.pushConfigSyncNow(this@MainActivity)
+            }
+        })
+        dexSyncCard.addView(magicDexRow)
+
+        val clipFiltRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(2))
+        }
+        clipFiltRow.addView(TextView(this).apply {
+            text = tr("Sensitive Clipboard Filter", "فیلتر کلیپ‌بورد حساس (رمز و کارت)")
+            textSize = 12.6f; setTypeface(null, Typeface.BOLD); setTextColor(colTextPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        clipFiltRow.addView(Switch(this).apply {
+            isChecked = ConfigSyncStore.getBool(this@MainActivity, "SensitiveClipboardFilter", true)
+            setOnCheckedChangeListener { _, chk ->
+                ConfigSyncStore.setBool(this@MainActivity, "SensitiveClipboardFilter", chk)
+                SyncFrameLinkService.pushConfigSyncNow(this@MainActivity)
+            }
+        })
+        dexSyncCard.addView(clipFiltRow)
+        paneSettings.addView(dexSyncCard)
+
         paneSettings.addView(TextView(this).apply {
-            text = tr("SyncFrame v0.4.0-p1 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-p1 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
+            text = tr("SyncFrame v0.4.0-p2 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-p2 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
             textSize = 10.6f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER

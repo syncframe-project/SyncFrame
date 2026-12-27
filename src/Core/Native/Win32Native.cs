@@ -260,6 +260,52 @@ namespace SyncFrame.Core.Native
             catch { }
         }
 
+        public static void SetDwmGlassDynamic(IntPtr hwnd, bool enableGlass, bool dragLightweight, int blurRadius = 24)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            if (!enableGlass) { SetDwmGlass(hwnd, false); return; }
+            if (!dragLightweight && blurRadius > 0) { SetDwmGlass(hwnd, true); return; }
+            try
+            {
+                AccentPolicy accent = new AccentPolicy();
+                accent.AccentState = 2;
+                accent.AccentFlags = 2;
+                accent.GradientColor = dragLightweight ? unchecked((int)0x980A0C12) : unchecked((int)0x400A0C12);
+                accent.AnimationId = 0;
+
+                int size = Marshal.SizeOf(accent);
+                IntPtr ptr = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(accent, ptr, false);
+                    WindowCompositionAttributeData data = new WindowCompositionAttributeData();
+                    data.Attribute = 19;
+                    data.SizeOfData = size;
+                    data.Data = ptr;
+                    SetWindowCompositionAttribute(hwnd, ref data);
+                }
+                finally { Marshal.FreeHGlobal(ptr); }
+            }
+            catch { }
+        }
+
+        public static void SetClickThroughOverlay(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int exStyle = GetWindowLong(hwnd, -20);
+                SetWindowLong(hwnd, -20, exStyle | 0x20 | 0x80000 | 0x80 | 0x08000000);
+            }
+            catch { }
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
         public static void ClipRoundedGlass(IntPtr hwnd, int widthPx, int heightPx, int radiusPx)
         {
             if (hwnd == IntPtr.Zero || widthPx < 12 || heightPx < 12) return;

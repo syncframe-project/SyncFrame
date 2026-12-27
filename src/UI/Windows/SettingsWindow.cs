@@ -5,6 +5,7 @@ using System.Windows.Media;
 using SyncFrame.Core.Device;
 using SyncFrame.Core.Models;
 using SyncFrame.Core.Native;
+using SyncFrame.Services;
 using SyncFrame.UI.Theme;
 
 namespace SyncFrame.UI.Windows
@@ -15,16 +16,33 @@ namespace SyncFrame.UI.Windows
         private readonly string _cfgPath;
         private readonly DeviceProfiler _profiler;
         private readonly string _currentTarget;
-        private readonly CheckBox _chkH265;
-        private readonly CheckBox _chkMtk;
-        private readonly CheckBox _chkThermal;
+        private readonly ThemeTokens _t;
+        private readonly bool _fa;
+
+        private readonly Button[] _tabBtns = new Button[5];
+        private readonly StackPanel[] _tabPanes = new StackPanel[5];
+
+        private readonly CheckBox _chkVdDesktop;
         private readonly CheckBox _chkIsolatedVd;
+        private readonly CheckBox _chkH265;
         private readonly CheckBox _chkScreenOff;
         private readonly CheckBox _chkBorderless;
+        private readonly CheckBox _chkMtk;
+        private readonly CheckBox _chkThermal;
+        private readonly CheckBox _chkKillAdb;
+
+        private readonly CheckBox _chkMagicInDex;
+        private readonly CheckBox _chkMagicVolSlides;
+        private readonly Slider _sldMagicSens;
+        private readonly TextBlock _txtMagicSens;
+        private readonly CheckBox _chkGamepadUhid;
+
+        private readonly CheckBox _chkSensClip;
+        private readonly CheckBox _chkOtpAutoClear;
         private readonly CheckBox _chkWinNotif;
         private readonly CheckBox _chkAutoClip;
-        private readonly CheckBox _chkKillAdb;
         private readonly CheckBox _chkQuietLog;
+
         private readonly TextBlock _txtMsg;
 
         public bool ThemeChanged { get; private set; }
@@ -35,11 +53,12 @@ namespace SyncFrame.UI.Windows
             _cfgPath = cfgPath;
             _profiler = profiler;
             _currentTarget = currentTarget;
-            ThemeTokens t = ThemeTokens.FromConfig(cfg);
+            _t = ThemeTokens.FromConfig(cfg);
             string lang = cfg.Lang;
+            _fa = (lang == "FA");
 
             Title = "SyncFrame Settings";
-            Width = 452;
+            Width = 536;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowStyle = WindowStyle.None;
@@ -51,55 +70,89 @@ namespace SyncFrame.UI.Windows
 
             StackPanel root = new StackPanel { FlowDirection = AppStrings.Dir(lang) };
 
-            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(10), Background = ThemeTokens.BrushOf(t.SurfaceHigh), Margin = new Thickness(0, 0, 8, 0), Child = VectorIcons.Create("Settings", 15, t.Primary) });
-            left.Children.Add(new TextBlock { Text = AppStrings.Get(lang, "SettingsTitle"), Foreground = ThemeTokens.BrushOf(t.OnSurface), FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+            left.Children.Add(new Border
+            {
+                Width = 30, Height = 30, CornerRadius = new CornerRadius(10),
+                Background = ThemeTokens.BrushOf(_t.SurfaceHigh), Margin = new Thickness(0, 0, 8, 0),
+                Child = VectorIcons.Create("Settings", 15, _t.Primary)
+            });
+            left.Children.Add(new TextBlock
+            {
+                Text = AppStrings.Get(lang, "SettingsTitle"),
+                Foreground = ThemeTokens.BrushOf(_t.OnSurface),
+                FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center
+            });
             hdr.Children.Add(left);
 
-            Button btnClose = UiFactory.CreateIconButton("Close", 11, t.OnErrCont, t.ErrCont, 28);
+            Button btnClose = UiFactory.CreateIconButton("Close", 11, _t.OnErrCont, _t.ErrCont, 28);
             btnClose.HorizontalAlignment = HorizontalAlignment.Right;
             btnClose.Click += delegate { SaveAndClose(false); };
             hdr.Children.Add(btnClose);
             root.Children.Add(hdr);
 
-            // Section 1: Theme & Palette
-            StackPanel sec1 = new StackPanel();
-            sec1.Children.Add(new TextBlock { Text = AppStrings.Get(lang, "SkinLabel"), Foreground = ThemeTokens.BrushOf(t.OnSurfaceVar), FontSize = 10, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 2, 5) });
+            string[] tabLabels = _fa
+                ? new string[] { "عمومی", "اتصال و DeX", "صدا و تماس", "موس و ورودی", "امنیت" }
+                : new string[] { "General", "DeX & Link", "Audio & Call", "Magic Input", "Security" };
+
+            Grid tabGrid = new Grid();
+            for (int i = 0; i < 5; i++)
+            {
+                tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                if (i < 4) tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+                int tabIdx = i;
+                Button tb = UiFactory.CreatePillButton(tabLabels[i], i == 0 ? _t.Primary : "Transparent", i == 0 ? _t.OnPrimary : _t.OnSurfaceVar, 28, 9, 9.2);
+                tb.Padding = new Thickness(4, 0, 4, 0);
+                tb.Click += delegate { SelectTab(tabIdx); };
+                Grid.SetColumn(tb, i * 2);
+                _tabBtns[i] = tb;
+                tabGrid.Children.Add(tb);
+            }
+            root.Children.Add(new Border
+            {
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
+                BorderThickness = new Thickness(0.8),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(3),
+                Margin = new Thickness(0, 0, 0, 10),
+                Child = tabGrid
+            });
+
+            // TAB 0: General & Appearance
+            StackPanel pGen = new StackPanel();
+            pGen.Children.Add(new TextBlock { Text = AppStrings.Get(lang, "SkinLabel"), Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 2, 5) });
 
             Grid skinGrid = new Grid();
             skinGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            skinGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            skinGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
             skinGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            Button bGlass = UiFactory.CreatePillButton(AppStrings.Get(lang, "SkinGlass"), cfg.Theme == "Glass" ? t.PrimaryCont : "Transparent", cfg.Theme == "Glass" ? t.OnPrimaryCont : t.OnSurfaceVar, 30, 10, 10.6);
-            Button bMat = UiFactory.CreatePillButton(AppStrings.Get(lang, "SkinM3"), cfg.Theme == "Material" ? t.Primary : "Transparent", cfg.Theme == "Material" ? t.OnPrimary : t.OnSurfaceVar, 30, 10, 10.6);
+            Button bGlass = UiFactory.CreatePillButton(AppStrings.Get(lang, "SkinGlass"), cfg.Theme == "Glass" ? _t.PrimaryCont : _t.SurfaceHigh, cfg.Theme == "Glass" ? _t.OnPrimaryCont : _t.OnSurfaceVar, 30, 10, 10.0);
+            Button bMat = UiFactory.CreatePillButton(AppStrings.Get(lang, "SkinM3"), cfg.Theme == "Material" ? _t.Primary : _t.SurfaceHigh, cfg.Theme == "Material" ? _t.OnPrimary : _t.OnSurfaceVar, 30, 10, 10.0);
             bGlass.Click += delegate { if (_cfg.Theme != "Glass") { _cfg.Theme = "Glass"; SaveAndClose(true); } };
             bMat.Click += delegate { if (_cfg.Theme != "Material") { _cfg.Theme = "Material"; SaveAndClose(true); } };
-            Grid.SetColumn(bGlass, 0);
-            Grid.SetColumn(bMat, 2);
-            skinGrid.Children.Add(bGlass);
-            skinGrid.Children.Add(bMat);
+            Grid.SetColumn(bGlass, 0); Grid.SetColumn(bMat, 2);
+            skinGrid.Children.Add(bGlass); skinGrid.Children.Add(bMat);
+            pGen.Children.Add(skinGrid);
 
-            sec1.Children.Add(new Border { Background = ThemeTokens.BrushOf(t.SurfaceLow), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), Margin = new Thickness(0, 0, 0, 10), Child = skinGrid });
-
-            sec1.Children.Add(new TextBlock { Text = AppStrings.Get(lang, "PaletteLabel"), Foreground = ThemeTokens.BrushOf(t.OnSurfaceVar), FontSize = 10, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 2, 6) });
-            DockPanel palRow = new DockPanel();
+            pGen.Children.Add(new TextBlock { Text = AppStrings.Get(lang, "PaletteLabel"), Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.8, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 10, 2, 6) });
+            DockPanel palRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
             StackPanel palBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(palBtns, Dock.Right);
 
-            Button bWin = UiFactory.CreatePillButton(AppStrings.Get(lang, "WinAccent"), t.SurfaceHigh, t.OnSurface, 26, 10, 9.6);
+            Button bWin = UiFactory.CreatePillButton(AppStrings.Get(lang, "WinAccent"), _t.SurfaceHigh, _t.OnSurface, 26, 9, 9.2);
             bWin.Margin = new Thickness(0, 0, 5, 0);
             bWin.Click += delegate
             {
                 string hx = ColorMath.GetWindowsAccentHex();
                 if (!string.IsNullOrEmpty(hx)) { _cfg.SeedHex = hx; SaveAndClose(true); }
-                else _txtMsg.Text = "Could not read Windows accent color.";
+                else _txtMsg.Text = _fa ? "رنگ ویندوز در دسترس نبود." : "Windows accent unavailable.";
             };
-            Button bPh = UiFactory.CreatePillButton(AppStrings.Get(lang, "PhoneAccent"), t.PrimaryCont, t.OnPrimaryCont, 26, 10, 9.6);
+            Button bPh = UiFactory.CreatePillButton(AppStrings.Get(lang, "PhoneMonet"), _t.PrimaryCont, _t.OnPrimaryCont, 26, 9, 9.2);
             bPh.Click += delegate
             {
-                _txtMsg.Text = (lang == "FA") ? "در حال خواندن رنگ Monet گوشی..." : "Reading phone Monet accent...";
+                _txtMsg.Text = _fa ? "در حال خواندن رنگ Monet گوشی..." : "Reading phone Monet accent...";
                 bPh.IsEnabled = false;
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate
                 {
@@ -108,12 +161,11 @@ namespace SyncFrame.UI.Windows
                     {
                         bPh.IsEnabled = true;
                         if (!string.IsNullOrEmpty(hx)) { _cfg.SeedHex = hx; SaveAndClose(true); }
-                        else _txtMsg.Text = (lang == "FA") ? "رنگ Monet گوشی خوانده نشد؛ یکی از رنگ‌های آماده را بزن." : "Phone Monet color unavailable; pick a swatch.";
+                        else _txtMsg.Text = _fa ? "رنگ Monet گوشی خوانده نشد؛ یکی از رنگ‌های آماده را بزن." : "Phone Monet color unavailable; pick a swatch.";
                     }));
                 });
             };
-            palBtns.Children.Add(bWin);
-            palBtns.Children.Add(bPh);
+            palBtns.Children.Add(bWin); palBtns.Children.Add(bPh);
             palRow.Children.Add(palBtns);
 
             StackPanel swatches = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -122,8 +174,7 @@ namespace SyncFrame.UI.Windows
             {
                 string cHex = colors[i];
                 Button sw = UiFactory.CreatePillButton("", "#FF" + cHex.Substring(1), "#FFFFFFFF", 24, 12, 8);
-                sw.Width = 24;
-                sw.Padding = new Thickness(0);
+                sw.Width = 24; sw.Padding = new Thickness(0);
                 sw.BorderBrush = ThemeTokens.BrushOf("#CCFFFFFF");
                 sw.BorderThickness = new Thickness(1.3);
                 sw.Margin = new Thickness(0, 0, 6, 0);
@@ -131,102 +182,252 @@ namespace SyncFrame.UI.Windows
                 swatches.Children.Add(sw);
             }
             palRow.Children.Add(swatches);
-            sec1.Children.Add(palRow);
+            pGen.Children.Add(palRow);
 
-            // Call Answer Route selector (Phone vs PC via Bluetooth HFP)
-            StackPanel callSec = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-            callSec.Children.Add(new TextBlock
+            StackPanel aboutSp = new StackPanel();
+            aboutSp.Children.Add(new TextBlock
             {
-                Text = (lang == "FA") ? "شیوه پاسخ به تماس ورودی" : "Incoming Call Answer Mode",
-                Foreground = ThemeTokens.BrushOf(t.OnSurfaceVar),
-                FontSize = 9.4, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 5)
+                Text = _fa ? "درباره SyncFrame و حق امتیاز" : "About SyncFrame & Licensing",
+                Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 10.0, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 3)
             });
-            Grid callRow = new Grid();
+            aboutSp.Children.Add(new TextBlock
+            {
+                Text = _fa
+                    ? "SyncFrame v0.4.0-p1 • لایسنس دوگانه: GNU AGPLv3 (منبع‌باز با الزام حفظ نام سازنده) یا مجوز تجاری اختصاصی.\nهرگونه بازنشر یا استفاده از نام و لوگوی SyncFrame و Lumina بدون تایید کتبی ممنوع است (NOTICE و TRADEMARK.md)."
+                    : "SyncFrame v0.4.0-p1 • Dual License: GNU AGPLv3 (mandatory attribution & source disclosure) or Commercial License.\nRedistributing forks under SyncFrame / Lumina names or logos without written permission is prohibited (see NOTICE & TRADEMARK.md).",
+                Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.9, TextWrapping = TextWrapping.Wrap, LineHeight = 15
+            });
+            pGen.Children.Add(new Border
+            {
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
+                BorderThickness = new Thickness(0.8),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(10, 8, 10, 8),
+                Child = aboutSp
+            });
+            _tabPanes[0] = pGen;
+
+            // TAB 1: Connection & DeX
+            StackPanel pDex = new StackPanel { Visibility = Visibility.Collapsed };
+            _chkVdDesktop = UiFactory.CreateToggleSwitch(_t, _fa ? "حالت دسکتاپ بومی اندروید (scrcpy 5.2 --vd-desktop-mode)" : "Native Android Desktop Mode (scrcpy 5.2 --vd-desktop-mode)", cfg.DeskVdDesktopMode, true);
+            _chkIsolatedVd = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptIsolatedVd"), cfg.DeskIsolatedVd, true);
+            _chkH265 = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptH265"), cfg.UseH265, true);
+            _chkScreenOff = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptScreenOff"), cfg.ScreenOff);
+            _chkBorderless = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptBorderless"), cfg.Borderless);
+            _chkMtk = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptMtk"), cfg.MtkAutoFix, true);
+            _chkThermal = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptThermal"), cfg.ThermalGuard, true);
+            _chkKillAdb = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptKillAdb"), cfg.KillAdbOnExit);
+            pDex.Children.Add(_chkVdDesktop);
+            pDex.Children.Add(_chkIsolatedVd);
+            pDex.Children.Add(_chkH265);
+            pDex.Children.Add(_chkScreenOff);
+            pDex.Children.Add(_chkBorderless);
+            pDex.Children.Add(_chkMtk);
+            pDex.Children.Add(_chkThermal);
+            pDex.Children.Add(_chkKillAdb);
+            _tabPanes[1] = pDex;
+
+            // TAB 2: Audio & Calls
+            StackPanel pAud = new StackPanel { Visibility = Visibility.Collapsed };
+            pAud.Children.Add(new TextBlock { Text = _fa ? "مسیر پیش‌فرض پخش صدا" : "Default Audio Output Route", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.6, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 6) });
+            Grid audRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            string[] audKeys = new string[] { "PC", "Phone", "Both" };
+            string[] audLbls = _fa ? new string[] { "کامپیوتر", "گوشی", "هر دو" } : new string[] { "PC Audio", "Phone", "Both" };
+            Button[] audBtns = new Button[3];
+            for (int i = 0; i < 3; i++)
+            {
+                audRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                if (i < 2) audRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                int idx = i;
+                bool active = string.Equals(_cfg.AudioRoute, audKeys[i], StringComparison.OrdinalIgnoreCase);
+                Button ba = UiFactory.CreatePillButton(audLbls[i], active ? _t.Primary : _t.SurfaceHigh, active ? _t.OnPrimary : _t.OnSurface, 30, 10, 9.6);
+                ba.Click += delegate
+                {
+                    _cfg.AudioRoute = audKeys[idx];
+                    for (int k = 0; k < 3; k++)
+                    {
+                        bool on = (k == idx);
+                        audBtns[k].Background = ThemeTokens.BrushOf(on ? _t.Primary : _t.SurfaceHigh);
+                        audBtns[k].Foreground = ThemeTokens.BrushOf(on ? _t.OnPrimary : _t.OnSurface);
+                    }
+                    _txtMsg.Text = (_fa ? "مسیر صدا: " : "Audio Route: ") + audLbls[idx];
+                };
+                audBtns[i] = ba;
+                Grid.SetColumn(ba, i * 2);
+                audRow.Children.Add(ba);
+            }
+            pAud.Children.Add(audRow);
+
+            pAud.Children.Add(new TextBlock { Text = _fa ? "شیوه پاسخ به تماس ورودی" : "Incoming Call Answer Mode", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.6, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 6) });
+            Grid callRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             callRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             callRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
             callRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bool callOnPc = string.Equals(cfg.CallAnswerMode, "PC", StringComparison.OrdinalIgnoreCase);
-            Button bCallPh = UiFactory.CreatePillButton((lang == "FA") ? "پاسخ روی گوشی" : "Answer on Phone", !callOnPc ? t.Primary : t.SurfaceHigh, !callOnPc ? t.OnPrimary : t.OnSurface, 28, 10, 9.2);
-            Button bCallPc = UiFactory.CreatePillButton((lang == "FA") ? "پاسخ روی سیستم (HFP)" : "Answer on PC (HFP)", callOnPc ? t.Primary : t.SurfaceHigh, callOnPc ? t.OnPrimary : t.OnSurface, 28, 10, 9.2);
+            Button bCallPh = UiFactory.CreatePillButton(_fa ? "پاسخ روی گوشی" : "Answer on Phone", !callOnPc ? _t.Primary : _t.SurfaceHigh, !callOnPc ? _t.OnPrimary : _t.OnSurface, 30, 10, 9.4);
+            Button bCallPc = UiFactory.CreatePillButton(_fa ? "پاسخ روی سیستم (HFP)" : "Answer on PC (HFP)", callOnPc ? _t.Primary : _t.SurfaceHigh, callOnPc ? _t.OnPrimary : _t.OnSurface, 30, 10, 9.4);
             bCallPh.Click += delegate
             {
                 _cfg.CallAnswerMode = "Phone";
-                bCallPh.Background = ThemeTokens.BrushOf(t.Primary); bCallPh.Foreground = ThemeTokens.BrushOf(t.OnPrimary);
-                bCallPc.Background = ThemeTokens.BrushOf(t.SurfaceHigh); bCallPc.Foreground = ThemeTokens.BrushOf(t.OnSurface);
-                _txtMsg.Text = (lang == "FA") ? "تماس‌ها روی گوشی پاسخ داده می‌شوند." : "Calls will be answered on Phone.";
+                bCallPh.Background = ThemeTokens.BrushOf(_t.Primary); bCallPh.Foreground = ThemeTokens.BrushOf(_t.OnPrimary);
+                bCallPc.Background = ThemeTokens.BrushOf(_t.SurfaceHigh); bCallPc.Foreground = ThemeTokens.BrushOf(_t.OnSurface);
+                _txtMsg.Text = _fa ? "تماس‌ها روی گوشی پاسخ داده می‌شوند." : "Calls will be answered on Phone.";
             };
             bCallPc.Click += delegate
             {
                 _cfg.CallAnswerMode = "PC";
-                bCallPc.Background = ThemeTokens.BrushOf(t.Primary); bCallPc.Foreground = ThemeTokens.BrushOf(t.OnPrimary);
-                bCallPh.Background = ThemeTokens.BrushOf(t.SurfaceHigh); bCallPh.Foreground = ThemeTokens.BrushOf(t.OnSurface);
-                _txtMsg.Text = (lang == "FA") ? "تماس‌ها روی سیستم (از طریق بلوتوث HFP) پاسخ داده می‌شوند." : "Calls will route to PC (Bluetooth HFP).";
+                bCallPc.Background = ThemeTokens.BrushOf(_t.Primary); bCallPc.Foreground = ThemeTokens.BrushOf(_t.OnPrimary);
+                bCallPh.Background = ThemeTokens.BrushOf(_t.SurfaceHigh); bCallPh.Foreground = ThemeTokens.BrushOf(_t.OnSurface);
+                _txtMsg.Text = _fa ? "تماس‌ها روی سیستم (از طریق بلوتوث HFP) پاسخ داده می‌شوند." : "Calls will route to PC (Bluetooth HFP).";
             };
             Grid.SetColumn(bCallPh, 0); Grid.SetColumn(bCallPc, 2);
             callRow.Children.Add(bCallPh); callRow.Children.Add(bCallPc);
-            callSec.Children.Add(callRow);
-            sec1.Children.Add(callSec);
+            pAud.Children.Add(callRow);
 
+            Button bBtOpen = UiFactory.CreatePillButton(_fa ? "باز کردن تنظیمات بلوتوث ویندوز (HFP) ↗" : "Open Windows Bluetooth Settings (HFP) ↗", _t.PrimaryCont, _t.OnPrimaryCont, 30, 10, 9.4);
+            bBtOpen.Click += delegate { CallRoutingService.OpenWindowsBluetoothSettings(); };
+            pAud.Children.Add(bBtOpen);
+            _tabPanes[2] = pAud;
+
+            // TAB 3: Magic Mouse & Input
+            StackPanel pInp = new StackPanel { Visibility = Visibility.Collapsed };
+            _chkMagicInDex = UiFactory.CreateToggleSwitch(_t, _fa ? "فعال‌سازی موس جادویی و پرزنتر در حالت DeX (اختیاری)" : "Enable Magic Mouse & Presenter inside DeX (Optional)", cfg.MagicInputInDex, true);
+            _chkMagicVolSlides = UiFactory.CreateToggleSwitch(_t, _fa ? "تغییر اسلاید ارائه با دکمه‌های ولوم گوشی" : "Use Phone Volume Keys for Next/Previous Slide", cfg.MagicVolumeSlides, true);
+            _chkGamepadUhid = UiFactory.CreateToggleSwitch(_t, _fa ? "حالت گیمینگ: دسته بازی UHID (--gamepad=uhid)" : "Gaming Mode: PC Gamepad UHID (--gamepad=uhid)", cfg.GamingGamepadUhid, true);
+            pInp.Children.Add(_chkMagicInDex);
+            pInp.Children.Add(_chkMagicVolSlides);
+
+            DockPanel sensHdr = new DockPanel { Margin = new Thickness(4, 6, 4, 3) };
+            _txtMagicSens = new TextBlock { Text = string.Format("{0:0.0}x", cfg.MagicSensitivity), Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.4, FontWeight = FontWeights.Bold };
+            DockPanel.SetDock(_txtMagicSens, Dock.Right);
+            sensHdr.Children.Add(_txtMagicSens);
+            sensHdr.Children.Add(new TextBlock { Text = _fa ? "حساسیت موس جادویی / ژیروسکوپ" : "Magic Mouse / Gyroscope Sensitivity", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4 });
+            pInp.Children.Add(sensHdr);
+
+            _sldMagicSens = new Slider { Minimum = 0.4, Maximum = 2.5, Value = cfg.MagicSensitivity, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(4, 0, 4, 8) };
+            _sldMagicSens.ValueChanged += delegate
+            {
+                _cfg.MagicSensitivity = Math.Round(_sldMagicSens.Value, 1);
+                _txtMagicSens.Text = string.Format("{0:0.0}x", _cfg.MagicSensitivity);
+            };
+            pInp.Children.Add(_sldMagicSens);
+
+            pInp.Children.Add(new TextBlock { Text = _fa ? "رنگ لیزر پوینتر پرزنتر" : "Presenter Laser Pointer Color", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, 2, 0, 5) });
+            StackPanel laserRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 8) };
+            string[] lColors = new string[] { "#FFEF4444", "#FF38BDF8", "#FF22C55E", "#FFF59E0B", "#FFA855F7" };
+            for (int i = 0; i < lColors.Length; i++)
+            {
+                string lc = lColors[i];
+                Button lb = UiFactory.CreatePillButton("", lc, "#FFFFFFFF", 24, 12, 8);
+                lb.Width = 24; lb.Padding = new Thickness(0); lb.Margin = new Thickness(0, 0, 7, 0);
+                lb.BorderBrush = ThemeTokens.BrushOf(string.Equals(cfg.MagicLaserColor, lc, StringComparison.OrdinalIgnoreCase) ? "#FFFFFFFF" : "#44FFFFFF");
+                lb.BorderThickness = new Thickness(string.Equals(cfg.MagicLaserColor, lc, StringComparison.OrdinalIgnoreCase) ? 2.0 : 1.0);
+                lb.Click += delegate
+                {
+                    _cfg.MagicLaserColor = lc;
+                    _txtMsg.Text = _fa ? "رنگ لیزر پوینتر انتخاب شد." : "Presenter laser color updated.";
+                };
+                laserRow.Children.Add(lb);
+            }
+            pInp.Children.Add(laserRow);
+            pInp.Children.Add(_chkGamepadUhid);
+            _tabPanes[3] = pInp;
+
+            // TAB 4: Security & Privacy
+            StackPanel pSec = new StackPanel { Visibility = Visibility.Collapsed };
+            pSec.Children.Add(new TextBlock { Text = _fa ? "سطح رمزنگاری اتصال (ECDH P-256 + AES-256-HMAC)" : "Bridge Encryption Level (ECDH P-256 + AES-256-HMAC)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.4, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 6) });
+            Grid encRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            encRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            encRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            encRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bool isStrict = string.Equals(cfg.EncryptionMode, "StrictVault", StringComparison.OrdinalIgnoreCase);
+            Button bEncStd = UiFactory.CreatePillButton(_fa ? "استاندارد (رمزنگاری E2E)" : "Standard (E2E Encrypted)", !isStrict ? _t.Primary : _t.SurfaceHigh, !isStrict ? _t.OnPrimary : _t.OnSurface, 30, 10, 9.2);
+            Button bEncStrict = UiFactory.CreatePillButton(_fa ? "فوق‌امن (Strict Vault • ۱۵دقیقه)" : "Strict Vault (15m Key Rotate)", isStrict ? _t.Primary : _t.SurfaceHigh, isStrict ? _t.OnPrimary : _t.OnSurface, 30, 10, 9.2);
+            bEncStd.Click += delegate
+            {
+                _cfg.EncryptionMode = "Standard";
+                bEncStd.Background = ThemeTokens.BrushOf(_t.Primary); bEncStd.Foreground = ThemeTokens.BrushOf(_t.OnPrimary);
+                bEncStrict.Background = ThemeTokens.BrushOf(_t.SurfaceHigh); bEncStrict.Foreground = ThemeTokens.BrushOf(_t.OnSurface);
+                _txtMsg.Text = _fa ? "رمزنگاری استاندارد E2E فعال است." : "Standard E2E encryption selected.";
+            };
+            bEncStrict.Click += delegate
+            {
+                _cfg.EncryptionMode = "StrictVault";
+                bEncStrict.Background = ThemeTokens.BrushOf(_t.Primary); bEncStrict.Foreground = ThemeTokens.BrushOf(_t.OnPrimary);
+                bEncStd.Background = ThemeTokens.BrushOf(_t.SurfaceHigh); bEncStd.Foreground = ThemeTokens.BrushOf(_t.OnSurface);
+                _txtMsg.Text = _fa ? "حالت فوق‌امن Strict Vault (چرخش کلید ۱۵ دقیقه‌ای) فعال شد." : "Strict Vault mode (15-min key rotation) enabled.";
+            };
+            Grid.SetColumn(bEncStd, 0); Grid.SetColumn(bEncStrict, 2);
+            encRow.Children.Add(bEncStd); encRow.Children.Add(bEncStrict);
+            pSec.Children.Add(encRow);
+
+            _chkSensClip = UiFactory.CreateToggleSwitch(_t, _fa ? "فیلتر کلیپ‌بورد حساس (مسدودسازی رمز، کارت بانکی و توکن)" : "Sensitive Clipboard Filter (Block Passwords, Cards & Tokens)", cfg.SensitiveClipboardFilter, true);
+            _chkOtpAutoClear = UiFactory.CreateToggleSwitch(_t, _fa ? "پاک‌سازی خودکار کدهای OTP از کلیپ‌بورد پس از ۶۰ ثانیه" : "Auto-Clear OTP Codes from Clipboard After 60 Seconds", cfg.OtpAutoClearSec > 0, true);
+            _chkWinNotif = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptWinNotif"), cfg.WinNotifBridge, true);
+            _chkAutoClip = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptAutoClip"), cfg.AutoClipSync, true);
+            _chkQuietLog = UiFactory.CreateToggleSwitch(_t, AppStrings.Get(lang, "OptQuietLog"), cfg.QuietLog);
+            pSec.Children.Add(_chkSensClip);
+            pSec.Children.Add(_chkOtpAutoClear);
+            pSec.Children.Add(_chkWinNotif);
+            pSec.Children.Add(_chkAutoClip);
+            pSec.Children.Add(_chkQuietLog);
+            _tabPanes[4] = pSec;
+
+            Grid bodyHost = new Grid();
+            for (int i = 0; i < 5; i++) bodyHost.Children.Add(_tabPanes[i]);
+
+            ScrollViewer sv = new ScrollViewer
+            {
+                MaxHeight = 340,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = bodyHost
+            };
             root.Children.Add(new Border
             {
-                Background = ThemeTokens.BrushOf(t.SurfaceCont),
-                BorderBrush = ThemeTokens.BrushOf(t.WinBorder2),
+                Background = ThemeTokens.BrushOf(_t.SurfaceCont),
+                BorderBrush = ThemeTokens.BrushOf(_t.WinBorder2),
                 BorderThickness = new Thickness(0.85),
                 CornerRadius = new CornerRadius(16),
                 Padding = new Thickness(12, 10, 12, 10),
                 Margin = new Thickness(0, 0, 0, 10),
-                Child = sec1
-            });
-
-            // Section 2: Toggles
-            StackPanel opts = new StackPanel();
-            _chkMtk = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptMtk"), cfg.MtkAutoFix, true);
-            _chkThermal = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptThermal"), cfg.ThermalGuard, true);
-            _chkIsolatedVd = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptIsolatedVd"), cfg.DeskIsolatedVd, true);
-            _chkH265 = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptH265"), cfg.UseH265, true);
-            _chkScreenOff = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptScreenOff"), cfg.ScreenOff);
-            _chkBorderless = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptBorderless"), cfg.Borderless);
-            _chkWinNotif = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptWinNotif"), cfg.WinNotifBridge, true);
-            _chkAutoClip = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptAutoClip"), cfg.AutoClipSync, true);
-            _chkKillAdb = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptKillAdb"), cfg.KillAdbOnExit);
-            _chkQuietLog = UiFactory.CreateToggleSwitch(t, AppStrings.Get(lang, "OptQuietLog"), cfg.QuietLog);
-            opts.Children.Add(_chkMtk);
-            opts.Children.Add(_chkThermal);
-            opts.Children.Add(_chkIsolatedVd);
-            opts.Children.Add(_chkH265);
-            opts.Children.Add(_chkScreenOff);
-            opts.Children.Add(_chkBorderless);
-            opts.Children.Add(_chkWinNotif);
-            opts.Children.Add(_chkAutoClip);
-            opts.Children.Add(_chkKillAdb);
-            opts.Children.Add(_chkQuietLog);
-
-            ScrollViewer sv = new ScrollViewer { MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = opts };
-            root.Children.Add(new Border
-            {
-                Background = ThemeTokens.BrushOf(t.SurfaceCont),
-                BorderBrush = ThemeTokens.BrushOf(t.WinBorder2),
-                BorderThickness = new Thickness(0.85),
-                CornerRadius = new CornerRadius(16),
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(0, 0, 0, 10),
                 Child = sv
             });
 
-            _txtMsg = new TextBlock { Foreground = ThemeTokens.BrushOf(t.Primary), FontSize = 9.6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
+            _txtMsg = new TextBlock
+            {
+                Foreground = ThemeTokens.BrushOf(_t.Primary),
+                FontSize = 9.4, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap
+            };
             root.Children.Add(_txtMsg);
 
-            Button btnSave = UiFactory.CreatePillButton("✓  " + AppStrings.Get(lang, "SaveClose"), t.Primary, t.OnPrimary, 36, 12, 11.0);
+            Button btnSave = UiFactory.CreatePillButton("✓  " + AppStrings.Get(lang, "SaveClose"), _t.Primary, _t.OnPrimary, 36, 12, 11.0);
             btnSave.Click += delegate { SaveAndClose(false); };
             root.Children.Add(btnSave);
 
-            Content = UiFactory.CreateGlassShell(t, new Thickness(18, 16, 18, 16), root);
-            GlassWindowHelper.AttachGlass(this, cfg, t.CardRadius);
-            Loaded += delegate { LuminaMotion.AnimateStaggeredChildren(opts, 14, 12); };
+            Content = UiFactory.CreateGlassShell(_t, new Thickness(18, 16, 18, 16), root);
+            GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
+            Loaded += delegate { SelectTab(0); };
+        }
+
+        private void SelectTab(int idx)
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                bool active = (i == idx);
+                _tabPanes[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                _tabBtns[i].Background = ThemeTokens.BrushOf(active ? _t.Primary : "Transparent");
+                _tabBtns[i].Foreground = ThemeTokens.BrushOf(active ? _t.OnPrimary : _t.OnSurfaceVar);
+            }
+            LuminaMotion.AnimateStaggeredChildren(_tabPanes[idx], 12, 10);
+            GlassWindowHelper.RefreshClip(this, _t.CardRadius);
         }
 
         private void SaveAndClose(bool themeChanged)
         {
+            _cfg.DeskVdDesktopMode = _chkVdDesktop.IsChecked == true;
             _cfg.MtkAutoFix = _chkMtk.IsChecked == true;
             _cfg.ThermalGuard = _chkThermal.IsChecked == true;
             _cfg.DeskModeStyle = "Workspace";
@@ -238,6 +439,15 @@ namespace SyncFrame.UI.Windows
             _cfg.AutoClipSync = _chkAutoClip.IsChecked == true;
             _cfg.KillAdbOnExit = _chkKillAdb.IsChecked == true;
             _cfg.QuietLog = _chkQuietLog.IsChecked == true;
+
+            _cfg.MagicInputInDex = _chkMagicInDex.IsChecked == true;
+            _cfg.MagicVolumeSlides = _chkMagicVolSlides.IsChecked == true;
+            _cfg.MagicSensitivity = Math.Round(_sldMagicSens.Value, 1);
+            _cfg.GamingGamepadUhid = _chkGamepadUhid.IsChecked == true;
+
+            _cfg.SensitiveClipboardFilter = _chkSensClip.IsChecked == true;
+            _cfg.OtpAutoClearSec = (_chkOtpAutoClear.IsChecked == true) ? 60 : 0;
+
             ConfigStore.SaveAtomic(_cfgPath, _cfg);
             ThemeChanged = themeChanged;
             Close();

@@ -50,6 +50,7 @@ namespace SyncFrame.Core.Device
                     caps.HasDisplayImePolicy = helpOut.Contains("--display-ime-policy");
                     caps.HasGamepadUhid = helpOut.Contains("--gamepad=");
                     caps.HasMouseUhid = helpOut.Contains("--mouse=");
+                    caps.HasVdDesktopMode = helpOut.Contains("--vd-desktop-mode");
                 }
             }
             catch { }

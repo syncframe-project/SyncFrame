@@ -175,6 +175,7 @@ namespace SyncFrame.Core.Scrcpy
             string title = (dev != null && dev.Detected ? dev.Model : "SyncFrame") + " — DeX 2.0";
             string awake = (sc != null && sc.HasKeepActive) ? "--keep-active" : "--stay-awake";
             string vdName = (sc != null && sc.HasVdName) ? " --vd-name=SyncFrame" : "";
+            string vdDesktop = (cfg != null && cfg.DeskVdDesktopMode && sc != null && sc.HasVdDesktopMode) ? " --vd-desktop-mode" : "";
             string keepApps = (cfg != null && cfg.DeskKeepApps && sc != null && sc.HasNoVdDestroy) ? " --no-vd-destroy-content" : "";
             string isolateVd = (cfg != null && cfg.DeskIsolatedVd && sc != null && sc.HasNoVdSysDec) ? " --no-vd-system-decorations" : "";
             string imeLocal = (sc != null && sc.HasDisplayImePolicy) ? " --display-ime-policy=local" : "";
@@ -196,7 +197,7 @@ namespace SyncFrame.Core.Scrcpy
             return new ScrcpyLaunchPlan
             {
                 Mode = "Desktop",
-                PrimaryArgs = connFlag + " --new-display=" + profile + vdName + flexArg + keepApps + isolateVd + imeLocal + " " + q.PrimaryVideoArgs + " " + tail + uhid,
+                PrimaryArgs = connFlag + " --new-display=" + profile + vdName + vdDesktop + flexArg + keepApps + isolateVd + imeLocal + " " + q.PrimaryVideoArgs + " " + tail + uhid,
                 FallbackArgs = connFlag + " --new-display=" + profile + isolateVd + " " + q.SafeH264Args + " " + tail,
                 RescueArgs = connFlag + " --new-display=1280x720/160" + isolateVd + " " + q.Rescue720Args + " " + tail,
                 HideWindow = false,

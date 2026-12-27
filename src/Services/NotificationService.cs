@@ -38,6 +38,27 @@ namespace SyncFrame.Services
             return ParseDumpsys(r.Output);
         }
 
+        public static bool IsIgnoredSelfPackage(string pkg, string title = "")
+        {
+            string p = (pkg ?? "").Trim();
+            if (string.Equals(p, "android", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p, "com.android.systemui", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p, "com.android.shell", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p, "com.syncframe.link", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p, "com.genymobile.scrcpy", StringComparison.OrdinalIgnoreCase) ||
+                p.StartsWith("com.syncframe.", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            string t = (title ?? "").Trim();
+            if (t.StartsWith("SyncFrame Connected", StringComparison.OrdinalIgnoreCase) ||
+                t.StartsWith("SyncFrame Link", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return false;
+        }
+
         public static List<PhoneNotificationItem> ParseDumpsys(string raw)
         {
             List<PhoneNotificationItem> items = new List<PhoneNotificationItem>();
@@ -49,12 +70,12 @@ namespace SyncFrame.Services
             for (int i = 0; i < blocks.Length; i++)
             {
                 string blk = blocks[i];
-                if (blk.IndexOf("syncframe_status", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (blk.IndexOf("syncframe_status", StringComparison.OrdinalIgnoreCase) >= 0 || blk.IndexOf("syncframe_link", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
                 Match mp = Regex.Match(blk, @"pkg=([A-Za-z0-9_.]+)");
                 if (!mp.Success) continue;
                 string pkg = mp.Groups[1].Value;
-                if (pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.shell") continue;
+                if (IsIgnoredSelfPackage(pkg)) continue;
 
                 string title = ExtractField(blk, @"android\.title=(?:String|SpannableString)\s*\(([^\r\n]+)\)");
                 string text = ExtractField(blk, @"android\.text=(?:String|SpannableString)\s*\(([^\r\n]+)\)");
@@ -64,6 +85,7 @@ namespace SyncFrame.Services
                     if (string.Equals(title, "null", StringComparison.OrdinalIgnoreCase)) title = "";
                 }
                 if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(text)) continue;
+                if (IsIgnoredSelfPackage(pkg, title)) continue;
 
                 int lastDot = pkg.LastIndexOf('.');
                 string app = (lastDot >= 0 && lastDot < pkg.Length - 1) ? pkg.Substring(lastDot + 1) : pkg;

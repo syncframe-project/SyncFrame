@@ -11,6 +11,7 @@ using SyncFrame.Core.Adb;
 using SyncFrame.Core.Logging;
 using Microsoft.Win32;
 using SyncFrame.Core.Models;
+using SyncFrame.Core.Security;
 
 namespace SyncFrame.Services
 {
@@ -65,7 +66,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 28;
+        public const int ExpectedCompanionVersionCode = 29;
         public const string CompanionPackage = "com.syncframe.link";
         public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
@@ -98,6 +99,10 @@ namespace SyncFrame.Services
         private volatile int _installedVersionCode = 0;
         private int _autoUpdateAttempted = 0;
         private volatile bool _userDisconnectedFromPhone = false;
+        private readonly SyncFrameSecureChannel _secureChannel = new SyncFrameSecureChannel();
+        public bool IsEncryptedChannelActive { get { return _secureChannel.IsEstablished; } }
+        public string LocalKeyFingerprint { get { return _secureChannel.LocalFingerprint; } }
+        public string PeerKeyFingerprint { get { return _secureChannel.PeerFingerprint; } }
         private volatile bool _hasMediaSessionAccess = false;
         private volatile bool _hasOverlayPermission = false;
         private volatile bool _hasWidgetBindPermission = false;
@@ -400,7 +405,7 @@ namespace SyncFrame.Services
                 {
                     SendCommand("prompt_apk_update", new Dictionary<string, object>
                     {
-                        { "version", "0.3.0" },
+                        { "version", "0.4.0-p1" },
                         { "version_code", ExpectedCompanionVersionCode },
                         { "path", "/sdcard/Download/SyncFrameLink.apk" }
                     });
@@ -408,7 +413,7 @@ namespace SyncFrame.Services
                 if (_adb != null && !string.IsNullOrWhiteSpace(_target))
                 {
                     _adb.RunShellAsync(_target,
-                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.3.0 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
+                        "am broadcast -f 0x00000020 -a com.syncframe.link.ACTION_INSTALL_STAGED_UPDATE --es version 0.4.0-p1 -n " + CompanionPackage + "/.BridgeControlReceiver 2>/dev/null || true");
                 }
             }
             catch { }
@@ -558,6 +563,8 @@ namespace SyncFrame.Services
             TcpClient oldCli = null;
             lock (_writeLock)
             {
+                // CRITICAL RECONNECT FIX: Reset E2E session keys on every new phone connection
+                _secureChannel.RegenerateKeyPair();
                 oldCli = _client;
                 _client = cli;
                 _writer = new StreamWriter(cli.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
@@ -606,6 +613,7 @@ namespace SyncFrame.Services
                         _client = null;
                         _writer = null;
                         _connected = false;
+                        _secureChannel.RegenerateKeyPair();
                     }
                 }
                 try { cli.Close(); } catch { }
@@ -673,6 +681,15 @@ namespace SyncFrame.Services
             return SendCommand("reply_notification", d);
         }
 
+        public bool SendShareFileToApp(string remotePath, string targetPkg = "")
+        {
+            if (string.IsNullOrWhiteSpace(remotePath)) return false;
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["path"] = remotePath;
+            d["target_pkg"] = targetPkg ?? "";
+            return SendCommand("share_file_to_app", d);
+        }
+
         public bool SendFindMyPhone(bool start = true)
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
@@ -720,9 +737,21 @@ namespace SyncFrame.Services
                 }
                 JavaScriptSerializer ser = GetSerializer();
                 string json = ser.Serialize(msg);
+                // CRITICAL ORDERING FIX: Encrypt INSIDE _writeLock so monotonic sequence numbers
+                // are strictly written in FIFO wire order (zero false replay drops under concurrency!)
                 lock (_writeLock)
                 {
-                    if (_writer != null) { _writer.WriteLine(json); return true; }
+                    if (_writer == null) return false;
+                    string wireLine = json;
+                    if (_secureChannel.IsEstablished && type != "sec_handshake" && type != "ping" && type != "pong")
+                    {
+                        Dictionary<string, object> env = new Dictionary<string, object>();
+                        env["type"] = "enc_frame";
+                        env["data"] = _secureChannel.EncryptFrame(json);
+                        wireLine = ser.Serialize(env);
+                    }
+                    _writer.WriteLine(wireLine);
+                    return true;
                 }
             }
             catch { }
@@ -739,10 +768,21 @@ namespace SyncFrame.Services
                 string type = Convert.ToString(obj["type"]);
 
                 if (type == "pong") return;
+                if (type == "enc_frame")
+                {
+                    string encData = obj.ContainsKey("data") ? Convert.ToString(obj["data"]) : "";
+                    string innerJson;
+                    if (_secureChannel.TryDecryptFrame(encData, out innerJson) && !string.IsNullOrEmpty(innerJson))
+                    {
+                        ProcessIncomingJson(innerJson);
+                    }
+                    return;
+                }
                 if (type == "phone_clipboard")
                 {
                     string ctxt = obj.ContainsKey("text") ? Convert.ToString(obj["text"]) : "";
-                    if (!string.IsNullOrEmpty(ctxt))
+                    string sensReason;
+                    if (!string.IsNullOrEmpty(ctxt) && !SensitiveClipboardGuard.IsSensitiveText(ctxt, out sensReason))
                     {
                         GlobalClipboardSyncManager.RecordClipHistory(ctxt);
                         Action<string> ch = PhoneClipboardReceived;
@@ -776,6 +816,20 @@ namespace SyncFrame.Services
                     if (obj.ContainsKey("media_perm")) _hasMediaSessionAccess = Convert.ToBoolean(obj["media_perm"]);
                     if (obj.ContainsKey("overlay_perm")) _hasOverlayPermission = Convert.ToBoolean(obj["overlay_perm"]);
                     if (obj.ContainsKey("widget_perm")) _hasWidgetBindPermission = Convert.ToBoolean(obj["widget_perm"]);
+                    if (obj.ContainsKey("ecdh_pub"))
+                    {
+                        string peerPub = Convert.ToString(obj["ecdh_pub"]) ?? "";
+                        if (!string.IsNullOrWhiteSpace(peerPub))
+                        {
+                            Dictionary<string, object> hs = new Dictionary<string, object>();
+                            hs["ecdh_pub"] = _secureChannel.LocalPublicKeyBase64;
+                            SendCommand("sec_handshake", hs);
+                            if (_secureChannel.EstablishWithPeerPublicKeyBase64(peerPub))
+                            {
+                                AppLogger.Info("Security", "Companion Bridge E2E Encrypted Channel ACTIVE (ECDH-P256/AES-256-HMAC, peer=" + _secureChannel.PeerFingerprint + ")");
+                            }
+                        }
+                    }
                     if (!_hasOverlayPermission)
                     {
                         _widgetStatusHint = "Enable 'Display Over Other Apps' in SyncFrame Link on phone for live phone widgets.";
@@ -820,6 +874,7 @@ namespace SyncFrame.Services
                             int prog = it.ContainsKey("prog") ? Convert.ToInt32(it["prog"]) : 0;
                             int pmax = it.ContainsKey("max") ? Convert.ToInt32(it["max"]) : 0;
                             if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(text)) continue;
+                            if (NotificationService.IsIgnoredSelfPackage(pkg, title)) continue;
                             string otp = OtpDetector.FindOtp(title, text);
                             parsed.Add(new PhoneNotificationItem
                             {
@@ -1096,6 +1151,7 @@ namespace SyncFrame.Services
             {
                 if (_client != null) { try { _client.Close(); } catch { } _client = null; }
                 _writer = null;
+                try { _secureChannel.Dispose(); } catch { }
             }
             lock (_listenLock)
             {

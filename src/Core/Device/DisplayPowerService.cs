@@ -71,6 +71,11 @@ namespace SyncFrame.Core.Device
             Match mD = Regex.Match(dumpsysOutput, @"Display Power:\s*state\s*=\s*(\w+)", RegexOptions.IgnoreCase);
             if (mD.Success) r.DisplayState = mD.Groups[1].Value.Trim();
 
+            if (Regex.IsMatch(dumpsysOutput, @"(?:isStatusBarKeyguard|mShowingLockscreen|isKeyguardLocked)\s*=\s*true", RegexOptions.IgnoreCase))
+            {
+                r.IsKeyguardLocked = true;
+            }
+
             return r;
         }
 
@@ -201,7 +206,8 @@ namespace SyncFrame.Core.Device
         public DisplayPowerReading ReadCurrentState(string target)
         {
             if (string.IsNullOrWhiteSpace(target)) return new DisplayPowerReading();
-            AdbResult r = _adb.Shell(target, "dumpsys power | grep -E 'mWakefulness=|Display Power:' | head -n 4", 2000);
+            string cmd = "dumpsys power | grep -E 'mWakefulness=|Display Power:' | head -n 4; echo ___KG___; dumpsys window policy 2>/dev/null | grep -E 'isStatusBarKeyguard=|mShowingLockscreen=|isKeyguardLocked=' | head -n 4";
+            AdbResult r = _adb.Shell(target, cmd, 2000);
             return ParsePowerState(r.Output);
         }
 
@@ -254,17 +260,13 @@ namespace SyncFrame.Core.Device
             {
                 DisplayPowerReading cur = ReadCurrentState(target);
                 bool asleep = (cur.IsAwake.HasValue && !cur.IsAwake.Value);
-                if (asleep)
+                // CRITICAL FIX (HyperOS / Android 16 / Poco X6 Pro):
+                // NEVER wake an asleep or PIN-locked phone on the background heartbeat timer!
+                if (asleep || cur.IsKeyguardLocked)
                 {
-                    _adb.Shell(target, "input keyevent 224 2>/dev/null; wm dismiss-keyguard 2>/dev/null; true", 1800);
-                    if (wantScreenOff && caps != null && caps.HasDisplayPowerCmd)
-                    {
-                        _adb.Shell(target, "cmd display power-off 0 2>/dev/null || true", 1500);
-                    }
                     return;
                 }
 
-                // Skip keyevent 0 while music is actively playing so Android AudioFlinger/REMOTE_SUBMIX never glitches!
                 if (!isMediaPlaying)
                 {
                     _adb.Shell(target, "input keyevent 0 2>/dev/null || true", 1200);
@@ -288,9 +290,15 @@ namespace SyncFrame.Core.Device
             {
                 AcquireSessionKeepAwake(target);
                 DisplayPowerReading cur = ReadCurrentState(target);
+                if (cur.IsKeyguardLocked)
+                {
+                    if (cur.IsAwake.HasValue && !cur.IsAwake.Value)
+                        _adb.Shell(target, "input keyevent 224 2>/dev/null || true", 1500);
+                    return;
+                }
                 if (cur.IsAwake.HasValue && !cur.IsAwake.Value)
                 {
-                    _adb.Shell(target, "input keyevent 224 2>/dev/null; wm dismiss-keyguard 2>/dev/null; true", 1800);
+                    _adb.Shell(target, "input keyevent 224 2>/dev/null || true", 1500);
                     if (wantScreenOff && caps != null && caps.HasDisplayPowerCmd)
                     {
                         _adb.Shell(target, "cmd display power-off 0 2>/dev/null || true", 1500);
@@ -367,6 +375,7 @@ namespace SyncFrame.Core.Device
             try
             {
                 DisplayPowerReading cur = ReadCurrentState(target);
+                if (cur.IsKeyguardLocked || (cur.IsAwake.HasValue && !cur.IsAwake.Value)) return;
                 if (!cur.IsPanelOn.HasValue || cur.IsPanelOn.Value)
                 {
                     _adb.Shell(target, "cmd display power-off 0 2>/dev/null || true", 1600);

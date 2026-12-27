@@ -13,6 +13,7 @@ namespace SyncFrame.Audio
 {
     public class AudioLibraryService
     {
+        private static readonly Regex RxMediaStoreRow = new Regex(@"_data=(.+?),\s*title=(.*?),\s*artist=(.*?),\s*album=(.*?),\s*duration=([^,]+),\s*_size=(\d+)", RegexOptions.Compiled);
         private readonly AdbRunner _adb;
         private readonly AdbFileSyncService _sync;
         private readonly string _cacheDir;
@@ -226,7 +227,7 @@ namespace SyncFrame.Audio
             List<AudioTrack> tracks = new List<AudioTrack>();
             if (string.IsNullOrWhiteSpace(raw)) return tracks;
 
-            Regex rx = new Regex(@"_data=(.+?),\s*title=(.*?),\s*artist=(.*?),\s*album=(.*?),\s*duration=([^,]+),\s*_size=(\d+)");
+            Regex rx = RxMediaStoreRow;
             string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

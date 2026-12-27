@@ -68,6 +68,9 @@ namespace SyncFrame.Services
             IAsyncResult ar = tcp.BeginConnect("127.0.0.1", 5037, null, null);
             if (!ar.AsyncWaitHandle.WaitOne(1500, false)) { try { tcp.Close(); } catch { } return null; }
             tcp.EndConnect(ar);
+            tcp.NoDelay = true;
+            tcp.SendBufferSize = 262144;
+            tcp.ReceiveBufferSize = 262144;
             tcp.SendTimeout = timeoutMs;
             tcp.ReceiveTimeout = timeoutMs;
             NetworkStream ns = tcp.GetStream();
@@ -183,18 +186,22 @@ namespace SyncFrame.Services
                     WriteSyncReq(ns, "RECV", remotePath);
 
                     Stopwatch sw = Stopwatch.StartNew();
+                    long lastProgMs = -100;
+                    int lastProgPct = -1;
                     long received = 0;
                     byte[] hdr = new byte[8];
                     byte[] buf = new byte[65536];
+                    bool cancelledMid = false;
 
-                    using (FileStream fs = File.Create(localPath))
+                    using (FileStream fs = new FileStream(localPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
                     {
                         while (ReadExact(ns, hdr, 8))
                         {
                             if (isCancelled != null && isCancelled())
                             {
+                                cancelledMid = true;
                                 errorMsg = "Cancelled";
-                                return false;
+                                break;
                             }
                             string tag = Encoding.ASCII.GetString(hdr, 0, 4);
                             int len = BitConverter.ToInt32(hdr, 4);
@@ -220,10 +227,21 @@ namespace SyncFrame.Services
                             if (onProgress != null && expectedBytes > 0)
                             {
                                 int pct = Math.Min(100, (int)((received * 100) / expectedBytes));
-                                double mbps = sw.Elapsed.TotalSeconds > 0.05 ? (received / 1048576.0) / sw.Elapsed.TotalSeconds : 0.0;
-                                onProgress(pct, mbps);
+                                long nowMs = sw.ElapsedMilliseconds;
+                                if (pct != lastProgPct && (nowMs - lastProgMs >= 80 || pct >= 100))
+                                {
+                                    lastProgMs = nowMs;
+                                    lastProgPct = pct;
+                                    double mbps = sw.Elapsed.TotalSeconds > 0.05 ? (received / 1048576.0) / sw.Elapsed.TotalSeconds : 0.0;
+                                    onProgress(pct, mbps);
+                                }
                             }
                         }
+                    }
+                    if (cancelledMid)
+                    {
+                        try { if (File.Exists(localPath)) File.Delete(localPath); } catch { }
+                        return false;
                     }
                 }
                 if (onProgress != null) onProgress(100, 0.0);
@@ -260,12 +278,14 @@ namespace SyncFrame.Services
                     WriteSyncReq(ns, "SEND", remotePath + ",33188");
 
                     Stopwatch sw = Stopwatch.StartNew();
+                    long lastProgMs = -100;
+                    int lastProgPct = -1;
                     long sent = 0;
                     byte[] buf = new byte[65536];
                     byte[] dataHdr = new byte[8];
                     Buffer.BlockCopy(Encoding.ASCII.GetBytes("DATA"), 0, dataHdr, 0, 4);
 
-                    using (FileStream fs = File.OpenRead(localPath))
+                    using (FileStream fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
                     {
                         int n;
                         while ((n = fs.Read(buf, 0, buf.Length)) > 0)
@@ -278,8 +298,14 @@ namespace SyncFrame.Services
                             if (onProgress != null && total > 0)
                             {
                                 int pct = Math.Min(100, (int)((sent * 100) / total));
-                                double mbps = sw.Elapsed.TotalSeconds > 0.05 ? (sent / 1048576.0) / sw.Elapsed.TotalSeconds : 0.0;
-                                onProgress(pct, mbps);
+                                long nowMs = sw.ElapsedMilliseconds;
+                                if (pct != lastProgPct && (nowMs - lastProgMs >= 80 || pct >= 100))
+                                {
+                                    lastProgMs = nowMs;
+                                    lastProgPct = pct;
+                                    double mbps = sw.Elapsed.TotalSeconds > 0.05 ? (sent / 1048576.0) / sw.Elapsed.TotalSeconds : 0.0;
+                                    onProgress(pct, mbps);
+                                }
                             }
                         }
                     }
@@ -312,13 +338,22 @@ namespace SyncFrame.Services
             }
         }
 
+        public bool EnsureRemoteDirectory(string target, string fullRemoteDir)
+        {
+            if (!IsSafePhonePath(fullRemoteDir)) return false;
+            string clean = fullRemoteDir.TrimEnd('/');
+            if (string.IsNullOrEmpty(clean)) return false;
+            string esc = clean.Replace("'", "'\\''");
+            return _adb.Shell(target, "mkdir -p '" + esc + "'", 2500).Success;
+        }
+
         public bool CreateFolder(string target, string remoteDir, string folderName)
         {
-            if (string.IsNullOrWhiteSpace(folderName) || folderName.Contains("/") || folderName.Contains("..")) return false;
-            string full = remoteDir.TrimEnd('/') + "/" + folderName.Trim();
-            if (!IsSafePhonePath(full)) return false;
-            string esc = full.Replace("'", "'\\''");
-            return _adb.Shell(target, "mkdir -p '" + esc + "'", 2500).Success;
+            if (string.IsNullOrWhiteSpace(folderName) || folderName.Contains("..")) return false;
+            string cleanSub = folderName.Trim().Replace('\\', '/').Trim('/');
+            if (string.IsNullOrEmpty(cleanSub)) return false;
+            string full = remoteDir.TrimEnd('/') + "/" + cleanSub;
+            return EnsureRemoteDirectory(target, full);
         }
 
         public bool InstallApk(string target, string localApkPath, out string outputMsg)

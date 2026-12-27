@@ -11,6 +11,7 @@ using SyncFrame.Core.Adb;
 using SyncFrame.Core.Logging;
 using SyncFrame.Core.Models;
 using SyncFrame.Core.Native;
+using SyncFrame.Core.Security;
 
 namespace SyncFrame.Services
 {
@@ -247,9 +248,23 @@ namespace SyncFrame.Services
                 if (DateTime.UtcNow < _ignoreWinEventUntil) return IntPtr.Zero;
                 try
                 {
+                    if (_cfg.SensitiveClipboardFilter && SensitiveClipboardGuard.IsWindowsClipboardMarkedPrivate())
+                    {
+                        AppLogger.Info("Clipboard", "Blocked syncing private/password-manager Windows clipboard entry");
+                        return IntPtr.Zero;
+                    }
                     if (!Clipboard.ContainsText()) return IntPtr.Zero;
                     string txt = Clipboard.GetText();
                     if (string.IsNullOrEmpty(txt) || string.Equals(txt, _lastSyncedText, StringComparison.Ordinal)) return IntPtr.Zero;
+                    if (_cfg.SensitiveClipboardFilter)
+                    {
+                        string blockReason;
+                        if (SensitiveClipboardGuard.IsSensitiveText(txt, out blockReason))
+                        {
+                            AppLogger.Info("Clipboard", "Filtered sensitive PC clipboard locally (" + blockReason + ")");
+                            return IntPtr.Zero;
+                        }
+                    }
                     _lastSyncedText = txt;
                     string payload = txt;
                     ThreadPool.QueueUserWorkItem(delegate { PushTextToPhone(payload); });

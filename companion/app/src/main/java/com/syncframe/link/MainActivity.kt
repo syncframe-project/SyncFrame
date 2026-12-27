@@ -359,7 +359,7 @@ class MainActivity : Activity() {
             setTextColor(colTextPrimary)
         })
         brandCol.addView(TextView(this).apply {
-            text = tr("Lumina Companion • v0.3.0", "همراه لومینا • نسخه 0.3.0")
+            text = tr("Lumina Companion • v0.4.0-p1", "همراه لومینا • نسخه 0.4.0-p1")
             textSize = 11.2f
             setTextColor(colTextMuted)
         })
@@ -817,7 +817,7 @@ class MainActivity : Activity() {
         paneSettings.addView(prefCard)
 
         paneSettings.addView(TextView(this).apply {
-            text = tr("100% Local ADB Bridge • Zero Cloud • SyncFrame Lumina v0.3.0", "پل کاملاً محلی ADB • بدون سرور ابری • SyncFrame Lumina v0.3.0")
+            text = tr("SyncFrame v0.4.0-p1 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted", "SyncFrame نسخه 0.4.0-p1 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E")
             textSize = 10.6f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER
@@ -989,8 +989,9 @@ class MainActivity : Activity() {
         try {
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             val clip = cm.primaryClip
+            if (clip != null && SensitiveClipboardFilter.isMarkedSensitive(clip.description)) return
             val txt = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString() ?: "" else ""
-            if (txt.isNotEmpty()) {
+            if (txt.isNotEmpty() && !SensitiveClipboardFilter.isSensitiveText(txt)) {
                 val i = Intent(this, SyncFrameLinkService::class.java).apply {
                     action = SyncFrameLinkService.ACTION_PUSH_CLIPBOARD
                     putExtra(SyncFrameLinkService.EXTRA_CLIP_TEXT, txt)

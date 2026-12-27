@@ -102,6 +102,7 @@ namespace SyncFrame.Services
                 {
                     PhoneNotificationItem n = items[i];
                     if (n == null || string.IsNullOrEmpty(n.Signature)) continue;
+                    if (NotificationService.IsIgnoredSelfPackage(n.PackageName, n.Title)) continue;
                     if (!_seen.Add(n.Signature)) continue;
                     if (_seen.Count > 250) _seen.Clear();
 

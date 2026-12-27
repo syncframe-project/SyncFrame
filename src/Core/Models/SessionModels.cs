@@ -101,6 +101,7 @@ namespace SyncFrame.Core.Models
     {
         public string Wakefulness { get; set; }
         public string DisplayState { get; set; }
+        public bool IsKeyguardLocked { get; set; }
 
         public bool? IsAwake
         {

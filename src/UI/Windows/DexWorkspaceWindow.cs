@@ -459,6 +459,24 @@ namespace SyncFrame.UI.Windows
             _dockOverlay.Children.Add(_rightCapsule);
 
             _rootGrid.Children.Add(_dockOverlay);
+            AllowDrop = true;
+            PreviewDragOver += delegate(object s, DragEventArgs e)
+            {
+                if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Effects = DragDropEffects.Copy;
+                    e.Handled = true;
+                }
+            };
+            PreviewDrop += delegate(object s, DragEventArgs e)
+            {
+                if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+                if (_openSheetTag == "SuperHub") return;
+                string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files == null || files.Length == 0 || !File.Exists(files[0])) return;
+                e.Handled = true;
+                SharePcFileToActiveDexAppAsync(files[0]);
+            };
             Content = _rootGrid;
 
             ApplyWallpaper();
@@ -1029,6 +1047,42 @@ namespace SyncFrame.UI.Windows
             _floatingAudioWin.Show();
         }
 
+        private void SharePcFileToActiveDexAppAsync(string localFile)
+        {
+            if (string.IsNullOrWhiteSpace(localFile) || !File.Exists(localFile)) return;
+            bool fa = (_cfg.Lang == "FA");
+            string fname = Path.GetFileName(localFile);
+            List<ChildAppWindowInfo> open = _handoff.GetOpenAppWindows();
+            string targetPkg = (open != null && open.Count > 0) ? open[0].PackageName : "";
+            string targetLbl = (open != null && open.Count > 0) ? open[0].Label : (fa ? "منوی اشتراک گوشی" : "Phone Share Sheet");
+            ShowToast((fa ? "در حال ارسال فایل به " : "Sending file to ") + targetLbl + ": " + fname, 2.6);
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string remoteDir = "/sdcard/Download/SyncFrame_Shared";
+                _fileSvc.EnsureRemoteDirectory(_target, remoteDir);
+                string remotePath = remoteDir + "/" + fname;
+                string upErr;
+                bool ok = _fileSvc.UploadFile(_target, localFile, remoteDir, null, null, out upErr);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_isClosed) return;
+                    if (ok && _companion.IsConnected && _companion.SendShareFileToApp(remotePath, targetPkg))
+                    {
+                        ShowToast((fa ? "✓ آماده ارسال در " : "✓ Ready to send in ") + targetLbl, 2.6);
+                    }
+                    else if (ok)
+                    {
+                        ShowToast((fa ? "✓ ذخیره شد در Download گوشی: " : "✓ Saved to phone Download: ") + fname, 2.6);
+                    }
+                    else
+                    {
+                        ShowToast("Upload error: " + upErr, 3.0);
+                    }
+                }));
+            });
+        }
+
         private void ToggleEmbeddedFileExplorer()
         {
             CloseActiveSheet();
@@ -1039,7 +1093,7 @@ namespace SyncFrame.UI.Windows
                 try { w.Close(); } catch { }
                 return;
             }
-            _floatingFilesWin = new FileExplorerWindow(_cfg, _target, _fileSvc);
+            _floatingFilesWin = new FileExplorerWindow(_cfg, _target, _fileSvc, _handoff.GetOpenAppWindows);
             _floatingFilesWin.Closed += delegate { _floatingFilesWin = null; };
             _floatingFilesWin.Show();
         }

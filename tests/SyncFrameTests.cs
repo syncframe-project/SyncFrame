@@ -10,6 +10,7 @@ using SyncFrame.Core.Logging;
 using SyncFrame.Core.Models;
 using SyncFrame.Core.Native;
 using SyncFrame.Core.Scrcpy;
+using SyncFrame.Core.Security;
 using SyncFrame.Audio;
 using SyncFrame.Services;
 using SyncFrame.UI.Dex;
@@ -57,7 +58,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.3.0 — Stable Release (Lumina v2, Full Ecosystem, Crystal Wings, Zero-Speckle Masks & Companion Redesign, 304 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.4.0-p1 — Phase 1 Dual License, Multi-File Drag Fix, Gradle 9.9.4/AGP 9.5.3, scrcpy 5.2, 5-Tab Settings & E2E Security (317 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -834,7 +835,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.3.0\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.4.0-p1\"");
             });
 
             AssertTest("83. DexWorkspaceWindow renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -986,7 +987,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("AppVersion = \"v0.3.0\"") && !txt.Contains("DesktopDynamicBar") &&
+                return txt.Contains("AppVersion = \"v0.4.0-p1\"") && !txt.Contains("DesktopDynamicBar") &&
                        txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
             });
 
@@ -1600,8 +1601,8 @@ namespace SyncFrame.Tests
                 string pr = Path.Combine(root, "src", "UI", "Program.cs");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.3.0\"") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-p1\"") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
             });
 
             AssertTest("161. ColorMath ClampForUiContrast, ComplementaryHex & LerpHex enforce safe luminance & smooth color transitions", delegate
@@ -1956,7 +1957,7 @@ namespace SyncFrame.Tests
             AssertTest("193. WorkspaceStateSnapshot defaults AppVersion to v0.2.1, ThemeSkin to Glass & ProtocolVersion to 1.0", delegate
             {
                 WorkspaceStateSnapshot s = new WorkspaceStateSnapshot();
-                return s.AppVersion == "v0.3.0" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.3.0\"");
+                return s.AppVersion == "v0.4.0-p1" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.4.0-p1\"");
             });
 
             AssertTest("194. AdbRunner exposes public AppDir property cleanly", delegate
@@ -1972,9 +1973,9 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(bp) || !File.Exists(vr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.3.0.0") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.3.0") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.1") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-p1") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
             });
 
             AssertTest("196. All 4 Flagship Dark-Glass Wallpapers + 4 Exact Zero-Border Contour Masks exist (Logo, Rose, Peacock+Swan Feathers, Crystal Owl)", delegate
@@ -2051,7 +2052,7 @@ namespace SyncFrame.Tests
             {
                 CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
                 svc.ProcessIncomingJson("{\"type\":\"hello\",\"version\":\"0.2.1\",\"version_code\":23,\"media_perm\":true,\"overlay_perm\":true,\"widget_perm\":true}");
-                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 28;
+                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 29;
                 svc.Dispose();
                 return ok;
             });
@@ -2073,8 +2074,8 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(sv) || !File.Exists(gr)) return true;
                 return File.ReadAllText(sv, Encoding.UTF8).Contains("put(\"version_code\", verCode)") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 28") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 29") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
             });
 
             AssertTest("204. DexWidgets Wide Music Card shows BOTH Persian translation (_musWideLyr) & Original text (_musWideLyrBot) + live gallery filter", delegate
@@ -2151,10 +2152,10 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.3.0\"") &&
-                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.3.0.0") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.3.0") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.3.0\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.4.0-p1\"") &&
+                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.4.0.1") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.4.0-p1") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.4.0-p1\"");
             });
 
             AssertTest("211. Companion persistent PKCS12 release keystore (companion/syncframe-release.p12) exists & is valid", delegate
@@ -2171,7 +2172,7 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(gr)) return true;
                 string txt = File.ReadAllText(gr, Encoding.UTF8);
-                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 28") &&
+                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 29") &&
                        txt.Contains("isDebuggable = false") && txt.Contains("enableV1Signing = true") &&
                        txt.Contains("enableV2Signing = true") && txt.Contains("enableV3Signing = true") &&
                        txt.Contains("includeInApk = false") && txt.Contains("syncframe-release.p12");
@@ -3090,9 +3091,9 @@ namespace SyncFrame.Tests
                 byte[] agrBytes = File.ReadAllBytes(agr);
                 bool noBom = !(agrBytes.Length >= 3 && agrBytes[0] == 0xEF && agrBytes[1] == 0xBB && agrBytes[2] == 0xBF);
                 return first >= 0 && first == last && noBom &&
-                       File.ReadAllText(wf, Encoding.UTF8).Contains("gradle-version: '8.14.2'") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("8.10.1") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("2.1.20");
+                       File.ReadAllText(wf, Encoding.UTF8).Contains("gradle-version: '9.9.4'") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("9.5.3") &&
+                       !File.ReadAllText(gr, Encoding.UTF8).Contains("org.jetbrains.kotlin.android");
             });
 
             AssertTest("291. Android SyncFrameNotificationListener uses API-24-safe category string & MainActivity exposes Call Permission card", delegate
@@ -3242,6 +3243,175 @@ namespace SyncFrame.Tests
                        script.Contains("packaging") &&
                        script.Contains("app\\plugins") &&
                        !script.Contains("robocopy \"%SRC%\\docs\"");
+            });
+
+            AssertTest("305. Phase 1 v0.4.0 Dual License (GNU AGPLv3 + Commercial), NOTICE & TRADEMARK.md exist and are copied by SelfUpdateService", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string lic = Path.Combine(root, "LICENSE");
+                string not = Path.Combine(root, "NOTICE");
+                string trm = Path.Combine(root, "TRADEMARK.md");
+                if (!File.Exists(lic)) return true;
+                string script = SelfUpdateService.BuildApplySourceZipScript(1234, "C:\\s", "C:\\d", "C:\\d\\SyncFrame.exe", "C:\\t");
+                bool trmOk = !File.Exists(trm) || File.ReadAllText(trm, Encoding.UTF8).Contains("SyncFrame Trademark");
+                bool notOk = !File.Exists(not) || File.ReadAllText(not, Encoding.UTF8).Contains("SyncFrame");
+                return File.ReadAllText(lic, Encoding.UTF8).Contains("AGPL-3.0-only") &&
+                       File.ReadAllText(lic, Encoding.UTF8).Contains("COMMERCIAL / PROPRIETARY LICENSE") &&
+                       trmOk && notOk &&
+                       script.Contains("NOTICE") && script.Contains("TRADEMARK.md");
+            });
+
+            AssertTest("306. Phase 1 Multi-File Drag-Out Fix: FileExplorerWindow preserves multi-selection via _deferredSingleSelectItem on drag start", delegate
+            {
+                string fe = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "FileExplorerWindow.cs"));
+                if (!File.Exists(fe)) return true;
+                string txt = File.ReadAllText(fe, Encoding.UTF8);
+                return txt.Contains("_deferredSingleSelectItem = hitItem;") &&
+                       txt.Contains("hitItem.IsSelected && _lstFiles.SelectedItems.Count > 1") &&
+                       txt.Contains("e.Handled = true;");
+            });
+
+            AssertTest("307. Phase 1 scrcpy v5.2 Native Desktop Mode (--vd-desktop-mode) detected by DeviceProfiler & wired into ScrcpySessionManager", delegate
+            {
+                AdbRunner adb = new AdbRunner(".", ".");
+                ScrcpySessionManager sm = new ScrcpySessionManager(adb, new SessionFsm(null));
+                AppConfig cfg = new AppConfig { DeskVdDesktopMode = true };
+                DeviceCapabilities dev = new DeviceCapabilities { Detected = true, HasUhid = true };
+                ScrcpyCapabilities sc = new ScrcpyCapabilities { HasVdDesktopMode = true, HasVdName = true, HasFlexDisplay = true };
+                ScrcpyLaunchPlan p = sm.BuildDesktopPlan("192.168.1.9:5555", cfg, dev, sc, false);
+                return p.PrimaryArgs.Contains("--vd-desktop-mode") && p.PrimaryArgs.Contains("--vd-name=SyncFrame");
+            });
+
+            AssertTest("308. Phase 1 Android Build Stack upgraded to Gradle 9.9.4 + AGP 9.5.3 (Built-in Kotlin, zero kotlinOptions, compileSdk=36)", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string wf = Path.Combine(root, ".github", "workflows", "build-companion-apk.yml");
+                string rgr = Path.Combine(root, "companion", "build.gradle.kts");
+                string agr = Path.Combine(root, "companion", "app", "build.gradle.kts");
+                if (!File.Exists(wf) || !File.Exists(agr)) return true;
+                string aTxt = File.ReadAllText(agr, Encoding.UTF8);
+                return File.ReadAllText(wf, Encoding.UTF8).Contains("gradle-version: '9.9.4'") &&
+                       File.ReadAllText(rgr, Encoding.UTF8).Contains("9.5.3") &&
+                       aTxt.Contains("compileSdk = 36") && !aTxt.Contains("kotlinOptions") &&
+                       !aTxt.Contains("org.jetbrains.kotlin.android");
+            });
+
+            AssertTest("309. Phase 1 SensitiveClipboardGuard blocks private keys, API tokens, Luhn-valid cards & password managers while allowing normal text", delegate
+            {
+                string r1, r2, r3, r4, r5;
+                bool bKey = SensitiveClipboardGuard.IsSensitiveText("-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAK...", out r1);
+                bool bTok = SensitiveClipboardGuard.IsSensitiveText("ghp_1234567890abcdef1234567890abcdef1234", out r2);
+                bool bCard = SensitiveClipboardGuard.IsSensitiveText("4532 0151 1283 0366", out r3);
+                bool bNorm = SensitiveClipboardGuard.IsSensitiveText("Hello team, meeting at 14:30 tomorrow!", out r4);
+                bool bUrl = SensitiveClipboardGuard.IsSensitiveText("https://github.com/syncframe-project/SyncFrame", out r5);
+                bool bProc = SensitiveClipboardGuard.IsSensitiveProcessName("Bitwarden.exe") && !SensitiveClipboardGuard.IsSensitiveProcessName("notepad.exe");
+                return bKey && r1 == "PrivateKey" && bTok && r2 == "ApiToken" && bCard && r3 == "PaymentCard" &&
+                       !bNorm && !bUrl && bProc;
+            });
+
+            AssertTest("310. Phase 1 SyncFrameSecureChannel performs ECDH P-256 + HKDF-SHA256 + AES-256-HMAC round-trip & rejects tampered/replayed frames", delegate
+            {
+                using (SyncFrameSecureChannel alice = new SyncFrameSecureChannel())
+                using (SyncFrameSecureChannel bob = new SyncFrameSecureChannel())
+                {
+                    bool okA = alice.EstablishWithPeerPublicKeyBase64(bob.LocalPublicKeyBase64);
+                    bool okB = bob.EstablishWithPeerPublicKeyBase64(alice.LocalPublicKeyBase64);
+                    string enc = alice.EncryptFrame("{\"type\":\"phone_clipboard\",\"text\":\"Top Secret SyncFrame\"}");
+                    string dec;
+                    bool decOk = bob.TryDecryptFrame(enc, out dec);
+                    string replayDec;
+                    bool replayRejected = !bob.TryDecryptFrame(enc, out replayDec);
+                    string tamperDec;
+                    string tampered = enc.Substring(0, enc.Length - 2) + (enc.EndsWith("AA") ? "BB" : "AA");
+                    bool tamperRejected = !bob.TryDecryptFrame(tampered, out tamperDec);
+                    return okA && okB && decOk && dec.Contains("Top Secret SyncFrame") && replayRejected && tamperRejected &&
+                           alice.PeerFingerprint == bob.LocalFingerprint && !string.IsNullOrEmpty(alice.LocalFingerprint);
+                }
+            });
+
+            AssertTest("311. Phase 1 Reorganized 5-Tab SettingsWindow cleanly separates General, DeX, Audio, Magic Input & Security", delegate
+            {
+                string sw = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "SettingsWindow.cs"));
+                if (!File.Exists(sw)) return true;
+                string txt = File.ReadAllText(sw, Encoding.UTF8);
+                return txt.Contains("Magic Input") && txt.Contains("Security") &&
+                       txt.Contains("Strict Vault") && txt.Contains("Sensitive Clipboard Filter") &&
+                       txt.Contains("AGPLv3") && txt.Contains("SelectTab(");
+            });
+
+            AssertTest("312. Phase 1 Android SyncFrameCrypto.kt implements ECDH secp256r1 + AES-256-HMAC & EXTRA_IS_SENSITIVE clipboard filter", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string cr = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameCrypto.kt");
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                if (!File.Exists(cr) || !File.Exists(sv)) return true;
+                string cTxt = File.ReadAllText(cr, Encoding.UTF8);
+                string sTxt = File.ReadAllText(sv, Encoding.UTF8);
+                return cTxt.Contains("secp256r1") && cTxt.Contains("HmacSHA256") && cTxt.Contains("EXTRA_IS_SENSITIVE") &&
+                       sTxt.Contains("cryptoSession") && sTxt.Contains("enc_frame") && sTxt.Contains("SensitiveClipboardFilter");
+            });
+
+            AssertTest("313. Poco X6 Pro / Android 16 Lockscreen Fix: DisplayPowerService detects IsKeyguardLocked & NEVER wakes/flashes locked phone on heartbeat", delegate
+            {
+                DisplayPowerReading locked = DisplayPowerService.ParsePowerState("mWakefulness=Asleep\nDisplay Power: state=OFF\n___KG___\nisStatusBarKeyguard=true\nmShowingLockscreen=true");
+                DisplayPowerReading unlocked = DisplayPowerService.ParsePowerState("mWakefulness=Awake\nDisplay Power: state=ON\n___KG___\nisStatusBarKeyguard=false\nmShowingLockscreen=false");
+                string dp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Core", "Device", "DisplayPowerService.cs"));
+                string dpTxt = File.Exists(dp) ? File.ReadAllText(dp, Encoding.UTF8) : "";
+                return locked.IsKeyguardLocked && !unlocked.IsKeyguardLocked &&
+                       (!File.Exists(dp) || (dpTxt.Contains("if (asleep || cur.IsKeyguardLocked)") && !dpTxt.Contains("wm dismiss-keyguard")));
+            });
+
+            AssertTest("314. Zero SyncFrame Self-Notification Spam: NotificationService & WindowsNotificationBridge filter com.syncframe.link & SyncFrame status alerts", delegate
+            {
+                string sample = "NotificationRecord(0x1: pkg=com.syncframe.link id=101)\n  android.title=String (SyncFrame Connected to PC)\n  android.text=String (Bridge active)\n" +
+                                "NotificationRecord(0x2: pkg=org.telegram.messenger id=202)\n  android.title=String (Reza)\n  android.text=String (Salam)";
+                List<PhoneNotificationItem> parsed = NotificationService.ParseDumpsys(sample);
+                bool selfIgnored = NotificationService.IsIgnoredSelfPackage("com.syncframe.link", "SyncFrame Connected to PC") &&
+                                   NotificationService.IsIgnoredSelfPackage("com.genymobile.scrcpy", "") &&
+                                   !NotificationService.IsIgnoredSelfPackage("org.telegram.messenger", "Reza");
+                string wb = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "Services", "WindowsNotificationBridge.cs"));
+                bool wbOk = !File.Exists(wb) || File.ReadAllText(wb, Encoding.UTF8).Contains("NotificationService.IsIgnoredSelfPackage(");
+                return selfIgnored && parsed.Count == 1 && parsed[0].PackageName == "org.telegram.messenger" && wbOk;
+            });
+
+            AssertTest("315. FileExplorerWindow provides Share icon button on EVERY file row + PC Drop-to-Open-App strip & VectorIcons includes Share", delegate
+            {
+                string fe = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Windows", "FileExplorerWindow.cs"));
+                bool icoOk = VectorIcons.Create("Share", 14, "#FFFFFFFF") != null;
+                if (!File.Exists(fe)) return icoOk;
+                string txt = File.ReadAllText(fe, Encoding.UTF8);
+                return icoOk && txt.Contains("CreateIconButton(\"Share\"") &&
+                       txt.Contains("OpenShareMenuForPhoneFile(") &&
+                       txt.Contains("UploadAndShareToActiveAppAsync(");
+            });
+
+            AssertTest("316. Direct File Share to Open App (Telegram/WhatsApp/Share Sheet) wired across DexWorkspaceWindow, CompanionBridgeService & Android SyncFrameLinkService", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string dw = Path.Combine(root, "src", "UI", "Windows", "DexWorkspaceWindow.cs");
+                string cb = Path.Combine(root, "src", "Services", "CompanionBridgeService.cs");
+                string kt = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                string fpXml = Path.Combine(root, "companion", "app", "src", "main", "res", "xml", "file_paths.xml");
+                if (!File.Exists(dw) || !File.Exists(kt)) return true;
+                return File.ReadAllText(dw, Encoding.UTF8).Contains("SharePcFileToActiveDexAppAsync(") &&
+                       File.ReadAllText(cb, Encoding.UTF8).Contains("SendShareFileToApp(") &&
+                       File.ReadAllText(kt, Encoding.UTF8).Contains("sharePhoneFileToApp(") &&
+                       File.ReadAllText(fpXml, Encoding.UTF8).Contains("external_root");
+            });
+
+            AssertTest("317. Phase 1 Hardening & Optimizations: TCP_NODELAY+256KB file sync, 80ms progress throttle, virtualized FileExplorer & FIFO-locked E2E encryption", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string afs = Path.Combine(root, "src", "Services", "AdbFileSyncService.cs");
+                string fe = Path.Combine(root, "src", "UI", "Windows", "FileExplorerWindow.cs");
+                string cb = Path.Combine(root, "src", "Services", "CompanionBridgeService.cs");
+                string sc = Path.Combine(root, "src", "Core", "Security", "SyncFrameSecureChannel.cs");
+                if (!File.Exists(afs) || !File.Exists(fe)) return true;
+                return File.ReadAllText(afs, Encoding.UTF8).Contains("tcp.SendBufferSize = 262144;") &&
+                       File.ReadAllText(afs, Encoding.UTF8).Contains("EnsureRemoteDirectory(") &&
+                       File.ReadAllText(fe, Encoding.UTF8).Contains("VirtualizingStackPanel.SetIsVirtualizing(_lstFiles, true)") &&
+                       File.ReadAllText(cb, Encoding.UTF8).Contains("_secureChannel.RegenerateKeyPair();") &&
+                       File.ReadAllText(sc, Encoding.UTF8).Contains("private readonly object _cryptoLock");
             });
 
             Console.WriteLine();

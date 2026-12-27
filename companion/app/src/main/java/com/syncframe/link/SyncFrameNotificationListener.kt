@@ -59,7 +59,7 @@ class SyncFrameNotificationListener : NotificationListenerService() {
                 val seen = HashSet<String>()
                 for (sbn in list) {
                     val pkg = sbn.packageName ?: continue
-                    if (pkg == svc.packageName || pkg == "android" || pkg == "com.android.systemui") continue
+                    if (pkg == svc.packageName || pkg == "com.syncframe.link" || pkg == "com.genymobile.scrcpy" || pkg == "android" || pkg == "com.android.systemui") continue
                     val n = sbn.notification ?: continue
                     val extras = n.extras ?: continue
                     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""

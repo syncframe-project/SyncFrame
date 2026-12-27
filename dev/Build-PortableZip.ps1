@@ -1,5 +1,5 @@
-# SyncFrame v0.3.0 Portable Release Packager (Release ZIP + SHA256SUMS.txt + WinGet/Scoop Hash)
-param([string]$Version = "v0.3.0")
+# SyncFrame v0.4.0-p1 Portable Release Packager (Release ZIP + SHA256SUMS.txt + WinGet/Scoop Hash)
+param([string]$Version = "v0.4.0-p1")
 
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path $PSScriptRoot -Parent
@@ -24,7 +24,7 @@ if (Test-Path (Join-Path $AppDir "plugins")) {
 if (Test-Path (Join-Path $AppDir "bin\SyncFrameLink.apk")) {
     Copy-Item (Join-Path $AppDir "bin\SyncFrameLink.apk") (Join-Path $Stage "app\bin") -Force
 }
-foreach ($doc in @("README.md", "CHANGELOG.md", "LICENSE")) {
+foreach ($doc in @("README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "TRADEMARK.md")) {
     $dp = Join-Path $RootDir $doc
     if (Test-Path $dp) { Copy-Item $dp $Stage -Force }
 }

@@ -35,6 +35,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import java.io.File
 import android.util.Base64
 import android.view.KeyEvent
 import org.json.JSONArray
@@ -126,6 +129,7 @@ class SyncFrameLinkService : Service() {
     private var lastPushedBatSig: String = ""
     private var lastPushedNotifsHash: Int = 0
     private var activeFindRingtone: Ringtone? = null
+    private val cryptoSession = SyncFrameCryptoSession()
     private var sessionWakeLock: PowerManager.WakeLock? = null
 
     private val volumeReceiver = object : BroadcastReceiver() {
@@ -224,9 +228,11 @@ class SyncFrameLinkService : Service() {
         if (!isConnected) return
         val txt = explicitText ?: try {
             val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            val clip = cm.primaryClip
+            if (clip != null && SensitiveClipboardFilter.isMarkedSensitive(clip.description)) return
+            clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
         } catch (_: Throwable) { null }
-        if (!txt.isNullOrEmpty()) {
+        if (!txt.isNullOrEmpty() && !SensitiveClipboardFilter.isSensitiveText(txt)) {
             sendJson(JSONObject().apply {
                 put("type", "phone_clipboard")
                 put("text", txt.take(32000))
@@ -405,7 +411,7 @@ class SyncFrameLinkService : Service() {
                     pushActiveNotificationsSnapshot(force = true)
                 }
                 updateStatusNotification(true)
-                postConnectionAlert("Connected to SyncFrame PC", "Your phone is now linked with SyncFrame Desktop.")
+                // Keep connection status quiet inside the low-priority foreground notification (zero popup spam on phone/PC!)
                 notifyUi()
 
                 val verCode = try {
@@ -413,9 +419,11 @@ class SyncFrameLinkService : Service() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode.toInt()
                     else @Suppress("DEPRECATION") pi.versionCode
                 } catch (_: Throwable) { 23 }
+                cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.3.0")
+                    put("version", "0.4.0-p1")
+                    put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
                     put("overlay_perm", widgetBridge.hasOverlayPermission())
@@ -433,7 +441,10 @@ class SyncFrameLinkService : Service() {
                 isConnected = false
                 connectedSinceMs = 0L
                 activeSocket = null
-                synchronized(writeLock) { writer = null }
+                synchronized(writeLock) {
+                    writer = null
+                    cryptoSession.regenerate()
+                }
                 try { sock?.close() } catch (_: Throwable) {}
                 releaseSessionWakeLock()
                 SyncFrameNotificationListener.onChangedCallback = null
@@ -514,6 +525,14 @@ class SyncFrameLinkService : Service() {
         try {
             val obj = JSONObject(rawLine)
             when (obj.optString("type")) {
+                "enc_frame" -> {
+                    val dec = cryptoSession.decryptFrame(obj.optString("data", ""))
+                    if (!dec.isNullOrEmpty()) handleCommand(dec)
+                }
+                "sec_handshake" -> {
+                    val peerPub = obj.optString("ecdh_pub", "")
+                    if (peerPub.isNotEmpty()) cryptoSession.establishWithPeerBase64(peerPub)
+                }
                 "ping" -> {
                     lastHeartbeatMs = System.currentTimeMillis()
                     val pong = JSONObject().put("type", "pong")
@@ -588,6 +607,13 @@ class SyncFrameLinkService : Service() {
                 }
                 "find_my_phone" -> {
                     if (obj.optBoolean("active", true)) startFindMyPhoneRing() else stopFindMyPhoneRing()
+                }
+                "share_file_to_app" -> {
+                    val remotePath = obj.optString("path", "")
+                    val targetPkg = obj.optString("target_pkg", "")
+                    if (remotePath.isNotEmpty()) {
+                        ioPool.execute { sharePhoneFileToApp(remotePath, targetPkg) }
+                    }
                 }
                 "call_control" -> {
                     executeCallControl(obj.optString("action", "answer"), obj.optString("route", "Phone"))
@@ -781,12 +807,17 @@ class SyncFrameLinkService : Service() {
     }
 
     private fun sendJson(json: JSONObject) {
-        val text = json.toString()
+        val msgType = json.optString("type", "")
+        val rawText = json.toString()
         try {
             if (!sendExecutor.isShutdown) {
                 sendExecutor.execute {
                     synchronized(writeLock) {
-                        try { writer?.println(text) } catch (_: Throwable) {}
+                        val wireText = if (cryptoSession.isEstablished && msgType != "hello" && msgType != "sec_handshake" && msgType != "ping" && msgType != "pong") {
+                            val enc = cryptoSession.encryptFrame(rawText)
+                            if (enc != null) JSONObject().put("type", "enc_frame").put("data", enc).toString() else rawText
+                        } else rawText
+                        try { writer?.println(wireText) } catch (_: Throwable) {}
                     }
                 }
             }
@@ -966,6 +997,60 @@ class SyncFrameLinkService : Service() {
                 mainHandler.postDelayed({ stopFindMyPhoneRing() }, 10000L)
             } catch (_: Throwable) {}
         }
+    }
+
+    private fun sharePhoneFileToApp(remotePath: String, targetPkg: String) {
+        try {
+            var f = File(remotePath)
+            if (!f.exists() && remotePath.startsWith("/sdcard/")) {
+                f = File("/storage/emulated/0/" + remotePath.removePrefix("/sdcard/"))
+            }
+            if (!f.exists() || !f.isFile) return
+
+            val ext = f.extension.lowercase()
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                ?: when (ext) {
+                    "jpg", "jpeg", "png", "webp", "gif" -> "image/*"
+                    "mp4", "mkv", "mov", "webm" -> "video/*"
+                    "mp3", "flac", "wav", "m4a", "ogg" -> "audio/*"
+                    "pdf" -> "application/pdf"
+                    else -> "*/*"
+                }
+
+            val uri = try {
+                FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            } catch (_: Throwable) {
+                val cacheDirShared = File(cacheDir, "shared")
+                if (!cacheDirShared.exists()) cacheDirShared.mkdirs()
+                val copyDst = File(cacheDirShared, f.name)
+                f.inputStream().use { ins -> copyDst.outputStream().use { outs -> ins.copyTo(outs) } }
+                FileProvider.getUriForFile(this, "$packageName.fileprovider", copyDst)
+            }
+
+            mainHandler.post {
+                try {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (targetPkg.isNotBlank()) {
+                        try {
+                            sendIntent.`package` = targetPkg
+                            grantUriPermission(targetPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            startActivity(sendIntent)
+                            return@post
+                        } catch (_: Throwable) {
+                            sendIntent.`package` = null
+                        }
+                    }
+                    val chooser = Intent.createChooser(sendIntent, "Share via SyncFrame").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(chooser)
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun stopFindMyPhoneRing() {

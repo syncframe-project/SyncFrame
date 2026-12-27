@@ -154,6 +154,15 @@ namespace SyncFrame.Core.Models
         public bool DexLayoutLocked { get; set; }
         public bool GamingGamepadUhid { get; set; }
         public bool StripShareExif { get; set; }
+        public bool DeskVdDesktopMode { get; set; }
+        public bool MagicInputInDex { get; set; }
+        public double MagicSensitivity { get; set; }
+        public bool MagicVolumeSlides { get; set; }
+        public string MagicLaserColor { get; set; }
+        public string EncryptionMode { get; set; }         // "Standard" | "StrictVault"
+        public bool SensitiveClipboardFilter { get; set; }
+        public int OtpAutoClearSec { get; set; }
+        public Dictionary<string, string> PinnedDeviceFingerprints { get; set; }
         public string KeyboardMode { get; set; }        // "UHID" | "SDK"
         public string DexWorkspaceDockPos { get; set; } // "Bottom" | "Top"
         public string DexCalendarMode { get; set; }     // "Persian" | "Gregorian"
@@ -228,6 +237,15 @@ namespace SyncFrame.Core.Models
             DexLayoutLocked = false;
             GamingGamepadUhid = false;
             StripShareExif = true;
+            DeskVdDesktopMode = true;
+            MagicInputInDex = false;
+            MagicSensitivity = 1.0;
+            MagicVolumeSlides = true;
+            MagicLaserColor = "#FFEF4444";
+            EncryptionMode = "Standard";
+            SensitiveClipboardFilter = true;
+            OtpAutoClearSec = 60;
+            PinnedDeviceFingerprints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             KeyboardMode = "UHID";
             DexWorkspaceDockPos = "Bottom";
             DexCalendarMode = "";
@@ -337,6 +355,11 @@ namespace SyncFrame.Core.Models
             if (DexCalendarMode != "Persian" && DexCalendarMode != "Gregorian") DexCalendarMode = (Lang == "FA") ? "Persian" : "Gregorian";
             if (DexGlassLightIntensity < 0.0 || DexGlassLightIntensity > 1.5 || double.IsNaN(DexGlassLightIntensity)) DexGlassLightIntensity = 0.75;
             if (DexGlassBlurRadius < 0 || DexGlassBlurRadius > 36) DexGlassBlurRadius = 24;
+            if (MagicSensitivity < 0.4 || MagicSensitivity > 2.5 || double.IsNaN(MagicSensitivity)) MagicSensitivity = 1.0;
+            if (string.IsNullOrWhiteSpace(MagicLaserColor)) MagicLaserColor = "#FFEF4444";
+            if (EncryptionMode != "Standard" && EncryptionMode != "StrictVault") EncryptionMode = "Standard";
+            if (OtpAutoClearSec < 0 || OtpAutoClearSec > 300) OtpAutoClearSec = 60;
+            if (PinnedDeviceFingerprints == null) PinnedDeviceFingerprints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (KeyboardMode != "UHID" && KeyboardMode != "SDK") KeyboardMode = "UHID";
             if (DexAppDpi < 100 || DexAppDpi > 280) DexAppDpi = 160;
             if (DexPhoneWidgets == null) DexPhoneWidgets = new List<DexPhoneWidgetPin>();

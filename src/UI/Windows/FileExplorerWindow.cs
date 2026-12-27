@@ -18,6 +18,7 @@ namespace SyncFrame.UI.Windows
         private readonly AppConfig _cfg;
         private readonly string _target;
         private readonly AdbFileSyncService _sync;
+        private readonly Func<List<ChildAppWindowInfo>> _getOpenApps;
         private ThemeTokens _t;
         private Action<ChromaticPaletteEventArgs> _chromaticHandler;
         private volatile bool _isClosed = false;
@@ -38,13 +39,15 @@ namespace SyncFrame.UI.Windows
         private Button _btnPin;
         private bool _dragOutReady = false;
         private Point _dragOutStart;
+        private ListBoxItem _deferredSingleSelectItem = null;
         private readonly System.Windows.Threading.DispatcherTimer _dragProgTimer;
 
-        public FileExplorerWindow(AppConfig cfg, string target, AdbFileSyncService sync)
+        public FileExplorerWindow(AppConfig cfg, string target, AdbFileSyncService sync, Func<List<ChildAppWindowInfo>> getOpenApps = null)
         {
             _cfg = cfg;
             _target = target;
             _sync = sync;
+            _getOpenApps = getOpenApps;
             _t = ThemeTokens.FromConfig(cfg);
             _localSyncDir = Path.Combine(Win32Native.GetDownloadsPath(), "SyncFrameSync");
             bool fa = (cfg.Lang == "FA");
@@ -66,6 +69,7 @@ namespace SyncFrame.UI.Windows
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -156,6 +160,9 @@ namespace SyncFrame.UI.Windows
             };
             ScrollViewer.SetHorizontalScrollBarVisibility(_lstFiles, ScrollBarVisibility.Disabled);
             ScrollViewer.SetVerticalScrollBarVisibility(_lstFiles, ScrollBarVisibility.Auto);
+            ScrollViewer.SetCanContentScroll(_lstFiles, true);
+            VirtualizingStackPanel.SetIsVirtualizing(_lstFiles, true);
+            VirtualizingStackPanel.SetVirtualizationMode(_lstFiles, VirtualizationMode.Recycling);
             // Item double-click is handled cleanly on each ListBoxItem row below.
 
             Border listWrap = new Border { Background = ThemeTokens.BrushOf(_t.SurfaceLow), CornerRadius = new CornerRadius(14), Padding = new Thickness(5), Margin = new Thickness(0, 0, 0, 8), Child = _lstFiles };
@@ -213,7 +220,48 @@ namespace SyncFrame.UI.Windows
             _btnCancel.Click += delegate { _cancelRequested = true; VirtualDragOutService.CancelAll(); };
             Grid.SetColumn(_btnCancel, 1);
             foot.Children.Add(_btnCancel);
-            Grid.SetRow(foot, 5);
+            Border appShareDropBar = new Border
+            {
+                AllowDrop = true,
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                BorderBrush = ThemeTokens.BrushOf(_t.Primary),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 6, 0, 2),
+                Child = new TextBlock
+                {
+                    Text = fa ? "📤 فایل را از ویندوز اینجا بینداز تا مستقیم در اپ باز (تلگرام/واتساپ/...) ارسال شود" : "📤 Drop a PC file here to share directly into the active open app (Telegram, WhatsApp, ...)",
+                    Foreground = ThemeTokens.BrushOf(_t.Primary),
+                    FontSize = 9.0, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center
+                }
+            };
+            appShareDropBar.PreviewDragOver += delegate(object s, DragEventArgs e)
+            {
+                if (!_busy && e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Effects = DragDropEffects.Copy;
+                    appShareDropBar.Background = ThemeTokens.BrushOf(_t.PrimaryCont);
+                }
+                else e.Effects = DragDropEffects.None;
+                e.Handled = true;
+            };
+            appShareDropBar.PreviewDragLeave += delegate { appShareDropBar.Background = ThemeTokens.BrushOf(_t.SurfaceLow); };
+            appShareDropBar.PreviewDrop += delegate(object s, DragEventArgs e)
+            {
+                appShareDropBar.Background = ThemeTokens.BrushOf(_t.SurfaceLow);
+                if (_busy) return;
+                if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    e.Handled = true;
+                    string[] dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (dropped != null && dropped.Length > 0) UploadAndShareToActiveAppAsync(dropped[0]);
+                }
+            };
+            Grid.SetRow(appShareDropBar, 5);
+            root.Children.Add(appShareDropBar);
+
+            Grid.SetRow(foot, 6);
             root.Children.Add(foot);
 
             // Bulletproof Drag & Drop (Window + ListBox PreviewDragEnter / PreviewDragOver / PreviewDrop + Visual Drop-Zone Glow!)
@@ -259,27 +307,47 @@ namespace SyncFrame.UI.Windows
             _lstFiles.PreviewMouseLeftButtonDown += delegate(object s, System.Windows.Input.MouseButtonEventArgs e)
             {
                 _dragOutReady = false;
+                _deferredSingleSelectItem = null;
                 DependencyObject cur = e.OriginalSource as DependencyObject;
-                bool inItem = false;
+                ListBoxItem hitItem = null;
                 while (cur != null)
                 {
                     if (cur is System.Windows.Controls.Primitives.ScrollBar || cur is System.Windows.Controls.Primitives.Thumb) return;
-                    if (cur is ListBoxItem) { inItem = true; break; }
+                    if (cur is ListBoxItem) { hitItem = (ListBoxItem)cur; break; }
                     cur = (cur is Visual) ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur);
                 }
-                if (inItem)
+                if (hitItem != null)
                 {
                     _dragOutStart = e.GetPosition(_lstFiles);
                     _dragOutReady = true;
+                    System.Windows.Input.ModifierKeys mods = System.Windows.Input.Keyboard.Modifiers;
+                    bool modHeld = ((mods & (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift)) != 0);
+                    if (!modHeld && hitItem.IsSelected && _lstFiles.SelectedItems.Count > 1 && e.ClickCount == 1)
+                    {
+                        _deferredSingleSelectItem = hitItem;
+                        e.Handled = true;
+                    }
                 }
             };
-            _lstFiles.PreviewMouseLeftButtonUp += delegate { _dragOutReady = false; };
+            _lstFiles.PreviewMouseLeftButtonUp += delegate
+            {
+                _dragOutReady = false;
+                if (_deferredSingleSelectItem != null)
+                {
+                    ListBoxItem targetItem = _deferredSingleSelectItem;
+                    _deferredSingleSelectItem = null;
+                    _lstFiles.SelectedItems.Clear();
+                    targetItem.IsSelected = true;
+                    targetItem.Focus();
+                }
+            };
             _lstFiles.PreviewMouseMove += delegate(object s, System.Windows.Input.MouseEventArgs e)
             {
                 if (!_dragOutReady || _busy || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed) return;
                 Point pt = e.GetPosition(_lstFiles);
                 if (Math.Abs(pt.X - _dragOutStart.X) < 12 && Math.Abs(pt.Y - _dragOutStart.Y) < 12) return;
                 _dragOutReady = false;
+                _deferredSingleSelectItem = null;
 
                 List<PhoneFileEntry> sel = GetSelectedEntries();
                 if (sel.Count == 0) return;
@@ -303,13 +371,13 @@ namespace SyncFrame.UI.Windows
                     sizes[i] = filesOnly[i].SizeBytes;
                 }
 
-                _txtStatus.Text = fa ? "فایل را روی دسکتاپ یا پوشه ویندوز رها کن..." : "Drop onto Desktop or any Windows Explorer folder...";
+                _txtStatus.Text = fa ? ("در حال کشیدن " + filesOnly.Count + " فایل — روی دسکتاپ یا پوشه ویندوز رها کن...") : ("Dragging " + filesOnly.Count + " file(s) — drop onto Desktop or any Windows folder...");
                 try
                 {
                     int hr = VirtualDragOutService.StartAsyncDrag(_sync.AdbPath, _target, names, rPaths, sizes);
                     if (hr == 0x00040100)
                     {
-                        _txtStatus.Text = fa ? "⬇ در حال انتقال مستقیم به پوشه ویندوز..." : "⬇ Streaming file(s) directly to Windows...";
+                        _txtStatus.Text = fa ? ("⬇ در حال انتقال مستقیم " + filesOnly.Count + " فایل به ویندوز...") : ("⬇ Streaming " + filesOnly.Count + " file(s) directly to Windows...");
                     }
                 }
                 catch (Exception ex)
@@ -398,12 +466,28 @@ namespace SyncFrame.UI.Windows
                 Grid row = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
                 row.Children.Add(new TextBlock { Text = it.IsDirectory ? "📁" : "📄", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
                 TextBlock nm = new TextBlock { Text = it.Name, Foreground = ThemeTokens.BrushOf(_t.OnSurface), FontSize = 10.8, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(nm, 1); row.Children.Add(nm);
-                TextBlock sz = new TextBlock { Text = it.SizeText, Foreground = ThemeTokens.BrushOf(it.IsDirectory ? _t.Primary : _t.OnSurfaceVar), FontSize = 9.4, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                TextBlock sz = new TextBlock { Text = it.SizeText, Foreground = ThemeTokens.BrushOf(it.IsDirectory ? _t.Primary : _t.OnSurfaceVar), FontSize = 9.2, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
                 Grid.SetColumn(sz, 2); row.Children.Add(sz);
+
+                if (!it.IsDirectory)
+                {
+                    PhoneFileEntry capFile = it;
+                    Button bShare = UiFactory.CreateIconButton("Share", 11.5, _t.Primary, "#1EFFFFFF", 24, (_cfg.Lang == "FA") ? "اشتراک‌گذاری در تلگرام / اپ‌های دیگر" : "Share to Telegram / Apps");
+                    bShare.HorizontalAlignment = HorizontalAlignment.Right;
+                    bShare.PreviewMouseLeftButtonDown += delegate(object s, System.Windows.Input.MouseButtonEventArgs e) { e.Handled = true; };
+                    bShare.PreviewMouseLeftButtonUp += delegate(object s, System.Windows.Input.MouseButtonEventArgs e)
+                    {
+                        e.Handled = true;
+                        OpenShareMenuForPhoneFile(capFile, bShare);
+                    };
+                    Grid.SetColumn(bShare, 3);
+                    row.Children.Add(bShare);
+                }
 
                 ListBoxItem lbi = new ListBoxItem { Content = row, Tag = it, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(6, 4, 6, 4) };
                 lbi.MouseDoubleClick += delegate(object s, System.Windows.Input.MouseButtonEventArgs e)
@@ -415,6 +499,123 @@ namespace SyncFrame.UI.Windows
                 };
                 _lstFiles.Items.Add(lbi);
             }
+        }
+
+        private void OpenShareMenuForPhoneFile(PhoneFileEntry file, Button anchor)
+        {
+            if (file == null || file.IsDirectory) return;
+            bool fa = (_cfg.Lang == "FA");
+            ContextMenu cm = new ContextMenu();
+
+            List<ChildAppWindowInfo> openApps = (_getOpenApps != null) ? _getOpenApps() : null;
+            if (openApps != null && openApps.Count > 0)
+            {
+                for (int i = 0; i < openApps.Count && i < 5; i++)
+                {
+                    ChildAppWindowInfo app = openApps[i];
+                    MenuItem miApp = new MenuItem { Header = (fa ? "ارسال مستقیم به " : "Send directly to ") + app.Label };
+                    string pkg = app.PackageName;
+                    string lbl = app.Label;
+                    miApp.Click += delegate { ShareRemotePathToAndroidApp(file.FullPath, pkg, lbl); };
+                    cm.Items.Add(miApp);
+                }
+                cm.Items.Add(new Separator());
+            }
+
+            MenuItem miChooser = new MenuItem { Header = fa ? "اشتراک‌گذاری در اپ‌های گوشی (تلگرام، واتساپ، ...)" : "Share via Phone Apps (Telegram, WhatsApp, ...)" };
+            miChooser.Click += delegate { ShareRemotePathToAndroidApp(file.FullPath, "", fa ? "منوی اشتراک" : "Share Sheet"); };
+            cm.Items.Add(miChooser);
+
+            MenuItem miCopyPc = new MenuItem { Header = fa ? "کپی فایل برای ارسال در ویندوز (Ctrl+V)" : "Copy File to Windows Clipboard (Ctrl+V)" };
+            miCopyPc.Click += delegate { DownloadAndCopyToPcClipboardAsync(file); };
+            cm.Items.Add(miCopyPc);
+
+            cm.PlacementTarget = anchor;
+            cm.IsOpen = true;
+        }
+
+        private void ShareRemotePathToAndroidApp(string remotePath, string targetPkg, string appLabel)
+        {
+            bool fa = (_cfg.Lang == "FA");
+            CompanionBridgeService comp = CompanionBridgeService.Current;
+            if (comp != null && comp.IsConnected && comp.SendShareFileToApp(remotePath, targetPkg))
+            {
+                _txtStatus.Text = fa ? ("✓ درخواست اشتراک‌گذاری به " + appLabel + " ارسال شد") : ("✓ Shared to " + appLabel);
+            }
+            else
+            {
+                _txtStatus.Text = fa ? "برای اشتراک‌گذاری مستقیم، اپ SyncFrame Link روی گوشی متصل باشد." : "Connect SyncFrame Link on phone for 1-click app sharing.";
+            }
+        }
+
+        private void DownloadAndCopyToPcClipboardAsync(PhoneFileEntry file)
+        {
+            if (_busy || file == null) return;
+            bool fa = (_cfg.Lang == "FA");
+            _busy = true;
+            _txtStatus.Text = (fa ? "در حال آماده‌سازی فایل برای کپی: " : "Preparing file for Windows clipboard: ") + file.Name;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string tmpDir = Path.Combine(Path.GetTempPath(), "SyncFrame_ShareClip");
+                try { if (!Directory.Exists(tmpDir)) Directory.CreateDirectory(tmpDir); } catch { }
+                string dst = Path.Combine(tmpDir, file.Name);
+                string dlErr;
+                bool ok = _sync.DownloadFile(_target, file.FullPath, dst, file.SizeBytes, delegate { return _cancelRequested; }, null, out dlErr);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _busy = false;
+                    if (ok && File.Exists(dst))
+                    {
+                        try
+                        {
+                            System.Collections.Specialized.StringCollection sc = new System.Collections.Specialized.StringCollection();
+                            sc.Add(dst);
+                            Clipboard.SetFileDropList(sc);
+                            _txtStatus.Text = fa ? ("✓ فایل در کلیپ‌بورد کپی شد (با Ctrl+V در هر اپ ویندوز ارسال کن): " + file.Name) : ("✓ Copied file to PC Clipboard (Ctrl+V in any app): " + file.Name);
+                        }
+                        catch { _txtStatus.Text = "Clipboard error."; }
+                    }
+                    else _txtStatus.Text = "Share download failed: " + dlErr;
+                }));
+            });
+        }
+
+        private void UploadAndShareToActiveAppAsync(string localFile)
+        {
+            if (_busy || string.IsNullOrEmpty(localFile) || !File.Exists(localFile)) return;
+            bool fa = (_cfg.Lang == "FA");
+            _busy = true;
+            _prgTransfer.Value = 0;
+            string fname = Path.GetFileName(localFile);
+            string targetPkg = "";
+            string targetLbl = fa ? "منوی اشتراک گوشی" : "Phone Share Sheet";
+            List<ChildAppWindowInfo> openApps = (_getOpenApps != null) ? _getOpenApps() : null;
+            if (openApps != null && openApps.Count > 0)
+            {
+                targetPkg = openApps[0].PackageName;
+                targetLbl = openApps[0].Label;
+            }
+            _txtStatus.Text = (fa ? "در حال ارسال به " : "Sending to ") + targetLbl + ": " + fname;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string remoteDir = "/sdcard/Download/SyncFrame_Shared";
+                _sync.EnsureRemoteDirectory(_target, remoteDir);
+                string remotePath = remoteDir + "/" + fname;
+                string upErr;
+                bool ok = _sync.UploadFile(_target, localFile, remoteDir, delegate { return _cancelRequested; }, delegate(int pct, double mbps)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate { _prgTransfer.Value = pct; }));
+                }, out upErr);
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _busy = false;
+                    _prgTransfer.Value = ok ? 100 : 0;
+                    if (ok) ShareRemotePathToAndroidApp(remotePath, targetPkg, targetLbl);
+                    else _txtStatus.Text = "Upload failed: " + upErr;
+                }));
+            });
         }
 
         private List<PhoneFileEntry> GetSelectedEntries()

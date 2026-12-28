@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title SyncFrame v0.5.0-p4 (.NET 10 LTS + WebView2) Builder
+title SyncFrame v0.5.0-p5 (.NET 10 LTS + WebView2) Builder
 where dotnet >NUL 2>&1
 if errorlevel 1 goto :nosdk
 dotnet --list-sdks 2>NUL | findstr /B "10." >NUL
@@ -19,7 +19,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo [SUCCESS] SyncFrame.NextGen (.NET 10 + WebView2) built and tested cleanly.
+echo [SUCCESS] SyncFrame.NextGen (.NET 10 + WebView2) built and tested cleanly!
+echo Output EXE: %~dp0next-gen\SyncFrame.Net10\SyncFrame.App\bin\Release\net10.0-windows\SyncFrame.NextGen.exe
 pause
 exit /b 0
 

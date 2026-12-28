@@ -1151,7 +1151,7 @@ namespace SyncFrame.UI.Windows
             _compPrivacyHandler = delegate(bool on)
             {
                 if (_isClosed) return;
-                Dispatcher.BeginInvoke(new Action(delegate { SetPrivacyShield(on, false); }));
+                Dispatcher.BeginInvoke(new Action(delegate { SetPrivacyShield(on, true); }));
             };
             _compScrcpyDropHandler = delegate(string droppedFileName)
             {

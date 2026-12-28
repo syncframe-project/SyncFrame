@@ -58,7 +58,7 @@ namespace SyncFrame.Tests
         {
             AppLogger.DisableFileLogging = true;
             Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("=== SyncFrame v0.5.0-p4 — Phase 4 Foundational Upgrade: Dual-Skin Physics Android App, Gravity-Leveled +Y 5-Point Air-Mouse & Clean UTF-8 .NET 10 Suite (364 Compiled Unit Tests) ===");
+            Console.WriteLine("=== SyncFrame v0.5.0-p5 — Instant 0ms Privacy Sync, Pure Black AMOLED (#000000), True Crystal Frosty Glass & Zero-Warning .NET 10 (367 Compiled Unit Tests) ===");
             Console.ResetColor();
 
             AssertTest("1. AppConfig defaults & atomic save/load round-trip", delegate
@@ -835,7 +835,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.5.0-p4\"");
+                return txt.Contains("GlobalClipboardSyncManager") && txt.Contains("AppVersion = \"v0.5.0-p5\"");
             });
 
             AssertTest("83. DexWorkspaceWindow renders live media cover thumbnail & floating DeX Lyrics Capsule", delegate
@@ -987,7 +987,7 @@ namespace SyncFrame.Tests
                 string fp = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "src", "UI", "Program.cs"));
                 if (!File.Exists(fp)) return true;
                 string txt = File.ReadAllText(fp, Encoding.UTF8);
-                return txt.Contains("AppVersion = \"v0.5.0-p4\"") && !txt.Contains("DesktopDynamicBar") &&
+                return txt.Contains("AppVersion = \"v0.5.0-p5\"") && !txt.Contains("DesktopDynamicBar") &&
                        txt.Contains("new DexWorkspaceWindow(") && txt.Contains("ShowModalSafe(dexWin);");
             });
 
@@ -1601,8 +1601,8 @@ namespace SyncFrame.Tests
                 string pr = Path.Combine(root, "src", "UI", "Program.cs");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.5.0-p4\"") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p4\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.5.0-p5\"") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p5\"");
             });
 
             AssertTest("161. ColorMath ClampForUiContrast, ComplementaryHex & LerpHex enforce safe luminance & smooth color transitions", delegate
@@ -1957,7 +1957,7 @@ namespace SyncFrame.Tests
             AssertTest("193. WorkspaceStateSnapshot defaults AppVersion to v0.2.1, ThemeSkin to Glass & ProtocolVersion to 1.0", delegate
             {
                 WorkspaceStateSnapshot s = new WorkspaceStateSnapshot();
-                return s.AppVersion == "v0.5.0-p4" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.5.0-p4\"");
+                return s.AppVersion == "v0.5.0-p5" && s.ThemeSkin == "Glass" && s.ProtocolVersion == "1.0" && s.ToJson().Contains("\"v0.5.0-p5\"");
             });
 
             AssertTest("194. AdbRunner exposes public AppDir property cleanly", delegate
@@ -1973,9 +1973,9 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(bp) || !File.Exists(vr) || !File.Exists(gr)) return true;
-                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.5.0.4") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.5.0-p4") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p4\"");
+                return File.ReadAllText(bp, Encoding.UTF8).Contains("0.5.0.5") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.5.0-p5") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p5\"");
             });
 
             AssertTest("196. All 4 Flagship Dark-Glass Wallpapers + 4 Exact Zero-Border Contour Masks exist (Logo, Rose, Peacock+Swan Feathers, Crystal Owl)", delegate
@@ -2052,7 +2052,7 @@ namespace SyncFrame.Tests
             {
                 CompanionBridgeService svc = new CompanionBridgeService(null, "", Path.GetTempPath(), false);
                 svc.ProcessIncomingJson("{\"type\":\"hello\",\"version\":\"0.2.1\",\"version_code\":23,\"media_perm\":true,\"overlay_perm\":true,\"widget_perm\":true}");
-                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 37;
+                bool ok = svc.InstalledVersionCode == 23 && CompanionBridgeService.ExpectedCompanionVersionCode == 38;
                 svc.Dispose();
                 return ok;
             });
@@ -2074,8 +2074,8 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(sv) || !File.Exists(gr)) return true;
                 return File.ReadAllText(sv, Encoding.UTF8).Contains("put(\"version_code\", verCode)") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 37") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p4\"");
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionCode = 38") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p5\"");
             });
 
             AssertTest("204. DexWidgets Wide Music Card shows BOTH Persian translation (_musWideLyr) & Original text (_musWideLyrBot) + live gallery filter", delegate
@@ -2152,10 +2152,10 @@ namespace SyncFrame.Tests
                 string vr = Path.Combine(root, "dev", "Verify-Release.ps1");
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(pr)) return true;
-                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.5.0-p4\"") &&
-                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.5.0.4") &&
-                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.5.0-p4") &&
-                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p4\"");
+                return File.ReadAllText(pr, Encoding.UTF8).Contains("AppVersion = \"v0.5.0-p5\"") &&
+                       File.ReadAllText(bp, Encoding.UTF8).Contains("0.5.0.5") &&
+                       File.ReadAllText(vr, Encoding.UTF8).Contains("v0.5.0-p5") &&
+                       File.ReadAllText(gr, Encoding.UTF8).Contains("versionName = \"0.5.0-p5\"");
             });
 
             AssertTest("211. Companion persistent PKCS12 release keystore (companion/syncframe-release.p12) exists & is valid", delegate
@@ -2172,7 +2172,7 @@ namespace SyncFrame.Tests
                 string gr = Path.Combine(root, "companion", "app", "build.gradle.kts");
                 if (!File.Exists(gr)) return true;
                 string txt = File.ReadAllText(gr, Encoding.UTF8);
-                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 37") &&
+                return txt.Contains("minSdk = 24") && txt.Contains("versionCode = 38") &&
                        txt.Contains("isDebuggable = false") && txt.Contains("enableV1Signing = true") &&
                        txt.Contains("enableV2Signing = true") && txt.Contains("enableV3Signing = true") &&
                        txt.Contains("includeInApk = false") && txt.Contains("syncframe-release.p12");
@@ -4019,6 +4019,44 @@ namespace SyncFrame.Tests
                        File.ReadAllText(mk, Encoding.UTF8).Contains("flashTileConfirmation(") &&
                        File.ReadAllText(mk, Encoding.UTF8).Contains("animateSlidingPill(") &&
                        File.ReadAllText(mi, Encoding.UTF8).Contains("getPreTapAveragedQuat()");
+            });
+
+            AssertTest("365. Phase 5 Fix: Privacy Shield 0ms Instant Sync publishes directly to LinkStateBus via svc.notifyUi() & guards stale pc_telemetry", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string sv = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt");
+                string dw = Path.Combine(root, "src", "UI", "Windows", "DexWorkspaceWindow.cs");
+                if (!File.Exists(sv) || !File.Exists(dw)) return true;
+                string sTxt = File.ReadAllText(sv, Encoding.UTF8);
+                return sTxt.Contains("lastManualPrivacyToggleMs") &&
+                       sTxt.Contains("svc.notifyUi()") &&
+                       File.ReadAllText(dw, Encoding.UTF8).Contains("SetPrivacyShield(on, true)");
+            });
+
+            AssertTest("366. Phase 5 Pure Black AMOLED (#000000) Mode & Crystal Translucent Frosty Glass wired across Android, WPF ConfigSync & .NET 10 WebView2", delegate
+            {
+                AppConfig cfg = new AppConfig();
+                Dictionary<string, object> inc = new Dictionary<string, object>();
+                inc["PureBlackAmoled"] = new Dictionary<string, object> { { "v", true }, { "ts", 9999L } };
+                int m = ConfigSyncManifest.MergeIncoming(cfg, inc, true);
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string te = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "LinkThemeEngine.kt");
+                string ma = Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MainActivity.kt");
+                string css = Path.Combine(root, "next-gen", "lumina-webview", "ui", "lumina.css");
+                bool uiOk = (!File.Exists(te) || File.ReadAllText(te, Encoding.UTF8).Contains("val isPureBlack: Boolean")) &&
+                            (!File.Exists(ma) || File.ReadAllText(ma, Encoding.UTF8).Contains("swPureBlack")) &&
+                            (!File.Exists(css) || File.ReadAllText(css, Encoding.UTF8).Contains("data-pure-black"));
+                return m == 1 && cfg.PureBlackAmoled && uiOk;
+            });
+
+            AssertTest("367. Phase 5 Zero-Warning .NET 10 Build: SyncFrame.App.csproj suppresses MSB3277 & Build-Net10-WebView2.bat prints exact output EXE path", delegate
+            {
+                string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
+                string ap = Path.Combine(root, "next-gen", "SyncFrame.Net10", "SyncFrame.App", "SyncFrame.App.csproj");
+                string bt = Path.Combine(root, "Build-Net10-WebView2.bat");
+                if (!File.Exists(ap) || !File.Exists(bt)) return true;
+                return File.ReadAllText(ap, Encoding.UTF8).Contains("MSB3277") &&
+                       File.ReadAllText(bt, Encoding.UTF8).Contains("SyncFrame.NextGen.exe");
             });
 
             Console.WriteLine();

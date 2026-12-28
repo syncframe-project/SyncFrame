@@ -24,6 +24,7 @@ public sealed record CoreWorkspaceState(
     double GlassOpacity,
     string GlassBackdropStyle,
     string ThemeSkin,
+    bool PureBlackAmoled,
     bool PrivacyShieldActive,
     bool GamingGamepadUhid,
     bool MagicAbsoluteMode,
@@ -75,7 +76,7 @@ public sealed class EventDrivenCoreEngine
         var c = ConfigSync.Current;
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.5.0-p4",
+            AppVersion: "v0.5.0-p5",
             Target: "",
             Connected: false,
             IsUsb: false,
@@ -85,6 +86,7 @@ public sealed class EventDrivenCoreEngine
             GlassOpacity: c.DexGlassOpacity,
             GlassBackdropStyle: c.GlassBackdropStyle,
             ThemeSkin: c.ThemeSkin,
+            PureBlackAmoled: c.PureBlackAmoled,
             PrivacyShieldActive: false,
             GamingGamepadUhid: c.GamingGamepadUhid,
             MagicAbsoluteMode: c.MagicAbsoluteMode,
@@ -105,6 +107,7 @@ public sealed class EventDrivenCoreEngine
                 GlassOpacity = cfg.DexGlassOpacity,
                 GlassBackdropStyle = cfg.GlassBackdropStyle,
                 ThemeSkin = cfg.ThemeSkin,
+                PureBlackAmoled = cfg.PureBlackAmoled,
                 GamingGamepadUhid = cfg.GamingGamepadUhid,
                 MagicAbsoluteMode = cfg.MagicAbsoluteMode
             });
@@ -276,6 +279,10 @@ public sealed class EventDrivenCoreEngine
                     string sk = root.TryGetProperty("skin", out var skEl) ? (skEl.GetString() ?? "Glass") : "Glass";
                     ConfigSync.ApplyLocalChange("ThemeSkin", sk);
                     return """{"ok":true,"cmd":"set_skin"}""";
+                case "set_pure_black":
+                    bool pb = root.TryGetProperty("enabled", out var pbEl) && pbEl.GetBoolean();
+                    ConfigSync.ApplyLocalChange("PureBlackAmoled", pb);
+                    return """{"ok":true,"cmd":"set_pure_black"}""";
                 case "set_gamepad_uhid":
                     bool gp = root.TryGetProperty("enabled", out var gpEl) && gpEl.GetBoolean();
                     ConfigSync.ApplyLocalChange("GamingGamepadUhid", gp);

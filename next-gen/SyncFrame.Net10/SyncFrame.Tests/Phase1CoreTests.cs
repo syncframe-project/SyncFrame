@@ -358,6 +358,21 @@ public class Phase1CoreTests
     }
 
     [Fact]
+    public void EventDrivenCoreEngine_PureBlackAmoledAndPrivacyShieldSyncCleanly()
+    {
+        var engine = new EventDrivenCoreEngine();
+        bool? pushedPrivacy = null;
+        engine.PrivacyShieldStateChanged += active => pushedPrivacy = active;
+
+        engine.ExecuteFrontendCommandJson("""{"cmd":"set_pure_black","enabled":true}""");
+        Assert.True(engine.Snapshot.PureBlackAmoled);
+
+        engine.ExecuteFrontendCommandJson("""{"cmd":"privacy_shield","active":true}""");
+        Assert.True(engine.Snapshot.PrivacyShieldActive);
+        Assert.Equal(true, pushedPrivacy);
+    }
+
+    [Fact]
     public void ProcessJobGuard_InitializesOnWindows()
     {
         using var guard = new ProcessJobGuard();

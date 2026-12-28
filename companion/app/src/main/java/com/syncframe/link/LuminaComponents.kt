@@ -76,30 +76,29 @@ class LuminaAmbientBackdropView(ctx: Context) : View(ctx) {
 
         bgPaint.color = tokens.surfaceLowest
         canvas.drawRect(0f, 0f, w, h, bgPaint)
-        if (tokens.isMaterial) return
+        // Pure Black AMOLED or Material 3 -> keep pitch-black #000000 / clean tonal canvas with zero background wash!
+        if (tokens.isMaterial || tokens.isPureBlack) return
 
         val r1 = Color.red(tokens.accent); val g1 = Color.green(tokens.accent); val b1 = Color.blue(tokens.accent)
         val r2 = Color.red(tokens.secondaryAccent); val g2 = Color.green(tokens.secondaryAccent); val b2 = Color.blue(tokens.secondaryAccent)
 
-        // Orb 1: Top-left primary chromatic bloom
-        val x1 = w * (0.24f + 0.10f * sin(phase).toFloat())
+        // Vivid luminous chromatic light orbs behind translucent Liquid Glass cards!
+        val x1 = w * (0.22f + 0.11f * sin(phase).toFloat())
         val y1 = h * (0.14f + 0.04f * cos(phase * 0.8).toFloat())
-        val rad1 = w * 0.68f
-        orbPaint.shader = RadialGradient(x1, y1, rad1, Color.argb(66, r1, g1, b1), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val rad1 = w * 0.74f
+        orbPaint.shader = RadialGradient(x1, y1, rad1, Color.argb(128, r1, g1, b1), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         canvas.drawCircle(x1, y1, rad1, orbPaint)
 
-        // Orb 2: Mid-right secondary chromatic bloom
-        val x2 = w * (0.82f + 0.08f * cos(phase * 0.7).toFloat())
-        val y2 = h * (0.44f + 0.06f * sin(phase * 0.9).toFloat())
-        val rad2 = w * 0.60f
-        orbPaint.shader = RadialGradient(x2, y2, rad2, Color.argb(52, r2, g2, b2), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val x2 = w * (0.84f + 0.09f * cos(phase * 0.7).toFloat())
+        val y2 = h * (0.43f + 0.06f * sin(phase * 0.9).toFloat())
+        val rad2 = w * 0.66f
+        orbPaint.shader = RadialGradient(x2, y2, rad2, Color.argb(112, r2, g2, b2), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         canvas.drawCircle(x2, y2, rad2, orbPaint)
 
-        // Orb 3: Lower-center subtle aura behind floating dock
-        val x3 = w * (0.46f + 0.09f * sin(phase * 0.6 + 1.4).toFloat())
-        val y3 = h * 0.88f
-        val rad3 = w * 0.56f
-        orbPaint.shader = RadialGradient(x3, y3, rad3, Color.argb(44, r1, g1, b1), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        val x3 = w * (0.45f + 0.10f * sin(phase * 0.6 + 1.4).toFloat())
+        val y3 = h * 0.86f
+        val rad3 = w * 0.62f
+        orbPaint.shader = RadialGradient(x3, y3, rad3, Color.argb(96, r1, g1, b1), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         canvas.drawCircle(x3, y3, rad3, orbPaint)
     }
 }

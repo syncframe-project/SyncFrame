@@ -23,7 +23,8 @@ namespace SyncFrame.Core.Models
             "DexGlassOpacity",
             "DexGlassBlurRadius",
             "GlassBackdropStyle",
-            "ThemeSkin"
+            "ThemeSkin",
+            "PureBlackAmoled"
         };
 
         public static void MarkKeyUpdated(AppConfig cfg, string key, long utcMs = 0)
@@ -120,6 +121,7 @@ namespace SyncFrame.Core.Models
                 case "DexGlassBlurRadius": return cfg.DexGlassBlurRadius;
                 case "GlassBackdropStyle": return cfg.GlassBackdropStyle ?? "Acrylic";
                 case "ThemeSkin": return cfg.Theme ?? "Glass";
+                case "PureBlackAmoled": return cfg.PureBlackAmoled;
                 default: return "";
             }
         }
@@ -182,6 +184,9 @@ namespace SyncFrame.Core.Models
                     case "ThemeSkin":
                         string ts = Convert.ToString(val) ?? "Glass";
                         cfg.Theme = string.Equals(ts, "Material", StringComparison.OrdinalIgnoreCase) ? "Material" : "Glass";
+                        return true;
+                    case "PureBlackAmoled":
+                        cfg.PureBlackAmoled = Convert.ToBoolean(val);
                         return true;
                     default:
                         return false;

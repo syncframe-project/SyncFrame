@@ -192,8 +192,10 @@ class SyncFrameLinkService : Service() {
             val svc = activeInstance ?: return
             if (!isConnected) return
             pcPrivacyActive = active
+            lastManualPrivacyToggleMs = System.currentTimeMillis()
             svc.sendJson(JSONObject().put("type", "privacy_shield").put("active", active))
-            try { onStateChanged?.invoke() } catch (_: Throwable) {}
+            // CRITICAL FIX: Publish to LinkStateBus StateFlow immediately (0ms UI update, zero telemetry delay!)
+            svc.notifyUi()
         }
 
         fun pushConfigSyncNow(ctx: Context) {
@@ -225,6 +227,7 @@ class SyncFrameLinkService : Service() {
         @Volatile var pcBatPct: Int = -1
         @Volatile var pcOnAc: Boolean = true
         @Volatile var pcPrivacyActive: Boolean = false
+        @Volatile var lastManualPrivacyToggleMs: Long = 0L
         @Volatile var activeMediaTitle: String = ""
         @Volatile var activeMediaArtist: String = ""
         @Volatile var isMediaPlaying: Boolean = false
@@ -250,6 +253,7 @@ class SyncFrameLinkService : Service() {
             } else {
                 isConnected = false
                 try { context.stopService(Intent(context, SyncFrameLinkService::class.java)) } catch (_: Throwable) {}
+                LinkStateBus.publishFromService(false, false, "", 0, -1, -1, true, false, activeMediaTitle, activeMediaArtist, isMediaPlaying, activeMediaPosMs, activeMediaDurMs, activeMediaArtBytes, activeMediaAccentColor, configSyncRevision)
                 try { onStateChanged?.invoke() } catch (_: Throwable) {}
             }
         }
@@ -592,7 +596,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.5.0-p4")
+                    put("version", "0.5.0-p5")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
@@ -808,13 +812,17 @@ class SyncFrameLinkService : Service() {
                 }
                 "privacy_shield_state" -> {
                     pcPrivacyActive = obj.optBoolean("active", false)
+                    lastManualPrivacyToggleMs = 0L
                     notifyUi()
                 }
                 "pc_telemetry" -> {
                     pcRamPct = obj.optInt("ram_pct", -1)
                     pcBatPct = obj.optInt("bat_pct", -1)
                     pcOnAc = obj.optBoolean("on_ac", true)
-                    pcPrivacyActive = obj.optBoolean("privacy", false)
+                    // Do not let an in-flight stale telemetry packet revert a manual tap within 2.5s!
+                    if (System.currentTimeMillis() - lastManualPrivacyToggleMs > 2500L) {
+                        pcPrivacyActive = obj.optBoolean("privacy", false)
+                    }
                     notifyUi()
                 }
                 "start_doc_scan" -> {

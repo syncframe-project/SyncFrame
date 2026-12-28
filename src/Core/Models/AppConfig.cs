@@ -153,6 +153,7 @@ namespace SyncFrame.Core.Models
         public int DexGlassBlurRadius { get; set; }
         public double DexGlassOpacity { get; set; }         // 0.15 (Crystal Clear) .. 1.0 (Deep Frosted Matte), default 0.50
         public string GlassBackdropStyle { get; set; }      // "Acrylic" | "Blur" | "Crystal" | "Mica"
+        public bool PureBlackAmoled { get; set; }           // True #000000 AMOLED pitch-black mode (synced with Android)
         public string SharedFilesSaveFolder { get; set; }   // "" = Windows Downloads folder
         public Dictionary<string, long> ConfigKeyTimestamps { get; set; }
         public bool DexLayoutLocked { get; set; }
@@ -240,6 +241,7 @@ namespace SyncFrame.Core.Models
             DexGlassBlurRadius = 24;
             DexGlassOpacity = 0.50;
             GlassBackdropStyle = "Acrylic";
+            PureBlackAmoled = false;
             SharedFilesSaveFolder = "";
             ConfigKeyTimestamps = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             DexLayoutLocked = false;

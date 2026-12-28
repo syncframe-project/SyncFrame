@@ -1,5 +1,5 @@
-# SyncFrame v0.5.0-p4 Portable Release Packager (Release ZIP + SHA256SUMS.txt + WinGet/Scoop Hash)
-param([string]$Version = "v0.5.0-p4")
+# SyncFrame v0.5.0-p5 Portable Release Packager (Release ZIP + SHA256SUMS.txt + WinGet/Scoop Hash)
+param([string]$Version = "v0.5.0-p5")
 
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path $PSScriptRoot -Parent

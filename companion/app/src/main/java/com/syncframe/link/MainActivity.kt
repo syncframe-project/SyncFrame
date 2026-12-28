@@ -194,6 +194,7 @@ class MainActivity : Activity() {
     private var lastRenderedArtHash: Int = -1
     private var lastAppliedAccent: Int = Color.parseColor("#38BDF8")
     private var lastAppliedSkinIsMat: Boolean = false
+    private var lastAppliedPureBlack: Boolean = false
 
     // Magic Mouse Hero Card
     private lateinit var magicCard: LinearLayout
@@ -249,6 +250,7 @@ class MainActivity : Activity() {
     private lateinit var swMagicInDex: LuminaToggleSwitch
     private lateinit var swSensClip: LuminaToggleSwitch
     private lateinit var swQuietNotif: LuminaToggleSwitch
+    private lateinit var swPureBlack: LuminaToggleSwitch
 
     private val themedCards = ArrayList<View>()
     private val allIcons = ArrayList<LuminaVectorIcon>()
@@ -352,9 +354,11 @@ class MainActivity : Activity() {
         allIcons.clear()
 
         val isMatSkin = ConfigSyncStore.getString(this, "ThemeSkin", "Glass").equals("Material", ignoreCase = true)
+        val isPureBlk = ConfigSyncStore.getBool(this, "PureBlackAmoled", false)
         lastAppliedSkinIsMat = isMatSkin
+        lastAppliedPureBlack = isPureBlk
         lastAppliedAccent = SyncFrameLinkService.activeMediaAccentColor
-        tokens = LinkThemeEngine.build(lastAppliedAccent, isMatSkin)
+        tokens = LinkThemeEngine.build(lastAppliedAccent, isMatSkin, isPureBlk)
 
         rootFrame = FrameLayout(this).apply {
             layoutDirection = if (isFa) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -420,7 +424,7 @@ class MainActivity : Activity() {
         }
         brandCol.addView(brandTitleTxt)
         brandCol.addView(TextView(this).apply {
-            text = tr("Lumina Companion • v0.5.0-p4", "همراه لومینا • نسخه 0.5.0-p4")
+            text = tr("Lumina Companion • v0.5.0-p5", "همراه لومینا • نسخه 0.5.0-p5")
             textSize = 11.2f; setTextColor(tokens.textMuted)
         })
         header.addView(brandCol)
@@ -760,6 +764,16 @@ class MainActivity : Activity() {
         skinRow.addView(skinChipGlass); skinRow.addView(skinChipMat)
         dexSyncCard.addView(skinRow)
 
+        swPureBlack = LuminaToggleSwitch(this, ConfigSyncStore.getBool(this, "PureBlackAmoled", false), tokens.accent).apply {
+            isMaterialStyle = tokens.isMaterial
+            onCheckedChanged = { chk ->
+                ConfigSyncStore.setBool(this@MainActivity, "PureBlackAmoled", chk)
+                SyncFrameLinkService.pushConfigSyncNow(this@MainActivity)
+                syncSettingsControlsOnly()
+            }
+        }
+        dexSyncCard.addView(makeToggleRow(tr("Pure Black AMOLED (#000000)", "حالت مشکی خالص AMOLED (#000000)"), swPureBlack))
+
         dexSyncCard.addView(makeSubLabel(tr("Default DeX Audio Route", "مسیر پیش‌فرض پخش صدا")))
         val audRow = makeChipRow()
         audChipPc = makeSelectChip(tr("PC", "سیستم")) { applySyncedString("AudioRoute", "PC") }
@@ -825,8 +839,8 @@ class MainActivity : Activity() {
 
         paneSettings.addView(TextView(this).apply {
             text = tr(
-                "SyncFrame v0.5.0-p4 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted",
-                "SyncFrame نسخه 0.5.0-p4 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E"
+                "SyncFrame v0.5.0-p5 • Dual License (GNU AGPLv3 / Commercial) • Zero Cloud E2E Encrypted",
+                "SyncFrame نسخه 0.5.0-p5 • لایسنس دوگانه (AGPLv3 / تجاری) • رمزنگاری محلی E2E"
             )
             textSize = 10.6f; setTextColor(tokens.textMuted); gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), dp(12))
         })
@@ -1097,9 +1111,12 @@ class MainActivity : Activity() {
     private fun syncSettingsControlsOnly() {
         val curSkin = ConfigSyncStore.getString(this, "ThemeSkin", "Glass")
         val isMat = curSkin.equals("Material", ignoreCase = true)
-        if (isMat != lastAppliedSkinIsMat) {
+        val isPureBlk = ConfigSyncStore.getBool(this, "PureBlackAmoled", false)
+        swPureBlack.setCheckedSilently(isPureBlk)
+        if (isMat != lastAppliedSkinIsMat || isPureBlk != lastAppliedPureBlack) {
             lastAppliedSkinIsMat = isMat
-            reapplyDynamicTheme(lastAppliedAccent, isMat)
+            lastAppliedPureBlack = isPureBlk
+            reapplyDynamicTheme(lastAppliedAccent, isMat, isPureBlk)
         }
         styleSelectChip(skinChipGlass, !isMat)
         styleSelectChip(skinChipMat, isMat)
@@ -1127,8 +1144,8 @@ class MainActivity : Activity() {
         styleSelectChip(widRateEco, curRate == 20); styleSelectChip(widRateBal, curRate == 12); styleSelectChip(widRateFast, curRate == 6)
     }
 
-    private fun reapplyDynamicTheme(accent: Int, isMat: Boolean) {
-        tokens = LinkThemeEngine.build(accent, isMat)
+    private fun reapplyDynamicTheme(accent: Int, isMat: Boolean, isPureBlack: Boolean = lastAppliedPureBlack) {
+        tokens = LinkThemeEngine.build(accent, isMat, isPureBlack)
         ambientBackdrop.applyTokens(tokens)
         brandTitleTxt.textSize = tokens.titleTextSp
         mediaTitleTxt.textSize = tokens.headerTextSp
@@ -1160,6 +1177,7 @@ class MainActivity : Activity() {
         swMagicInDex.isMaterialStyle = isMat; swMagicInDex.accentColor = tokens.accent
         swSensClip.isMaterialStyle = isMat; swSensClip.accentColor = tokens.accent
         swQuietNotif.isMaterialStyle = isMat; swQuietNotif.accentColor = tokens.accent
+        swPureBlack.isMaterialStyle = isMat; swPureBlack.accentColor = tokens.accent
         selectTab(activeTabIndex, animate = false)
     }
 
@@ -1244,7 +1262,7 @@ class MainActivity : Activity() {
         if (st.accentColor != lastAppliedAccent) {
             lastAppliedAccent = st.accentColor
             val isMat = ConfigSyncStore.getString(this, "ThemeSkin", "Glass").equals("Material", ignoreCase = true)
-            reapplyDynamicTheme(st.accentColor, isMat)
+            reapplyDynamicTheme(st.accentColor, isMat, lastAppliedPureBlack)
         }
 
         syncSettingsControlsOnly()

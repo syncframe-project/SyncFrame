@@ -10,8 +10,8 @@ android {
         applicationId = "com.syncframe.link"
         minSdk = 24
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.5.0-p4"
+        versionCode = 38
+        versionName = "0.5.0-p5"
     }
 
     signingConfigs {

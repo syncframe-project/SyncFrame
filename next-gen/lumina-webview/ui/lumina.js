@@ -2,7 +2,8 @@
   const host = window.chrome && window.chrome.webview ? window.chrome.webview : null;
 
   const state = {
-    appVersion: "v0.5.0-p4",
+    appVersion: "v0.5.0-p5",
+    pureBlack: false,
     target: "",
     connected: false,
     skin: "Glass",
@@ -77,6 +78,7 @@
   function applyVisualTokens() {
     const root = document.documentElement.style;
     document.body.setAttribute("data-skin", state.skin.toLowerCase() === "material" ? "material" : "glass");
+    document.body.setAttribute("data-pure-black", state.pureBlack ? "true" : "false");
     root.setProperty("--glass-blur", `${state.skin.toLowerCase() === "material" ? 0 : state.glassBlur}px`);
     root.setProperty("--glass-alpha", (0.24 + state.glassOpacity * 0.62).toFixed(2));
     document.getElementById("privacy-veil").classList.toggle("hidden", !state.privacy);
@@ -104,6 +106,7 @@
     state.target = s.Target || state.target;
     state.connected = !!s.Connected;
     state.skin = s.ThemeSkin || state.skin;
+    state.pureBlack = !!s.PureBlackAmoled;
     state.glassBlur = typeof s.GlassBlurRadius === "number" ? s.GlassBlurRadius : state.glassBlur;
     state.glassOpacity = typeof s.GlassOpacity === "number" ? s.GlassOpacity : state.glassOpacity;
     state.glassStyle = s.GlassBackdropStyle || state.glassStyle;
@@ -381,6 +384,7 @@
               <button class="chip-btn ${state.skin === "Material" ? "active" : ""}" id="s-sk-m">Material 3</button>
             </div>
           </div>
+          <div class="row-between"><span>Pure Black OLED (#000000)</span><button class="chip-btn ${state.pureBlack ? "active" : ""}" id="s-pb">${state.pureBlack ? "ON" : "OFF"}</button></div>
           <div class="row-between"><span>GPU Backdrop Blur Radius</span><strong>${state.glassBlur}px</strong></div>
           <input id="s-blur" type="range" min="0" max="36" value="${state.glassBlur}" />
           <div class="row-between"><span>Glass Opacity</span><strong>${Math.round(state.glassOpacity * 100)}%</strong></div>
@@ -408,6 +412,7 @@
     body.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { state.settingsTab = Number(b.dataset.tab); renderSettingsModal(); });
     const g = body.querySelector("#s-sk-g"); if (g) g.onclick = () => sendCmd({ cmd: "set_skin", skin: "Glass" });
     const m = body.querySelector("#s-sk-m"); if (m) m.onclick = () => sendCmd({ cmd: "set_skin", skin: "Material" });
+    const pb = body.querySelector("#s-pb"); if (pb) pb.onclick = () => sendCmd({ cmd: "set_pure_black", enabled: !state.pureBlack });
     const bl = body.querySelector("#s-blur"); if (bl) bl.oninput = e => sendCmd({ cmd: "set_glass_blur", blur: Number(e.target.value) });
     const op = body.querySelector("#s-op"); if (op) op.oninput = e => sendCmd({ cmd: "set_glass_opacity", opacity: Number(e.target.value) / 100 });
     const lk = body.querySelector("#s-lock"); if (lk) lk.onclick = () => sendCmd({ cmd: "set_layout_lock", locked: !state.layoutLocked });

@@ -21,7 +21,8 @@ public sealed record SyncSettingsState(
     double DexGlassOpacity = 0.50,
     int DexGlassBlurRadius = 24,
     string GlassBackdropStyle = "Acrylic",
-    string ThemeSkin = "Glass");
+    string ThemeSkin = "Glass",
+    bool PureBlackAmoled = false);
 
 public sealed record ConfigPatchEvent(string Key, object Value, long TimestampMs, bool Immediate, string Origin);
 
@@ -140,6 +141,7 @@ public sealed class ConfigSyncEngine
                 ["DexGlassBlurRadius"] = new { v = _state.DexGlassBlurRadius, ts = _timestamps.GetValueOrDefault("DexGlassBlurRadius", 0L) },
                 ["GlassBackdropStyle"] = new { v = _state.GlassBackdropStyle, ts = _timestamps.GetValueOrDefault("GlassBackdropStyle", 0L) },
                 ["ThemeSkin"] = new { v = _state.ThemeSkin, ts = _timestamps.GetValueOrDefault("ThemeSkin", 0L) },
+                ["PureBlackAmoled"] = new { v = _state.PureBlackAmoled, ts = _timestamps.GetValueOrDefault("PureBlackAmoled", 0L) },
             };
         }
         return JsonSerializer.Serialize(new { type = "config_sync_hello", now_ms = now, entries });
@@ -196,6 +198,8 @@ public sealed class ConfigSyncEngine
                     updated = cur with { GlassBackdropStyle = gs }; return true;
                 case "ThemeSkin":
                     updated = cur with { ThemeSkin = string.Equals(Convert.ToString(val), "Material", StringComparison.OrdinalIgnoreCase) ? "Material" : "Glass" }; return true;
+                case "PureBlackAmoled":
+                    updated = cur with { PureBlackAmoled = Convert.ToBoolean(val) }; return true;
                 default:
                     return false;
             }

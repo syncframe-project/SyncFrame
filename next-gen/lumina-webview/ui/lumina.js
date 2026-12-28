@@ -2,7 +2,7 @@
   const host = window.chrome && window.chrome.webview ? window.chrome.webview : null;
 
   const state = {
-    appVersion: "v0.5.0-p2",
+    appVersion: "v0.5.0-p4",
     target: "",
     connected: false,
     skin: "Glass",

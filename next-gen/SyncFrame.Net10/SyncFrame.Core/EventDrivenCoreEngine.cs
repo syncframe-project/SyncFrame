@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace SyncFrame.Core;
@@ -41,6 +42,7 @@ public sealed record CoreWorkspaceState(
 /// </summary>
 public sealed class EventDrivenCoreEngine
 {
+    private static readonly JsonSerializerOptions CleanUtf8Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly Lock _sync = new();
     private CoreWorkspaceState _state;
 
@@ -73,7 +75,7 @@ public sealed class EventDrivenCoreEngine
         var c = ConfigSync.Current;
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.5.0-p3",
+            AppVersion: "v0.5.0-p4",
             Target: "",
             Connected: false,
             IsUsb: false,
@@ -118,7 +120,7 @@ public sealed class EventDrivenCoreEngine
 
     public string GetStateJson()
     {
-        lock (_sync) return JsonSerializer.Serialize(_state);
+        lock (_sync) return JsonSerializer.Serialize(_state, CleanUtf8Json);
     }
 
     public void ApplyCoverSeed(string primaryHex)
@@ -321,7 +323,7 @@ public sealed class EventDrivenCoreEngine
                 case "parse_lyrics":
                     string lrc = root.TryGetProperty("lrc", out var lrcEl) ? (lrcEl.GetString() ?? "") : "";
                     var parsed = LrcBilingualParser.Parse(lrc);
-                    return JsonSerializer.Serialize(new { ok = true, cmd = "parse_lyrics", lines = parsed });
+                    return JsonSerializer.Serialize(new { ok = true, cmd = "parse_lyrics", lines = parsed }, CleanUtf8Json);
                 case "superhub_add":
                     string txt = root.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? "") : "";
                     SuperHub.Add("text", txt.Length > 36 ? txt[..36] : txt, txt, "PC");
@@ -366,7 +368,7 @@ public sealed class EventDrivenCoreEngine
         lock (_sync)
         {
             _state = transform(_state);
-            json = JsonSerializer.Serialize(_state);
+            json = JsonSerializer.Serialize(_state, CleanUtf8Json);
         }
         StateJsonPublished?.Invoke(json);
     }

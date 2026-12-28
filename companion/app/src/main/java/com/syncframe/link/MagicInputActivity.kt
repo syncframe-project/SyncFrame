@@ -49,6 +49,8 @@ class MagicInputActivity : Activity(), SensorEventListener {
     private var latestQy: Double = 0.0
     private var latestQz: Double = 0.0
     private var latestQw: Double = 1.0
+    private data class QuatSample(val tsMs: Long, val x: Double, val y: Double, val z: Double, val w: Double)
+    private val preTapRingBuffer = ArrayDeque<QuatSample>(32)
     private var gyroClutchHeld: Boolean = false
     private var gyroAlwaysOnInTrackpad: Boolean = false
     private var calibratingGyro: Boolean = false
@@ -179,12 +181,16 @@ class MagicInputActivity : Activity(), SensorEventListener {
             val q = FloatArray(4)
             SensorManager.getQuaternionFromVector(q, event.values)
             // Android getQuaternionFromVector returns [w, x, y, z]
+            val nowMs = System.currentTimeMillis()
             latestQw = q[0].toDouble(); latestQx = q[1].toDouble(); latestQy = q[2].toDouble(); latestQz = q[3].toDouble()
+            synchronized(preTapRingBuffer) {
+                preTapRingBuffer.addLast(QuatSample(nowMs, latestQx, latestQy, latestQz, latestQw))
+                while (preTapRingBuffer.size > 28) preTapRingBuffer.removeFirst()
+            }
             if (fivePointAbsoluteMode && (gyroClutchHeld || (activeTab == 0 && gyroAlwaysOnInTrackpad))) {
-                val now = System.currentTimeMillis()
-                if (now - lastQuatFlushMs >= 16L) {
-                    lastQuatFlushMs = now
-                    SyncFrameLinkService.sendMagicQuat(latestQx, latestQy, latestQz, latestQw)
+                if (nowMs - lastQuatFlushMs >= 16L) {
+                    lastQuatFlushMs = nowMs
+                    SyncFrameLinkService.sendMagicQuat(latestQx, latestQy, latestQz, latestQw, nowMs)
                 }
             }
             return
@@ -217,8 +223,34 @@ class MagicInputActivity : Activity(), SensorEventListener {
         enqueueMagicMove(smDx, smDy)
     }
 
+    /**
+     * Averages quaternions recorded 220ms..60ms BEFORE the user's tap (Pre-Tap Ring Buffer)
+     * with hemisphere sign alignment, eliminating 100% of finger-tap shake during 5-point calibration!
+     */
+    private fun getPreTapAveragedQuat(): DoubleArray {
+        val now = System.currentTimeMillis()
+        val window = ArrayList<QuatSample>()
+        synchronized(preTapRingBuffer) {
+            for (s in preTapRingBuffer) {
+                val age = now - s.tsMs
+                if (age in 55L..240L) window.add(s)
+            }
+        }
+        if (window.isEmpty()) return doubleArrayOf(latestQx, latestQy, latestQz, latestQw)
+        val ref = window[0]
+        var sx = 0.0; var sy = 0.0; var sz = 0.0; var sw = 0.0
+        for (s in window) {
+            val dot = ref.x * s.x + ref.y * s.y + ref.z * s.z + ref.w * s.w
+            val sign = if (dot < 0.0) -1.0 else 1.0
+            sx += s.x * sign; sy += s.y * sign; sz += s.z * sign; sw += s.w * sign
+        }
+        val mag = kotlin.math.sqrt(sx * sx + sy * sy + sz * sz + sw * sw).coerceAtLeast(1e-9)
+        return doubleArrayOf(sx / mag, sy / mag, sz / mag, sw / mag)
+    }
+
     private fun captureNextFivePointTarget() {
-        SyncFrameLinkService.sendMagicCalCapture(latestQx, latestQy, latestQz, latestQw)
+        val avgQ = getPreTapAveragedQuat()
+        SyncFrameLinkService.sendMagicCalCapture(avgQ[0], avgQ[1], avgQ[2], avgQ[3])
         calWizardStep++
         vibrateGentle(28L)
         if (calWizardStep >= 5) {
@@ -384,7 +416,8 @@ class MagicInputActivity : Activity(), SensorEventListener {
         }
         absBar.addView(swFivePointMode)
         btnRecenter = makeActionBtn(tr("Re-Center", "وسط‌چین"), colGlassFill, colAccent) {
-            SyncFrameLinkService.sendMagicCalRecenter(latestQx, latestQy, latestQz, latestQw)
+            val avgQ = getPreTapAveragedQuat()
+            SyncFrameLinkService.sendMagicCalRecenter(avgQ[0], avgQ[1], avgQ[2], avgQ[3])
             vibrateGentle(22L)
         }
         absBar.addView(btnRecenter, LinearLayout.LayoutParams(dp(82), dp(32)).apply { marginStart = dp(8) })

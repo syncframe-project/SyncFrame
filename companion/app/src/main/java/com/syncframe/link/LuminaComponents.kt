@@ -4,32 +4,119 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import android.widget.LinearLayout
-import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Crisp Canvas-drawn Vector Icon View (Zero blurry bitmaps, zero inconsistent OS emojis!).
+ * Full-Screen Dynamic Ambient Chromatic Orbs Backdrop:
+ * - In Frosty Liquid Glass skin: renders 3 softly drifting radial chromatic orbs behind translucent glass cards!
+ * - In Material 3 Expressive skin: renders clean opaque tonal `surfaceLowest` with zero glass blur/orbs!
+ */
+class LuminaAmbientBackdropView(ctx: Context) : View(ctx) {
+    private var tokens: LinkDesignTokens = LinkThemeEngine.build(Color.parseColor("#38BDF8"), false)
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val handler = Handler(Looper.getMainLooper())
+    private var phase: Double = 0.0
+    private var animating: Boolean = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!animating || tokens.isMaterial) return
+            phase += 0.018
+            invalidate()
+            handler.postDelayed(this, 42L)
+        }
+    }
+
+    fun applyTokens(t: LinkDesignTokens) {
+        tokens = t
+        if (t.isMaterial) {
+            stopMotion()
+        } else {
+            startMotion()
+        }
+        invalidate()
+    }
+
+    fun startMotion() {
+        if (tokens.isMaterial || animating) return
+        animating = true
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    fun stopMotion() {
+        animating = false
+        handler.removeCallbacks(ticker)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        stopMotion()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        bgPaint.color = tokens.surfaceLowest
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        if (tokens.isMaterial) return
+
+        val r1 = Color.red(tokens.accent); val g1 = Color.green(tokens.accent); val b1 = Color.blue(tokens.accent)
+        val r2 = Color.red(tokens.secondaryAccent); val g2 = Color.green(tokens.secondaryAccent); val b2 = Color.blue(tokens.secondaryAccent)
+
+        // Orb 1: Top-left primary chromatic bloom
+        val x1 = w * (0.24f + 0.10f * sin(phase).toFloat())
+        val y1 = h * (0.14f + 0.04f * cos(phase * 0.8).toFloat())
+        val rad1 = w * 0.68f
+        orbPaint.shader = RadialGradient(x1, y1, rad1, Color.argb(66, r1, g1, b1), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawCircle(x1, y1, rad1, orbPaint)
+
+        // Orb 2: Mid-right secondary chromatic bloom
+        val x2 = w * (0.82f + 0.08f * cos(phase * 0.7).toFloat())
+        val y2 = h * (0.44f + 0.06f * sin(phase * 0.9).toFloat())
+        val rad2 = w * 0.60f
+        orbPaint.shader = RadialGradient(x2, y2, rad2, Color.argb(52, r2, g2, b2), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawCircle(x2, y2, rad2, orbPaint)
+
+        // Orb 3: Lower-center subtle aura behind floating dock
+        val x3 = w * (0.46f + 0.09f * sin(phase * 0.6 + 1.4).toFloat())
+        val y3 = h * 0.88f
+        val rad3 = w * 0.56f
+        orbPaint.shader = RadialGradient(x3, y3, rad3, Color.argb(44, r1, g1, b1), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawCircle(x3, y3, rad3, orbPaint)
+    }
+}
+
+/**
+ * Bespoke SyncFrame 24x24 Optical Vector Icon View:
+ * Renders in TWO distinct visual languages automatically:
+ * - Glass Duotone (`isMaterialStyle = false`): Crisp 1.65dp rounded strokes + soft translucent duotone interior wash!
+ * - Material 3 Expressive (`isMaterialStyle = true`): Bold 2.2dp filled/solid geometric iconography!
  */
 class LuminaVectorIcon(
     ctx: Context,
     private var iconName: String,
-    initialTint: Int = Color.WHITE
+    initialTint: Int = Color.WHITE,
+    initialMaterialStyle: Boolean = false
 ) : View(ctx) {
+
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -40,6 +127,14 @@ class LuminaVectorIcon(
         style = Paint.Style.FILL
         color = initialTint
     }
+    private val duotonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    var isMaterialStyle: Boolean = initialMaterialStyle
+        set(value) {
+            if (field != value) { field = value; invalidate() }
+        }
 
     var tintColor: Int = initialTint
         set(value) {
@@ -52,121 +147,153 @@ class LuminaVectorIcon(
         }
 
     fun setIcon(name: String) {
-        if (iconName != name) {
-            iconName = name
-            invalidate()
-        }
+        if (iconName != name) { iconName = name; invalidate() }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
+        val w = width.toFloat(); val h = height.toFloat()
         if (w <= 4f || h <= 4f) return
         val s = minOf(w, h)
-        val ox = (w - s) * 0.5f
-        val oy = (h - s) * 0.5f
+        val ox = (w - s) * 0.5f; val oy = (h - s) * 0.5f
         val u = s / 24f
-        strokePaint.strokeWidth = maxOf(1.9f * resources.displayMetrics.density, u * 1.95f)
+        val d = resources.displayMetrics.density
+
+        strokePaint.strokeWidth = if (isMaterialStyle) maxOf(2.15f * d, u * 2.25f) else maxOf(1.65f * d, u * 1.75f)
+        duotonePaint.color = Color.argb(if (isMaterialStyle) 90 else 44, Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor))
 
         fun px(v: Float) = ox + v * u
         fun py(v: Float) = oy + v * u
 
         when (iconName) {
-            "home" -> {
+            // SyncFrame Signature Bridge Home Icon (Twin Interlocking Glass Frames!)
+            "bridge_home", "home" -> {
+                val rBack = RectF(px(3.2f), py(5.5f), px(15.2f), py(16.5f))
+                val rFront = RectF(px(9.2f), py(8.5f), px(20.8f), py(19.2f))
+                canvas.drawRoundRect(rBack, 3.2f * u, 3.2f * u, duotonePaint)
+                canvas.drawRoundRect(rBack, 3.2f * u, 3.2f * u, strokePaint)
+                canvas.drawRoundRect(rFront, 3.2f * u, 3.2f * u, if (isMaterialStyle) fillPaint else duotonePaint)
+                canvas.drawRoundRect(rFront, 3.2f * u, 3.2f * u, strokePaint)
+            }
+            // Security Permissions Shield + Check
+            "shield_perm", "shield" -> {
                 val p = Path().apply {
-                    moveTo(px(3.5f), py(11f)); lineTo(px(12f), py(4f)); lineTo(px(20.5f), py(11f))
-                    moveTo(px(6f), py(10f)); lineTo(px(6f), py(19.5f)); lineTo(px(18f), py(19.5f)); lineTo(px(18f), py(10f))
+                    moveTo(px(12f), py(2.8f)); lineTo(px(19.5f), py(5.8f)); lineTo(px(19.5f), py(11.8f))
+                    quadTo(px(19.5f), py(17.8f), px(12f), py(21.2f))
+                    quadTo(px(4.5f), py(17.8f), px(4.5f), py(11.8f))
+                    lineTo(px(4.5f), py(5.8f)); close()
+                }
+                canvas.drawPath(p, duotonePaint)
+                canvas.drawPath(p, strokePaint)
+                val chk = Path().apply {
+                    moveTo(px(8.6f), py(12.2f)); lineTo(px(11.1f), py(14.7f)); lineTo(px(15.8f), py(9.6f))
+                }
+                canvas.drawPath(chk, strokePaint)
+            }
+            // Precision Dual Sliders Settings Icon
+            "sliders_settings", "settings" -> {
+                canvas.drawLine(px(4f), py(8f), px(20f), py(8f), strokePaint)
+                canvas.drawLine(px(4f), py(16f), px(20f), py(16f), strokePaint)
+                canvas.drawCircle(px(9.5f), py(8f), 2.7f * u, if (isMaterialStyle) fillPaint else duotonePaint)
+                canvas.drawCircle(px(9.5f), py(8f), 2.7f * u, strokePaint)
+                canvas.drawCircle(px(15.2f), py(16f), 2.7f * u, if (isMaterialStyle) fillPaint else duotonePaint)
+                canvas.drawCircle(px(15.2f), py(16f), 2.7f * u, strokePaint)
+            }
+            // Magic Mouse Aim + Orbital Gyro Arc
+            "magic_aim", "magic" -> {
+                val orbit = RectF(px(3.2f), py(3.2f), px(20.8f), py(20.8f))
+                canvas.drawArc(orbit, -155f, 210f, false, strokePaint)
+                val arrow = Path().apply {
+                    moveTo(px(9.2f), py(7.8f)); lineTo(px(18.6f), py(12.2f))
+                    lineTo(px(13.6f), py(14.0f)); lineTo(px(11.8f), py(19.0f)); close()
+                }
+                canvas.drawPath(arrow, if (isMaterialStyle) fillPaint else duotonePaint)
+                canvas.drawPath(arrow, strokePaint)
+            }
+            // Monitor Frame + Padlock (Distinct PC Lock!)
+            "lock_pc", "lock" -> {
+                val mon = RectF(px(2.8f), py(4.2f), px(21.2f), py(16.6f))
+                canvas.drawRoundRect(mon, 2.8f * u, 2.8f * u, duotonePaint)
+                canvas.drawRoundRect(mon, 2.8f * u, 2.8f * u, strokePaint)
+                canvas.drawLine(px(9f), py(20f), px(15f), py(20f), strokePaint)
+                canvas.drawLine(px(12f), py(16.6f), px(12f), py(20f), strokePaint)
+                // Inner mini padlock
+                canvas.drawRoundRect(RectF(px(9.2f), py(9.8f), px(14.8f), py(14.2f)), 1.4f * u, 1.4f * u, fillPaint)
+                val shackle = Path().apply {
+                    moveTo(px(10.3f), py(9.8f)); lineTo(px(10.3f), py(8.2f))
+                    quadTo(px(10.3f), py(6.6f), px(12f), py(6.6f))
+                    quadTo(px(13.7f), py(6.6f), px(13.7f), py(8.2f)); lineTo(px(13.7f), py(9.8f))
+                }
+                canvas.drawPath(shackle, strokePaint)
+            }
+            // Morphing Privacy Iris (Open vs Shuttered!)
+            "privacy_open", "eye" -> {
+                val p = Path().apply {
+                    moveTo(px(2.6f), py(12f))
+                    quadTo(px(12f), py(4.4f), px(21.4f), py(12f))
+                    quadTo(px(12f), py(19.6f), px(2.6f), py(12f)); close()
+                }
+                canvas.drawPath(p, duotonePaint)
+                canvas.drawPath(p, strokePaint)
+                canvas.drawCircle(px(12f), py(12f), 2.9f * u, fillPaint)
+            }
+            "privacy_closed" -> {
+                val p = Path().apply {
+                    moveTo(px(2.6f), py(12f))
+                    quadTo(px(12f), py(4.4f), px(21.4f), py(12f))
+                    quadTo(px(12f), py(19.6f), px(2.6f), py(12f)); close()
+                }
+                canvas.drawPath(p, duotonePaint)
+                canvas.drawPath(p, strokePaint)
+                canvas.drawLine(px(4.2f), py(19.6f), px(19.8f), py(4.4f), strokePaint)
+            }
+            // Document Scanner Brackets + Laser Line
+            "doc_scan", "scan" -> {
+                canvas.drawRoundRect(RectF(px(7.2f), py(6.5f), px(16.8f), py(17.5f)), 1.8f * u, 1.8f * u, duotonePaint)
+                val p = Path().apply {
+                    moveTo(px(3.8f), py(8.2f)); lineTo(px(3.8f), py(4.2f)); lineTo(px(8.2f), py(4.2f))
+                    moveTo(px(15.8f), py(4.2f)); lineTo(px(20.2f), py(4.2f)); lineTo(px(20.2f), py(8.2f))
+                    moveTo(px(20.2f), py(15.8f)); lineTo(px(20.2f), py(19.8f)); lineTo(px(15.8f), py(19.8f))
+                    moveTo(px(8.2f), py(19.8f)); lineTo(px(3.8f), py(19.8f)); lineTo(px(3.8f), py(15.8f))
+                    moveTo(px(5.2f), py(12f)); lineTo(px(18.8f), py(12f))
                 }
                 canvas.drawPath(p, strokePaint)
             }
-            "shield" -> {
+            // Dual Rotational Sync Pulse
+            "sync_pulse", "sync" -> {
+                val r = RectF(px(4.6f), py(4.6f), px(19.4f), py(19.4f))
+                canvas.drawArc(r, -145f, 120f, false, strokePaint)
+                canvas.drawArc(r, 35f, 120f, false, strokePaint)
+                canvas.drawCircle(px(18.4f), py(8.8f), 1.8f * u, fillPaint)
+                canvas.drawCircle(px(5.6f), py(15.2f), 1.8f * u, fillPaint)
+            }
+            // Clipboard + Upward PC Transfer Arrow
+            "clip_up", "clip" -> {
+                val body = RectF(px(5.2f), py(5.8f), px(18.8f), py(20.6f))
+                canvas.drawRoundRect(body, 2.8f * u, 2.8f * u, duotonePaint)
+                canvas.drawRoundRect(body, 2.8f * u, 2.8f * u, strokePaint)
+                canvas.drawRoundRect(RectF(px(8.8f), py(3.2f), px(15.2f), py(6.8f)), 1.5f * u, 1.5f * u, fillPaint)
+                val up = Path().apply {
+                    moveTo(px(12f), py(16.6f)); lineTo(px(12f), py(10.6f))
+                    moveTo(px(9.2f), py(13.2f)); lineTo(px(12f), py(10.4f)); lineTo(px(14.8f), py(13.2f))
+                }
+                canvas.drawPath(up, strokePaint)
+            }
+            // Confirmation Checkmark
+            "check_done" -> {
+                canvas.drawCircle(px(12f), py(12f), 8.6f * u, duotonePaint)
                 val p = Path().apply {
-                    moveTo(px(12f), py(3.2f)); lineTo(px(19.2f), py(6.2f)); lineTo(px(19.2f), py(12.2f))
-                    quadTo(px(19.2f), py(17.8f), px(12f), py(21f))
-                    quadTo(px(4.8f), py(17.8f), px(4.8f), py(12.2f))
-                    lineTo(px(4.8f), py(6.2f)); close()
+                    moveTo(px(7.4f), py(12.4f)); lineTo(px(10.6f), py(15.6f)); lineTo(px(16.8f), py(8.8f))
                 }
                 canvas.drawPath(p, strokePaint)
             }
-            "settings" -> {
-                canvas.drawCircle(px(12f), py(12f), 3.4f * u, strokePaint)
-                for (deg in 0 until 360 step 45) {
-                    val rad = Math.toRadians(deg.toDouble())
-                    val cos = kotlin.math.cos(rad).toFloat()
-                    val sinv = kotlin.math.sin(rad).toFloat()
-                    canvas.drawLine(px(12f + cos * 6.2f), py(12f + sinv * 6.2f), px(12f + cos * 8.8f), py(12f + sinv * 8.8f), strokePaint)
-                }
-            }
-            "magic" -> {
-                val p = Path().apply {
-                    moveTo(px(12f), py(3f)); lineTo(px(14.2f), py(9.8f)); lineTo(px(21f), py(12f))
-                    lineTo(px(14.2f), py(14.2f)); lineTo(px(12f), py(21f)); lineTo(px(9.8f), py(14.2f))
-                    lineTo(px(3f), py(12f)); lineTo(px(9.8f), py(9.8f)); close()
-                }
-                canvas.drawPath(p, strokePaint)
-            }
-            "lock" -> {
-                canvas.drawRoundRect(RectF(px(5.2f), py(10.5f), px(18.8f), py(20.2f)), 3f * u, 3f * u, strokePaint)
-                val arc = Path().apply {
-                    moveTo(px(8.2f), py(10.5f)); lineTo(px(8.2f), py(7.8f))
-                    quadTo(px(8.2f), py(4f), px(12f), py(4f))
-                    quadTo(px(15.8f), py(4f), px(15.8f), py(7.8f))
-                    lineTo(px(15.8f), py(10.5f))
-                }
-                canvas.drawPath(arc, strokePaint)
-            }
-            "eye" -> {
-                val p = Path().apply {
-                    moveTo(px(2.8f), py(12f))
-                    quadTo(px(12f), py(4.5f), px(21.2f), py(12f))
-                    quadTo(px(12f), py(19.5f), px(2.8f), py(12f))
-                }
-                canvas.drawPath(p, strokePaint)
-                canvas.drawCircle(px(12f), py(12f), 2.7f * u, fillPaint)
-            }
-            "scan" -> {
-                val p = Path().apply {
-                    moveTo(px(4f), py(8f)); lineTo(px(4f), py(4.5f)); lineTo(px(8f), py(4.5f))
-                    moveTo(px(16f), py(4.5f)); lineTo(px(20f), py(4.5f)); lineTo(px(20f), py(8f))
-                    moveTo(px(20f), py(16f)); lineTo(px(20f), py(19.5f)); lineTo(px(16f), py(19.5f))
-                    moveTo(px(8f), py(19.5f)); lineTo(px(4f), py(19.5f)); lineTo(px(4f), py(16f))
-                    moveTo(px(5.5f), py(12f)); lineTo(px(18.5f), py(12f))
-                }
-                canvas.drawPath(p, strokePaint)
-            }
-            "sync" -> {
-                val r = RectF(px(5f), py(5f), px(19f), py(19f))
-                canvas.drawArc(r, -150f, 125f, false, strokePaint)
-                canvas.drawArc(r, 30f, 125f, false, strokePaint)
-                canvas.drawCircle(px(18.2f), py(8.6f), 1.6f * u, fillPaint)
-                canvas.drawCircle(px(5.8f), py(15.4f), 1.6f * u, fillPaint)
-            }
-            "clip" -> {
-                canvas.drawRoundRect(RectF(px(5.5f), py(5.5f), px(18.5f), py(20.5f)), 2.8f * u, 2.8f * u, strokePaint)
-                canvas.drawRoundRect(RectF(px(8.8f), py(3.2f), px(15.2f), py(7.2f)), 1.6f * u, 1.6f * u, strokePaint)
-                canvas.drawLine(px(8.8f), py(12f), px(15.2f), py(12f), strokePaint)
-                canvas.drawLine(px(8.8f), py(15.6f), px(13.5f), py(15.6f), strokePaint)
-            }
-            "target" -> {
-                canvas.drawCircle(px(12f), py(12f), 7.8f * u, strokePaint)
-                canvas.drawCircle(px(12f), py(12f), 3.6f * u, strokePaint)
-                canvas.drawCircle(px(12f), py(12f), 1.4f * u, fillPaint)
-            }
-            "power" -> {
-                val r = RectF(px(5.5f), py(6f), px(18.5f), py(19f))
-                canvas.drawArc(r, -55f, 290f, false, strokePaint)
-                canvas.drawLine(px(12f), py(3.5f), px(12f), py(11.2f), strokePaint)
-            }
-            else -> {
-                canvas.drawCircle(px(12f), py(12f), 6.5f * u, strokePaint)
-            }
+            else -> canvas.drawCircle(px(12f), py(12f), 6.5f * u, strokePaint)
         }
     }
 }
 
 /**
- * Modern Spring-Animated Lumina Toggle Switch (Replaces legacy stock Android Switch!).
+ * Skin-Adaptive Spring Toggle Switch (Frosty Glass translucent pill vs Material 3 Expressive high-contrast thumb!).
  */
 class LuminaToggleSwitch(
     ctx: Context,
@@ -174,6 +301,8 @@ class LuminaToggleSwitch(
     accentHex: Int = Color.parseColor("#38BDF8")
 ) : View(ctx) {
     var accentColor: Int = accentHex
+        set(value) { field = value; invalidate() }
+    var isMaterialStyle: Boolean = false
         set(value) { field = value; invalidate() }
 
     private var _checked: Boolean = initialChecked
@@ -189,7 +318,10 @@ class LuminaToggleSwitch(
 
     init {
         isClickable = true
-        setOnClickListener { setChecked(!_checked, notify = true) }
+        setOnClickListener {
+            LuminaMotionKit.performTickHaptic(this)
+            setChecked(!_checked, notify = true)
+        }
     }
 
     fun setCheckedSilently(checked: Boolean) {
@@ -200,14 +332,10 @@ class LuminaToggleSwitch(
     fun setChecked(checked: Boolean, notify: Boolean) {
         _checked = checked
         animator?.cancel()
-        val target = if (checked) 1f else 0f
-        animator = ValueAnimator.ofFloat(animProgress, target).apply {
-            duration = 190L
+        animator = ValueAnimator.ofFloat(animProgress, if (checked) 1f else 0f).apply {
+            duration = 200L
             interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                animProgress = it.animatedValue as Float
-                invalidate()
-            }
+            addUpdateListener { animProgress = it.animatedValue as Float; invalidate() }
             start()
         }
         if (notify) onCheckedChanged?.invoke(checked)
@@ -215,52 +343,46 @@ class LuminaToggleSwitch(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val d = resources.displayMetrics.density
-        setMeasuredDimension((50f * d).toInt(), (28f * d).toInt())
+        setMeasuredDimension((52f * d).toInt(), (30f * d).toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val r = h * 0.5f
-        val d = resources.displayMetrics.density
-
-        // Interpolate track color from smoked obsidian glass to vibrant chromatic accent
-        val offR = 38; val offG = 42; val offB = 56
+        val w = width.toFloat(); val h = height.toFloat(); val r = h * 0.5f; val d = resources.displayMetrics.density
+        val offR = if (isMaterialStyle) 52 else 36
+        val offG = if (isMaterialStyle) 56 else 42
+        val offB = if (isMaterialStyle) 72 else 58
         val onR = Color.red(accentColor); val onG = Color.green(accentColor); val onB = Color.blue(accentColor)
-        val cr = (offR + (onR - offR) * animProgress).toInt()
-        val cg = (offG + (onG - offG) * animProgress).toInt()
-        val cb = (offB + (onB - offB) * animProgress).toInt()
-        trackPaint.color = Color.argb((195 + 60 * animProgress).toInt(), cr, cg, cb)
-
-        val rect = RectF(1f * d, 1f * d, w - 1f * d, h - 1f * d)
+        trackPaint.color = Color.argb(
+            if (isMaterialStyle) 255 else (190 + 65 * animProgress).toInt(),
+            (offR + (onR - offR) * animProgress).toInt(),
+            (offG + (onG - offG) * animProgress).toInt(),
+            (offB + (onB - offB) * animProgress).toInt()
+        )
+        val rect = RectF(1.2f * d, 1.2f * d, w - 1.2f * d, h - 1.2f * d)
         canvas.drawRoundRect(rect, r, r, trackPaint)
 
-        borderPaint.strokeWidth = 1f * d
-        borderPaint.color = Color.argb((75 + 65 * animProgress).toInt(), 255, 255, 255)
+        borderPaint.strokeWidth = if (isMaterialStyle) 1.5f * d else 1.0f * d
+        borderPaint.color = if (isMaterialStyle && animProgress < 0.5f) Color.parseColor("#8C96AD") else Color.argb((70 + 70 * animProgress).toInt(), 255, 255, 255)
         canvas.drawRoundRect(rect, r, r, borderPaint)
 
-        val pad = 4f * d
+        val pad = if (isMaterialStyle) (6f - 2f * animProgress) * d else 4.2f * d
         val thumbR = (h - pad * 2f) * 0.5f
-        val cx = pad + thumbR + (w - (pad + thumbR) * 2f) * animProgress
+        val cx = 4.2f * d + ((h - 8.4f * d) * 0.5f) + (w - h) * animProgress
         thumbPaint.color = if (animProgress > 0.5f) Color.parseColor("#050812") else Color.WHITE
         canvas.drawCircle(cx, h * 0.5f, thumbR, thumbPaint)
     }
 }
 
-/**
- * Sleek Custom Lumina Pill SeekBar (Replaces legacy stock SeekBar!).
- */
 class LuminaSeekBar(ctx: Context, accentHex: Int = Color.parseColor("#38BDF8")) : View(ctx) {
     var accentColor: Int = accentHex
+        set(value) { field = value; invalidate() }
+    var isMaterialStyle: Boolean = false
         set(value) { field = value; invalidate() }
 
     var max: Int = 1000
     var progress: Int = 0
-        set(value) {
-            field = value.coerceIn(0, max)
-            invalidate()
-        }
+        set(value) { field = value.coerceIn(0, max); invalidate() }
 
     var onSeekStart: (() -> Unit)? = null
     var onSeekChanged: ((Int, Boolean) -> Unit)? = null
@@ -272,38 +394,22 @@ class LuminaSeekBar(ctx: Context, accentHex: Int = Color.parseColor("#38BDF8")) 
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (26f * resources.displayMetrics.density).toInt()
-        setMeasuredDimension(w, h)
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (28f * resources.displayMetrics.density).toInt())
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val d = resources.displayMetrics.density
         val pad = 10f * d
         val usable = (width - pad * 2f).coerceAtLeast(1f)
-        val ratio = ((event.x - pad) / usable).coerceIn(0f, 1f)
-        val newProg = (ratio * max).toInt()
+        val newProg = (((event.x - pad) / usable).coerceIn(0f, 1f) * max).toInt()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                dragging = true
-                onSeekStart?.invoke()
-                progress = newProg
-                onSeekChanged?.invoke(newProg, true)
-                return true
+                LuminaMotionKit.performTickHaptic(this)
+                dragging = true; onSeekStart?.invoke(); progress = newProg; onSeekChanged?.invoke(newProg, true); return true
             }
-            MotionEvent.ACTION_MOVE -> {
-                progress = newProg
-                onSeekChanged?.invoke(newProg, true)
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                dragging = false
-                progress = newProg
-                onSeekCommit?.invoke(newProg)
-                invalidate()
-                return true
-            }
+            MotionEvent.ACTION_MOVE -> { progress = newProg; onSeekChanged?.invoke(newProg, true); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging = false; progress = newProg; onSeekCommit?.invoke(newProg); invalidate(); return true }
         }
         return super.onTouchEvent(event)
     }
@@ -311,30 +417,33 @@ class LuminaSeekBar(ctx: Context, accentHex: Int = Color.parseColor("#38BDF8")) 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val d = resources.displayMetrics.density
-        val pad = 10f * d
-        val cy = height * 0.5f
-        val trackH = if (dragging) 5.5f * d else 4f * d
+        val pad = 10f * d; val cy = height * 0.5f
+        val baseH = if (isMaterialStyle) 6.0f * d else 4.0f * d
+        val trackH = if (dragging) baseH * 1.35f else baseH
         val usable = (width - pad * 2f).coerceAtLeast(1f)
-        val ratio = if (max > 0) progress.toFloat() / max.toFloat() else 0f
-        val fillX = pad + usable * ratio
+        val fillX = pad + usable * (if (max > 0) progress.toFloat() / max.toFloat() else 0f)
 
         canvas.drawRoundRect(RectF(pad, cy - trackH * 0.5f, width - pad, cy + trackH * 0.5f), trackH, trackH, trackPaint)
         fillPaint.color = accentColor
         canvas.drawRoundRect(RectF(pad, cy - trackH * 0.5f, fillX, cy + trackH * 0.5f), trackH, trackH, fillPaint)
 
-        val thumbR = if (dragging) 7.5f * d else 5.5f * d
-        thumbPaint.color = Color.WHITE
-        canvas.drawCircle(fillX, cy, thumbR, thumbPaint)
+        if (isMaterialStyle) {
+            // Expressive Material 3 vertical capsule handle!
+            val hw = (if (dragging) 3.0f else 2.2f) * d
+            val hh = (if (dragging) 10.5f else 8.5f) * d
+            thumbPaint.color = Color.WHITE
+            canvas.drawRoundRect(RectF(fillX - hw, cy - hh, fillX + hw, cy + hh), hw, hw, thumbPaint)
+        } else {
+            val thumbR = (if (dragging) 7.5f else 5.5f) * d
+            thumbPaint.color = Color.WHITE
+            canvas.drawCircle(fillX, cy, thumbR, thumbPaint)
+        }
     }
 }
 
-/**
- * Animated 5-Bar Chromatic Audio Spectrum View (Live on Hero Music Card when playing!).
- */
 class LuminaSpectrumView(ctx: Context, accentHex: Int = Color.parseColor("#38BDF8")) : View(ctx) {
     var accentColor: Int = accentHex
         set(value) { field = value; paint.color = value; invalidate() }
-
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentHex }
     private val handler = Handler(Looper.getMainLooper())
     private var phase: Double = 0.0
@@ -343,33 +452,24 @@ class LuminaSpectrumView(ctx: Context, accentHex: Int = Color.parseColor("#38BDF
     private val ticker = object : Runnable {
         override fun run() {
             if (!active) return
-            phase += 0.32
-            invalidate()
-            handler.postDelayed(this, 65L)
+            phase += 0.32; invalidate(); handler.postDelayed(this, 65L)
         }
     }
 
     fun setPlaying(playing: Boolean) {
         if (active == playing) return
-        active = playing
-        handler.removeCallbacks(ticker)
+        active = playing; handler.removeCallbacks(ticker)
         if (playing) handler.post(ticker)
         invalidate()
     }
 
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        handler.removeCallbacks(ticker)
-    }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); handler.removeCallbacks(ticker) }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
+        val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val bars = 5
-        val gap = w * 0.11f
-        val barW = (w - gap * (bars - 1)) / bars
+        val bars = 5; val gap = w * 0.11f; val barW = (w - gap * (bars - 1)) / bars
         for (i in 0 until bars) {
             val frac = if (active) (0.28 + 0.72 * abs(sin(phase * (0.9 + i * 0.22) + i * 1.1))).toFloat() else 0.22f
             val bh = maxOf(barW, h * frac)
@@ -380,27 +480,47 @@ class LuminaSpectrumView(ctx: Context, accentHex: Int = Color.parseColor("#38BDF
 }
 
 /**
- * Modern Circular Ring Gauge for Live PC RAM % & Battery % Telemetry!
+ * Smoothly Animated Circular Ring Gauge (ValueAnimator sweep!) for PC RAM & Battery Telemetry.
  */
 class LuminaRingGauge(ctx: Context, private val label: String, accentHex: Int = Color.parseColor("#38BDF8")) : View(ctx) {
     var accentColor: Int = accentHex
         set(value) { field = value; invalidate() }
-    var percent: Int = -1
+    var isMaterialStyle: Boolean = false
         set(value) { field = value; invalidate() }
+
+    private var animatedPercent: Float = -1f
+    private var sweepAnim: ValueAnimator? = null
+    var percent: Int = -1
+        set(value) {
+            if (field == value) return
+            field = value
+            sweepAnim?.cancel()
+            if (value < 0) {
+                animatedPercent = -1f
+                invalidate()
+            } else {
+                val start = if (animatedPercent < 0f) 0f else animatedPercent
+                sweepAnim = ValueAnimator.ofFloat(start, value.toFloat()).apply {
+                    duration = 380L
+                    interpolator = DecelerateInterpolator(1.4f)
+                    addUpdateListener { animatedPercent = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            }
+        }
     var suffix: String = "%"
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.parseColor("#24FFFFFF") }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
-    private val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#9DA8BD"); textAlign = Paint.Align.CENTER }
+    private val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#A3B1C8"); textAlign = Paint.Align.CENTER }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val d = resources.displayMetrics.density
         val size = minOf(width, height).toFloat()
-        val stroke = 5.5f * d
-        val ox = (width - size) * 0.5f
-        val oy = (height - size) * 0.5f
+        val stroke = (if (isMaterialStyle) 6.5f else 5.2f) * d
+        val ox = (width - size) * 0.5f; val oy = (height - size) * 0.5f
         val rect = RectF(ox + stroke, oy + stroke, ox + size - stroke, oy + size - stroke)
 
         trackPaint.strokeWidth = stroke
@@ -408,53 +528,13 @@ class LuminaRingGauge(ctx: Context, private val label: String, accentHex: Int = 
         arcPaint.color = accentColor
 
         canvas.drawArc(rect, 0f, 360f, false, trackPaint)
-        val p = percent.coerceIn(0, 100)
-        if (percent >= 0) {
-            canvas.drawArc(rect, -90f, (p * 3.6f), false, arcPaint)
+        if (animatedPercent >= 0f) {
+            canvas.drawArc(rect, -90f, animatedPercent.coerceIn(0f, 100f) * 3.6f, false, arcPaint)
         }
-        valPaint.textSize = size * 0.24f
+        valPaint.textSize = size * (if (isMaterialStyle) 0.26f else 0.23f)
         lblPaint.textSize = size * 0.16f
-        val txt = if (percent >= 0) "$p$suffix" else "--"
+        val txt = if (percent >= 0) "$percent$suffix" else "--"
         canvas.drawText(txt, width * 0.5f, height * 0.5f + valPaint.textSize * 0.12f, valPaint)
-        canvas.drawText(label, width * 0.5f, height * 0.5f + valPaint.textSize * 0.85f, lblPaint)
-    }
-}
-
-/**
- * Lumina v3 Glass & Material 3 Card Factory with Specular Top Rim Highlight.
- */
-object LuminaCardFactory {
-    fun buildCardBackground(ctx: Context, accent: Int, isMaterial: Boolean, radiusDp: Float = 24f): GradientDrawable {
-        val d = ctx.resources.displayMetrics.density
-        val r = Color.red(accent); val g = Color.green(accent); val b = Color.blue(accent)
-        return if (isMaterial) {
-            GradientDrawable().apply {
-                cornerRadius = radiusDp * d
-                setColor(Color.parseColor("#181A24"))
-                setStroke((1.1f * d).toInt(), Color.argb(85, r, g, b))
-            }
-        } else {
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(36, r, g, b),
-                    Color.parseColor("#16FFFFFF"),
-                    Color.parseColor("#12090C14")
-                )
-            ).apply {
-                cornerRadius = radiusDp * d
-                setStroke((1.0f * d).toInt(), Color.argb(72, 255, 255, 255))
-            }
-        }
-    }
-
-    fun buildFloatingDockBackground(ctx: Context, accent: Int, isMaterial: Boolean): GradientDrawable {
-        val d = ctx.resources.displayMetrics.density
-        val r = Color.red(accent); val g = Color.green(accent); val b = Color.blue(accent)
-        return GradientDrawable().apply {
-            cornerRadius = 32f * d
-            setColor(if (isMaterial) Color.parseColor("#F0191C28") else Color.parseColor("#E60B0E16"))
-            setStroke((1.1f * d).toInt(), if (isMaterial) Color.argb(110, r, g, b) else Color.parseColor("#3EFFFFFF"))
-        }
+        canvas.drawText(label, width * 0.5f, height * 0.5f + valPaint.textSize * 0.88f, lblPaint)
     }
 }

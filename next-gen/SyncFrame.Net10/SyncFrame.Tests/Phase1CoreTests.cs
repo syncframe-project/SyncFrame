@@ -164,12 +164,32 @@ public class Phase1CoreTests
         Assert.True(oobW);
         Assert.Equal(1.0, wx);
 
-        // 3. Return phone back to monitor center -> lands right back at (0.5, 0.5) with ZERO offscreen windup!
+        // 3. Return phone back to monitor center WITH 60-degree wrist roll -> lands right back at (0.5, 0.5)!
+        var qCenterRolled = QuaternionD.FromYawPitchRoll(0, 0, 60 * deg);
         double rx = 0, ry = 0;
-        for (int i = 0; i < 45; i++)
-            hom.MapToScreenNormalized(qCenter, 0.016, out rx, out ry, out _);
+        for (int i = 0; i < 120; i++)
+            hom.MapToScreenNormalized(qCenterRolled, 0.016, out rx, out ry, out _);
         Assert.InRange(rx, 0.48, 0.52);
         Assert.InRange(ry, 0.48, 0.52);
+    }
+
+    [Fact]
+    public void MagicInputHomography_SoftRadialDeadzoneEliminatesMicroHandTremor()
+    {
+        var hom = new MagicInputHomography();
+        const double deg = Math.PI / 180.0;
+        Assert.True(hom.Calibrate5Points(
+            QuaternionD.FromYawPitch(0, 0),
+            QuaternionD.FromYawPitch(-20 * deg, -12 * deg),
+            QuaternionD.FromYawPitch(20 * deg, -12 * deg),
+            QuaternionD.FromYawPitch(20 * deg, 12 * deg),
+            QuaternionD.FromYawPitch(-20 * deg, 12 * deg)));
+
+        Assert.True(hom.MapToScreenNormalized(QuaternionD.FromYawPitch(0, 0), 0.016, out double x0, out double y0, out _, 1000));
+        // Tiny 0.03 deg tremor must stay 100% locked at (x0, y0)
+        Assert.True(hom.MapToScreenNormalized(QuaternionD.FromYawPitch(0.03 * deg, -0.02 * deg), 0.016, out double x1, out double y1, out _, 1016));
+        Assert.Equal(x0, x1);
+        Assert.Equal(y0, y1);
     }
 
     [Fact]
@@ -219,8 +239,11 @@ public class Phase1CoreTests
         Assert.Equal("Mica", engine.Snapshot.GlassBackdropStyle);
 
         string reply = engine.ExecuteFrontendCommandJson("""{"cmd":"parse_lyrics","lrc":"[00:05.00]Hello\n[00:05.10]سلام"}""");
-        Assert.Contains("Hello", reply);
-        Assert.Contains("\u0633\u0644\u0627\u0645", reply);
+        using var doc = JsonDocument.Parse(reply);
+        Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+        var first = doc.RootElement.GetProperty("lines")[0];
+        Assert.Equal("سلام", first.GetProperty("PrimaryText").GetString());
+        Assert.Equal("Hello", first.GetProperty("SecondaryText").GetString());
     }
 
     [Fact]

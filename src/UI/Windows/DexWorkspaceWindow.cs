@@ -1116,7 +1116,7 @@ namespace SyncFrame.UI.Windows
                     Quat4 q = new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]));
                     _dexHomography.LastQuat = q;
                     double nx, ny;
-                    if (_dexHomography.Enabled && _dexHomography.IsCalibrated && _dexHomography.MapToScreenNormalized(q, 0.016, out nx, out ny))
+                    if (_dexHomography.Enabled && _dexHomography.IsCalibrated && _dexHomography.MapToScreenNormalized(q, 0.016, out nx, out ny, evt.ContainsKey("ts") ? Convert.ToInt64(evt["ts"]) : 0L))
                     {
                         MagicInputInjector.MoveAbsoluteNormalized(nx, ny);
                         if (_dexLaserWin != null && _dexLaserWin.IsLaserActive)

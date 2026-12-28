@@ -9,7 +9,7 @@ using SyncFrame.Win32;
 namespace SyncFrame.App;
 
 /// <summary>
-/// SyncFrame v0.5.0-p3 (.NET 10 LTS + C# 14 + WebView2 1.0.4443.33).
+/// SyncFrame v0.5.0-p4 (.NET 10 LTS + C# 14 + WebView2 1.0.4443.33).
 /// Phase 2 Permanent Host: serves Lumina v3 UI over GPU WebView2 virtual hostnames (`lumina.syncframe` + `assets.syncframe`),
 /// bridges real async ADB device discovery, File Explorer directory listings, scrcpy v5.2 process hosting,
 /// 5-Point Absolute Air-Mouse quaternion homography, and E2E encrypted Companion Bridge!
@@ -51,7 +51,7 @@ internal static class Program
                     var q = new QuaternionD(pkt.Qx, pkt.Qy, pkt.Qz, pkt.Qw);
                     engine.UpdatePhoneQuaternion(q);
                     if (engine.MagicHomography.Enabled && engine.MagicHomography.IsCalibrated &&
-                        engine.MagicHomography.MapToScreenNormalized(q, 0.016, out double nx, out double ny, out _))
+                        engine.MagicHomography.MapToScreenNormalized(q, 0.016, out double nx, out double ny, out _, pkt.TimestampMs))
                     {
                         Win32InputAndSystem.MoveMouseAbsoluteNormalized(nx, ny);
                     }

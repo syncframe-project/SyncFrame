@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SyncFrame.Core;
@@ -18,56 +21,50 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly CompanionBridgeServer _bridgeServer;
     private readonly ChunkedTransferEngine _transferEngine;
     private readonly ScrcpyCapabilities _scrcpyCaps = new();
+    private readonly string _assetsDir;
+    private readonly DispatcherTimer? _clockTimer;
     private DateTime _lastScreenToggleUtc = DateTime.MinValue;
     private List<PhoneFileEntry> _allDirEntries = [];
+    private int _omniEngineIdx;
 
     public EventDrivenCoreEngine Core { get; }
 
-    [ObservableProperty] private string _appTitle = "SyncFrame v0.5.1 — Lumina Avalonia (.NET 10 LTS)";
-    [ObservableProperty] private string _activePage = "Launcher";
-    [ObservableProperty] private int _activeSettingsTab;
-    [ObservableProperty] private string _statusBanner = "Ready • Zero-Friction QR Pairing, STP/2 Transfer & Secure v2 Active";
-    [ObservableProperty] private string _connectionBadge = "Standby";
-    [ObservableProperty] private string _securityBadge = "Secure v2 (AES-256-GCM)";
+    public event Action? OpenDexWindowRequested;
+    public event Action? OpenSetupWizardRequested;
+    public event Action<string>? OpenToolModalRequested;
+
+    [ObservableProperty] private bool _isFa = true;
+    [ObservableProperty] private FlowDirection _uiFlowDirection = FlowDirection.RightToLeft;
+    [ObservableProperty] private string _appTitle = "SyncFrame v0.5.1";
+    [ObservableProperty] private string _statusBanner = "آماده اتصال • جفت‌سازی فوری QR، انتقال STP/2 و رمزنگاری AES-256-GCM فعال است";
+    [ObservableProperty] private string _connectionBadge = "آماده‌باش";
     [ObservableProperty] private string _sixDigitSas = "------";
     [ObservableProperty] private string _pairingQrUri = "";
+    [ObservableProperty] private string _connectionTargetInput = "";
     [ObservableProperty] private string _selectedDeviceSerial = "";
-    [ObservableProperty] private string _healthDoctorSummary = "Health Doctor: Connect USB or scan QR to verify Android 17 / HyperOS readiness.";
+    [ObservableProperty] private string _healthDoctorSummary = "پزشک اتصال: گوشی را با کابل وصل کن یا QR کد را اسکن کن تا وضعیت اندروید ۱۷ و HyperOS بررسی شود.";
+    [ObservableProperty] private string _updateStatusLabel = "✓ به‌روز (v0.5.1)";
 
-    // Page Visibility Computed Helpers
-    public bool IsLauncherPage => ActivePage == "Launcher";
-    public bool IsDexPage => ActivePage == "DeX";
-    public bool IsFilesPage => ActivePage == "Files";
-    public bool IsAudioPage => ActivePage == "Audio";
-    public bool IsMirrorWebcamPage => ActivePage == "MirrorWebcam";
-    public bool IsMagicPage => ActivePage == "Magic";
-    public bool IsSettingsPage => ActivePage == "Settings";
+    // Real Asset Bitmaps (Logo + 4 Bespoke Dark-Glass Wallpapers!)
+    [ObservableProperty] private Bitmap? _logoBitmap;
+    [ObservableProperty] private Bitmap? _activeWallpaperBitmap;
+    [ObservableProperty] private string _activeWallpaperFile = "dex_wp_logo.png";
+    [ObservableProperty] private string _activeWallpaperName = "SyncFrame Glass";
+    [ObservableProperty] private bool _dockAtTop;
+    [ObservableProperty] private string _activeDexSheet = "";
+    [ObservableProperty] private string _liveClockTime = DateTime.Now.ToString("HH:mm");
+    [ObservableProperty] private string _liveClockDate = DateTime.Now.ToString("yyyy/MM/dd");
+    [ObservableProperty] private string _omniSearchEngineLabel = "G Google";
+    [ObservableProperty] private string _omniSearchQuery = "";
 
-    public bool IsSettingsTab0 => ActiveSettingsTab == 0;
-    public bool IsSettingsTab1 => ActiveSettingsTab == 1;
-    public bool IsSettingsTab2 => ActiveSettingsTab == 2;
-    public bool IsSettingsTab3 => ActiveSettingsTab == 3;
-    public bool IsSettingsTab4 => ActiveSettingsTab == 4;
-
-    partial void OnActivePageChanged(string value)
-    {
-        OnPropertyChanged(nameof(IsLauncherPage));
-        OnPropertyChanged(nameof(IsDexPage));
-        OnPropertyChanged(nameof(IsFilesPage));
-        OnPropertyChanged(nameof(IsAudioPage));
-        OnPropertyChanged(nameof(IsMirrorWebcamPage));
-        OnPropertyChanged(nameof(IsMagicPage));
-        OnPropertyChanged(nameof(IsSettingsPage));
-    }
-
-    partial void OnActiveSettingsTabChanged(int value)
-    {
-        OnPropertyChanged(nameof(IsSettingsTab0));
-        OnPropertyChanged(nameof(IsSettingsTab1));
-        OnPropertyChanged(nameof(IsSettingsTab2));
-        OnPropertyChanged(nameof(IsSettingsTab3));
-        OnPropertyChanged(nameof(IsSettingsTab4));
-    }
+    // Setup Wizard & Tool Modal State
+    [ObservableProperty] private int _wizardTabIndex;
+    [ObservableProperty] private string _manualPairAddr = "";
+    [ObservableProperty] private string _manualPairCode = "";
+    [ObservableProperty] private string _wizardStatusText = "";
+    [ObservableProperty] private string _activeToolModal = "Settings";
+    [ObservableProperty] private int _activeSettingsTab;
+    [ObservableProperty] private string _bugReportMarkdown = "";
 
     // Theme & Dual-Skin + Pure Black AMOLED + Auto-AMOLED
     [ObservableProperty] private string _themeSkin = "Glass";
@@ -77,10 +74,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _glassOpacity = 0.42;
     [ObservableProperty] private int _glassBlurRadius = 24;
     [ObservableProperty] private string _activeWorkspaceProfile = "Work";
-    [ObservableProperty] private string _activeWallpaperName = "SyncFrame Glass (Logo)";
-    [ObservableProperty] private IBrush _rootSurfaceBrush = new SolidColorBrush(Color.Parse("#66080B14"));
-    [ObservableProperty] private IBrush _cardSurfaceBrush = new SolidColorBrush(Color.Parse("#2BFFFFFF"));
-    [ObservableProperty] private IBrush _cardBorderBrush = new SolidColorBrush(Color.Parse("#60FFFFFF"));
+    [ObservableProperty] private IBrush _rootSurfaceBrush = new SolidColorBrush(Color.Parse("#88070B14"));
+    [ObservableProperty] private IBrush _cardSurfaceBrush = new SolidColorBrush(Color.Parse("#22FFFFFF"));
+    [ObservableProperty] private IBrush _cardBorderBrush = new SolidColorBrush(Color.Parse("#44FFFFFF"));
+    [ObservableProperty] private IBrush _capsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#CC0B101D"));
     [ObservableProperty] private IBrush _accentBrush = new SolidColorBrush(Color.Parse("#FF38BDF8"));
 
     // Privacy Shield & 5-Point Calibration Overlay
@@ -88,7 +85,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _calibrationOverlayVisible;
     [ObservableProperty] private int _calibrationStepIndex = -1;
     [ObservableProperty] private string _calibrationInstruction = "";
-    [ObservableProperty] private string _calibrationPositionBadge = "Center (50%, 50%)";
+    [ObservableProperty] private string _calibrationPositionBadge = "مرکز صفحه (50%, 50%)";
     [ObservableProperty] private bool _magicAbsoluteEnabled;
     [ObservableProperty] private double _magicSensitivity = 1.0;
     [ObservableProperty] private bool _liveInkActive;
@@ -99,14 +96,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _fileSearchQuery = "";
     [ObservableProperty] private PhoneFileEntry? _selectedFile;
     [ObservableProperty] private int _transferPercent;
-    [ObservableProperty] private string _transferStatus = "STP/2 Data Plane (Port 27190) Ready • Byte-Range Resume + SHA-256";
+    [ObservableProperty] private string _transferStatus = "کانال باینری STP/2 (پورت 27190) آماده • ادامه خودکار + SHA-256";
     [ObservableProperty] private string _sharedFilesSaveFolder = "";
-
-    partial void OnFileSearchQueryChanged(string value) => ApplyFileFilter();
 
     // Audio Studio 2.0 (10-Band Parametric EQ + Bilingual Lyrics + WASAPI Exclusive)
     [ObservableProperty] private string _activeEqPresetId = "iem_harman";
-    [ObservableProperty] private string _activeEqSummary = "Harman IEM Studio • 10-Band Parametric EQ";
+    [ObservableProperty] private string _activeEqSummary = "Harman IEM Studio • اکولایزر پارامتریک ۱۰ بانده";
     [ObservableProperty] private bool _wasapiExclusiveBitPerfect;
     [ObservableProperty] private double _eqBand0 = 2.0;
     [ObservableProperty] private double _eqBand1 = 2.5;
@@ -118,9 +113,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _eqBand7 = 2.0;
     [ObservableProperty] private double _eqBand8 = 1.0;
     [ObservableProperty] private double _eqBand9 = 0.5;
-    [ObservableProperty] private double _audioVolumePercent = 85.0;
     [ObservableProperty] private string _nowPlayingTitle = "SyncFrame Audiophile 2.0";
-    [ObservableProperty] private string _nowPlayingArtist = "Lossless FLAC • Bilingual EN+FA Lyrics";
+    [ObservableProperty] private string _nowPlayingArtist = "Lossless FLAC • لایریکس دوزبانه هم‌زمان";
     [ObservableProperty] private string _activeLyricPrimary = "♪ آماده نمایش هم‌زمان متن و ترجمه فارسی...";
     [ObservableProperty] private string _activeLyricSecondary = "Ready for Enhanced LRC karaoke & offline cache";
 
@@ -129,20 +123,112 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _cameraResolution = "1920x1080";
     [ObservableProperty] private bool _recordMkvEnabled;
     [ObservableProperty] private string _dialerNumber = "";
-    [ObservableProperty] private string _quickNoteText = "Welcome to SyncFrame v0.5.1 (.NET 10 + Avalonia 12.2)!";
+    [ObservableProperty] private string _quickNoteText = "یادداشت سریع میزکار SyncFrame Lumina v0.5.1";
     [ObservableProperty] private string _todoDraft = "";
     [ObservableProperty] private string _focusTimerLabel = "25:00";
-
-    // SuperHub 2.0 + Telemetry
     [ObservableProperty] private string _superHubDraft = "";
-    [ObservableProperty] private string _telemetrySummary = "Phone: Standby • PC RAM: --%";
+    [ObservableProperty] private string _telemetrySummary = "باتری گوشی: --% • رم سیستم: --%";
+    [ObservableProperty] private int _phoneBatteryLevel = 96;
+    [ObservableProperty] private string _phoneTempText = "28.0°C";
     [ObservableProperty] private bool _hasScrcpyBinaries;
 
     public ObservableCollection<AdbDeviceInfo> Devices { get; } = [];
     public ObservableCollection<PhoneFileEntry> Files { get; } = [];
     public ObservableCollection<SuperHubItem> SuperHubItems { get; } = [];
     public ObservableCollection<ClipboardActionChip> ClipboardChips { get; } = [];
-    public ObservableCollection<string> TodoItems { get; } = ["Test 5-Point Air-Mouse", "Try Harman IEM 10-Band EQ", "Share a file via STP/2"];
+    public ObservableCollection<string> TodoItems { get; } = ["تست کالیبراسیون ۵ نقطه‌ای موس", "تست اکولایزر Harman IEM", "ارسال فایل با STP/2"];
+
+    // Localized UI Labels (Instant FA <-> EN switching across the entire app!)
+    public string LblSubtitle => IsFa ? "میزکار هوشمند و استودیوی اتصال محلی اندروید ↔ ویندوز" : "Local-First Android ↔ Windows Workspace & Studio";
+    public string LblLangToggle => IsFa ? "EN" : "فا";
+    public string LblIpPlaceholder => IsFa ? "آدرس IP گوشی (مثال 192.168.1.5:5555) یا خالی برای USB..." : "Phone IP (e.g. 192.168.1.5:5555) or empty for USB...";
+    public string LblFirstTimeGuide => IsFa ? "✨ اولین بار است؟ راهنمای گام‌به‌گام اتصال گوشی و QR کد" : "✨ First time here? Step-by-Step Connection Guide & QR";
+    public string LblDexTitle => IsFa ? "میزکار حرفه‌ای Lumina DeX" : "Lumina DeX Workspace";
+    public string LblDexSub => IsFa ? "میزکار تمام‌صفحه شیشه‌ای با داینامیک آیلند، ویجت‌ها و چندپنجره scrcpy 5.2" : "Fullscreen glass desktop with Dynamic Island, widgets & scrcpy 5.2";
+    public string LblMirrorTitle => IsFa ? "آینه هوشمند (Mirror)" : "Interactive Mirror";
+    public string LblMirrorSub => IsFa ? "نمایش زنده با خاموشی صفحه گوشی" : "Low-latency screen-off mirror";
+    public string LblAudioTitle => IsFa ? "استودیوی صوتی ۲.۰" : "Audio Studio 2.0";
+    public string LblAudioSub => IsFa ? "FLAC، اکولایزر ۱۰ بانده و لایریکس" : "Lossless FLAC, 10-Band EQ & Lyrics";
+    public string LblFilesTitle => IsFa ? "فایل‌منیجر و STP/2" : "Files & STP/2 Sync";
+    public string LblFilesSub => IsFa ? "انتقال مقاوم با Resume و SuperHub" : "Resumable multi-GB & SuperHub";
+    public string LblWebcamTitle => IsFa ? "وب‌کم حرفه‌ای (4K)" : "Pro Webcam (4K)";
+    public string LblWebcamSub => IsFa ? "دوربین گوشی برای OBS و ضبط MKV" : "Phone camera for OBS & MKV rec";
+    public string LblMagicTitle => IsFa ? "موس جادویی، کالیبره ۵ نقطه‌ای، پرزنتر و کیبورد مجازی" : "Magic Mouse, 5-Point Air-Mouse, Presenter & Keyboard";
+    public string LblMagicSub => IsFa ? "قفل جاذبه +Y بدون لرزش • Click-Freeze 30ms • لیزر و تایپ فارسی" : "Gravity-leveled +Y • 30ms Click-Freeze • Laser & Persian typing";
+
+    public bool IsSheetApps => ActiveDexSheet == "Apps";
+    public bool IsSheetWallpapers => ActiveDexSheet == "Wallpapers";
+    public bool IsSheetQuickSettings => ActiveDexSheet == "QuickSettings";
+    public bool IsSheetSuperHub => ActiveDexSheet == "SuperHub";
+    public bool HasOpenDexSheet => !string.IsNullOrEmpty(ActiveDexSheet);
+
+    public bool IsWizTab0 => WizardTabIndex == 0;
+    public bool IsWizTab1 => WizardTabIndex == 1;
+    public bool IsWizTab2 => WizardTabIndex == 2;
+
+    public bool IsModalAudio => ActiveToolModal == "Audio";
+    public bool IsModalFiles => ActiveToolModal == "Files";
+    public bool IsModalMirrorWebcam => ActiveToolModal == "MirrorWebcam";
+    public bool IsModalMagic => ActiveToolModal == "Magic";
+    public bool IsModalSettings => ActiveToolModal == "Settings";
+    public bool IsModalBugReport => ActiveToolModal == "BugReport";
+    public bool IsModalUpdater => ActiveToolModal == "Updater";
+
+    public bool IsSettingsTab0 => ActiveSettingsTab == 0;
+    public bool IsSettingsTab1 => ActiveSettingsTab == 1;
+    public bool IsSettingsTab2 => ActiveSettingsTab == 2;
+    public bool IsSettingsTab3 => ActiveSettingsTab == 3;
+    public bool IsSettingsTab4 => ActiveSettingsTab == 4;
+
+    partial void OnIsFaChanged(bool value)
+    {
+        UiFlowDirection = value ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        foreach (string p in new[]
+        {
+            nameof(LblSubtitle), nameof(LblLangToggle), nameof(LblIpPlaceholder), nameof(LblFirstTimeGuide),
+            nameof(LblDexTitle), nameof(LblDexSub), nameof(LblMirrorTitle), nameof(LblMirrorSub),
+            nameof(LblAudioTitle), nameof(LblAudioSub), nameof(LblFilesTitle), nameof(LblFilesSub),
+            nameof(LblWebcamTitle), nameof(LblWebcamSub), nameof(LblMagicTitle), nameof(LblMagicSub)
+        }) OnPropertyChanged(p);
+    }
+
+    partial void OnActiveDexSheetChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsSheetApps));
+        OnPropertyChanged(nameof(IsSheetWallpapers));
+        OnPropertyChanged(nameof(IsSheetQuickSettings));
+        OnPropertyChanged(nameof(IsSheetSuperHub));
+        OnPropertyChanged(nameof(HasOpenDexSheet));
+    }
+
+    partial void OnWizardTabIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsWizTab0));
+        OnPropertyChanged(nameof(IsWizTab1));
+        OnPropertyChanged(nameof(IsWizTab2));
+    }
+
+    partial void OnActiveToolModalChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsModalAudio));
+        OnPropertyChanged(nameof(IsModalFiles));
+        OnPropertyChanged(nameof(IsModalMirrorWebcam));
+        OnPropertyChanged(nameof(IsModalMagic));
+        OnPropertyChanged(nameof(IsModalSettings));
+        OnPropertyChanged(nameof(IsModalBugReport));
+        OnPropertyChanged(nameof(IsModalUpdater));
+    }
+
+    partial void OnActiveSettingsTabChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsSettingsTab0));
+        OnPropertyChanged(nameof(IsSettingsTab1));
+        OnPropertyChanged(nameof(IsSettingsTab2));
+        OnPropertyChanged(nameof(IsSettingsTab3));
+        OnPropertyChanged(nameof(IsSettingsTab4));
+    }
+
+    partial void OnFileSearchQueryChanged(string value) => ApplyFileFilter();
 
     public MainWindowViewModel(bool startNetworkListeners = true)
     {
@@ -153,6 +239,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _scrcpyHost = new WindowsScrcpyHost(_jobGuard);
         _bridgeServer = new CompanionBridgeServer(27189);
 
+        string appRoot = WindowsScrcpyHost.ResolveAppRoot(AppContext.BaseDirectory);
+        _assetsDir = Path.Combine(appRoot, "app", "assets");
         SharedFilesSaveFolder = _systemService.GetDownloadsDirectory();
         HasScrcpyBinaries = _scrcpyHost.HasBinaries;
         _transferEngine = new ChunkedTransferEngine(SharedFilesSaveFolder, ChunkedTransferEngine.DefaultDataPort);
@@ -160,17 +248,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Core = new EventDrivenCoreEngine("#38BDF8");
         Core.AttachBridgeAndTransfer(_bridgeServer, _transferEngine);
         Core.LockPcRequested += () => _systemService.LockWorkstation();
-
         Core.StateChanged += OnCoreStateChanged;
+
         _transferEngine.ProgressChanged += p =>
         {
             TransferPercent = p.Percent;
-            TransferStatus = $"STP/2 Receiving: {p.Percent}% ({p.MegaBytesPerSec:F1} MB/s)";
+            TransferStatus = $"STP/2: {p.Percent}% ({p.MegaBytesPerSec:F1} MB/s)";
         };
         _transferEngine.FileReceived += r =>
         {
             TransferPercent = 100;
-            TransferStatus = $"✓ Saved {r.FileName} (SHA-256 verified{(r.WasResumed ? ", Resumed!" : "")})";
+            TransferStatus = $"✓ {r.FileName} (SHA-256 ✓{(r.WasResumed ? " • Resumed" : "")})";
             Core.SuperHub.Add("file", r.FileName, r.SavedPath, "Phone");
             RefreshSuperHubCollection();
         };
@@ -181,15 +269,45 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             try { _bridgeServer.Start(); } catch { }
             try { _transferEngine.Start(); } catch { }
+            _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _clockTimer.Tick += (_, _) =>
+            {
+                LiveClockTime = DateTime.Now.ToString("HH:mm");
+                LiveClockDate = DateTime.Now.ToString("yyyy/MM/dd");
+            };
+            _clockTimer.Start();
         }
 
         var ticket = QrCodeEncoder.CreateDirectPairingTicket("127.0.0.1", _bridgeServer.LocalFingerprint, 27189, 27190);
         PairingQrUri = ticket.QrPayload;
         SixDigitSas = ticket.SixDigitSas;
 
+        LoadAssetBitmaps();
         ApplyThemeBrushes();
         RefreshPcTelemetry();
         RefreshSuperHubCollection();
+    }
+
+    private void LoadAssetBitmaps()
+    {
+        try
+        {
+            string logoPath = Path.Combine(_assetsDir, "logo.png");
+            if (File.Exists(logoPath)) LogoBitmap = new Bitmap(logoPath);
+        }
+        catch { }
+        LoadWallpaperBitmap(ActiveWallpaperFile);
+    }
+
+    private void LoadWallpaperBitmap(string fileName)
+    {
+        try
+        {
+            string p = Path.Combine(_assetsDir, fileName);
+            if (!File.Exists(p)) p = Path.Combine(_assetsDir, "dex_wallpaper.jpg");
+            if (File.Exists(p)) ActiveWallpaperBitmap = new Bitmap(p);
+        }
+        catch { }
     }
 
     private void OnCoreStateChanged(CoreWorkspaceState s)
@@ -204,9 +322,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         MagicAbsoluteEnabled = s.MagicAbsoluteMode;
         ActiveEqPresetId = s.ActiveEqPresetId;
         WasapiExclusiveBitPerfect = s.WasapiExclusiveBitPerfect;
-        ConnectionBadge = s.Connected ? (s.IsEncrypted ? "Connected • AES-256-GCM" : "Connected") : "Standby";
+        PhoneBatteryLevel = s.Telemetry.BatteryLevel > 0 ? s.Telemetry.BatteryLevel : 96;
+        PhoneTempText = $"{s.Telemetry.TempC:F1}°C";
+        ConnectionBadge = s.Connected
+            ? (IsFa ? (s.IsEncrypted ? "متصل • AES-256-GCM" : "متصل") : (s.IsEncrypted ? "Connected • AES-256-GCM" : "Connected"))
+            : (IsFa ? "آماده‌باش" : "Standby");
         if (!string.IsNullOrEmpty(s.SixDigitSas)) SixDigitSas = s.SixDigitSas;
-        TelemetrySummary = $"Phone: {s.Telemetry.BatteryLevel}% ({s.Telemetry.TempC:F1}°C) • Profile: {s.ActiveWorkspaceProfile}";
+        TelemetrySummary = $"Phone: {PhoneBatteryLevel}% ({PhoneTempText}) • Profile: {s.ActiveWorkspaceProfile}";
         ApplyThemeBrushes();
     }
 
@@ -219,102 +341,161 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 Core.UpdatePhoneQuaternion(q);
                 if (Core.MagicHomography.Enabled && Core.MagicHomography.IsCalibrated &&
                     Core.MagicHomography.MapToScreenNormalized(q, 0.016, out double nx, out double ny, out _, pkt.TimestampMs))
-                {
                     _inputInjector.MoveMouseAbsoluteNormalized(nx, ny);
-                }
                 break;
             case "cal_start": StartFivePointCalibration(); break;
             case "cal_capture": CaptureFivePointSample(new QuaternionD(pkt.Qx, pkt.Qy, pkt.Qz, pkt.Qw)); break;
             case "cal_cancel": CancelFivePointCalibration(); break;
-            case "cal_recenter":
-                Core.MagicHomography.Recenter(new QuaternionD(pkt.Qx, pkt.Qy, pkt.Qz, pkt.Qw));
-                StatusBanner = "✓ Air-Mouse Center Re-Aligned";
-                break;
-            case "cal_toggle":
-                Core.MagicHomography.Enabled = pkt.Active;
-                MagicAbsoluteEnabled = pkt.Active;
-                break;
-            case "move":
-                if (!Core.MagicHomography.Enabled)
-                    _inputInjector.MoveMouseRelative(pkt.Dx, pkt.Dy, MagicSensitivity);
-                break;
-            case "click":
-                Core.MagicHomography.TriggerClickFreeze();
-                _inputInjector.ClickMouse(string.Equals(pkt.Button, "right", StringComparison.OrdinalIgnoreCase));
-                break;
+            case "cal_recenter": Core.MagicHomography.Recenter(new QuaternionD(pkt.Qx, pkt.Qy, pkt.Qz, pkt.Qw)); break;
+            case "cal_toggle": Core.MagicHomography.Enabled = pkt.Active; MagicAbsoluteEnabled = pkt.Active; break;
+            case "move": if (!Core.MagicHomography.Enabled) _inputInjector.MoveMouseRelative(pkt.Dx, pkt.Dy, MagicSensitivity); break;
+            case "click": Core.MagicHomography.TriggerClickFreeze(); _inputInjector.ClickMouse(string.Equals(pkt.Button, "right", StringComparison.OrdinalIgnoreCase)); break;
             case "scroll": _inputInjector.ScrollMouse(pkt.ScrollY); break;
             case "text": _inputInjector.InjectUnicodeText(pkt.Text); break;
         }
     }
 
-    [RelayCommand] public void NavigatePage(string page) => ActivePage = string.IsNullOrWhiteSpace(page) ? "Launcher" : page;
+    // Window & Mode Launch Commands (Familiar SyncFrame Workflow!)
+    [RelayCommand] public void OpenDexWorkspace() => OpenDexWindowRequested?.Invoke();
+    [RelayCommand] public void OpenSetupWizard() { WizardTabIndex = 0; OpenSetupWizardRequested?.Invoke(); }
+    [RelayCommand] public void OpenToolModal(string modalName)
+    {
+        ActiveToolModal = modalName;
+        if (modalName == "BugReport") RefreshBugReportMarkdown();
+        OpenToolModalRequested?.Invoke(modalName);
+    }
+
+    [RelayCommand] public void ToggleLanguage() => IsFa = !IsFa;
+    [RelayCommand] public void CycleSkinQuick()
+    {
+        if (!PureBlackAmoled && ThemeSkin == "Glass") SelectSkin("Material");
+        else if (!PureBlackAmoled && ThemeSkin == "Material") { SelectSkin("Glass"); Core.ConfigSync.ApplyLocalChange("PureBlackAmoled", true); ApplyThemeBrushes(); }
+        else { Core.ConfigSync.ApplyLocalChange("PureBlackAmoled", false); SelectSkin("Glass"); }
+    }
+    [RelayCommand] public void SelectWizardTab(string idxStr) { if (int.TryParse(idxStr, out int i)) WizardTabIndex = Math.Clamp(i, 0, 2); }
     [RelayCommand] public void SelectSettingsTab(string idxStr) { if (int.TryParse(idxStr, out int i)) ActiveSettingsTab = Math.Clamp(i, 0, 4); }
+    [RelayCommand] public void ToggleDexSheet(string sheet) => ActiveDexSheet = ActiveDexSheet == sheet ? "" : sheet;
+    [RelayCommand] public void CloseDexSheet() => ActiveDexSheet = "";
+    [RelayCommand] public void ToggleDockPosition() => DockAtTop = !DockAtTop;
+
+    [RelayCommand]
+    public void CycleOmniEngine()
+    {
+        string[] labels = ["G Google", "✦ Gemini", "◉ Perplexity", "◈ ChatGPT"];
+        _omniEngineIdx = (_omniEngineIdx + 1) % labels.Length;
+        OmniSearchEngineLabel = labels[_omniEngineIdx];
+    }
+
+    [RelayCommand]
+    public void RunOmniSearch()
+    {
+        string q = (OmniSearchQuery ?? "").Trim();
+        if (string.IsNullOrEmpty(q)) return;
+        string[] bases = ["https://www.google.com/search?q=", "https://gemini.google.com/app?q=", "https://www.perplexity.ai/search?q=", "https://chatgpt.com/?q="];
+        try { Process.Start(new ProcessStartInfo(bases[_omniEngineIdx] + Uri.EscapeDataString(q)) { UseShellExecute = true }); } catch { }
+        OmniSearchQuery = "";
+    }
+
+    [RelayCommand]
+    public void OpenGitHubRepo()
+    {
+        try { Process.Start(new ProcessStartInfo("https://github.com/syncframe-project/SyncFrame") { UseShellExecute = true }); } catch { }
+    }
 
     [RelayCommand]
     public async Task ScanDevicesAsync()
     {
-        StatusBanner = "Scanning Direct ADB (5037) & mDNS (_syncframe._tcp)...";
+        StatusBanner = IsFa ? "در حال اسکن ADB مستقیم و شبکه محلی..." : "Scanning Direct ADB (5037) & mDNS...";
         var found = await Core.Adb.QueryDevicesAsync();
         Devices.Clear();
         foreach (var d in found) Devices.Add(d);
 
-        var best = ConnectionSupervisor.SelectBestDevice(found, SelectedDeviceSerial);
+        var best = ConnectionSupervisor.SelectBestDevice(found, string.IsNullOrWhiteSpace(ConnectionTargetInput) ? SelectedDeviceSerial : ConnectionTargetInput.Trim());
         if (best is not null)
         {
             SelectedDeviceSerial = best.Serial;
+            ConnectionTargetInput = best.Serial;
             Core.SetTargetDevice(best.Serial);
             Core.ConfigSync.RegisterOrUpdateMeshDevice(best.Serial, best.Model, best.Serial);
-            StatusBanner = $"Selected {(best.IsTcpIp ? "Wi-Fi" : "USB")}: {best.Model} ({best.Serial})";
+            StatusBanner = IsFa ? $"✓ متصل به {best.Model} ({best.Serial})" : $"✓ Selected {best.Model} ({best.Serial})";
             var diag = ConnectionSupervisor.DiagnoseConnection(best.Model, 37, false, true, true, false);
-            HealthDoctorSummary = diag.ReadyForDeX ? $"✓ Ready: {best.Model} (Direct ADB OK)" : string.Join(" | ", diag.ActionHints);
+            HealthDoctorSummary = diag.ReadyForDeX ? $"✓ {best.Model} — ADB & scrcpy 5.2 Ready" : string.Join(" | ", diag.ActionHints);
         }
         else
         {
-            StatusBanner = "No ADB device found — scan the QR code in SyncFrame Link for instant Wi-Fi pairing!";
+            StatusBanner = IsFa ? "گوشی پیدا نشد — روی «راهنمای اتصال اولیه» بزن یا QR را اسکن کن." : "No device detected — open Connection Guide or scan QR.";
         }
         RefreshPcTelemetry();
     }
 
     [RelayCommand]
-    public void LaunchDexDesktop()
+    public async Task RunUsbToWifiEnableAsync()
     {
-        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial)) { StatusBanner = "Select or connect a device first."; return; }
-        var plan = ScrcpyPlanBuilder.BuildDesktopPlan(SelectedDeviceSerial, Core.ConfigSync.Current, _scrcpyCaps);
+        WizardStatusText = IsFa ? "در حال فعال‌سازی حالت بی‌سیم روی پورت 5555..." : "Enabling ADB TCP/IP on port 5555...";
+        await ScanDevicesAsync();
+        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial))
+        {
+            WizardStatusText = IsFa ? "ابتدا گوشی را با کابل USB وصل کن و USB Debugging را تایید کن." : "Connect phone via USB cable and approve USB Debugging first.";
+            return;
+        }
+        var (ok, outTxt) = await Core.Adb.ShellAsync(SelectedDeviceSerial, "ip route | grep wlan0");
+        WizardStatusText = ok ? (IsFa ? "✓ آماده اتصال بی‌سیم! کابل را جدا کن و آدرس IP را وارد کن." : "✓ Ready for Wi-Fi! " + outTxt.Trim()) : outTxt;
+    }
+
+    [RelayCommand]
+    public async Task RunHealthDoctorCheckAsync()
+    {
+        await ScanDevicesAsync();
+        string scStr = HasScrcpyBinaries ? "✓ scrcpy.exe & adb.exe found in app\\bin\\" : "⚠ Place scrcpy.exe & adb.exe inside app\\bin\\";
+        var diag = ConnectionSupervisor.DiagnoseConnection(string.IsNullOrEmpty(SelectedDeviceSerial) ? "No Device" : SelectedDeviceSerial, 37, false, true, true, false);
+        HealthDoctorSummary = $"{scStr}\n• ADB Devices: {Devices.Count}\n• Secure v2 SAS: {SixDigitSas}\n• Status: {(diag.ReadyForDeX ? "Ready" : string.Join(" | ", diag.ActionHints))}";
+        WizardStatusText = HealthDoctorSummary;
+    }
+
+    [RelayCommand]
+    public void LaunchDexScrcpy()
+    {
+        string tgt = ResolveActiveTarget();
+        if (string.IsNullOrWhiteSpace(tgt)) { StatusBanner = IsFa ? "ابتدا گوشی را متصل کن." : "Connect a device first."; return; }
+        var plan = ScrcpyPlanBuilder.BuildDesktopPlan(tgt, Core.ConfigSync.Current, _scrcpyCaps);
         bool ok = _scrcpyHost.Launch(plan);
-        StatusBanner = ok ? $"✓ Launched scrcpy v5.2 Desktop Workspace ({SelectedDeviceSerial})" : "Place scrcpy.exe & adb.exe in app\\bin\\.";
+        StatusBanner = ok ? $"✓ scrcpy v5.2 DeX ({tgt})" : (IsFa ? "فایل scrcpy.exe در app\\bin\\ یافت نشد." : "scrcpy.exe not found in app\\bin\\.");
     }
 
     [RelayCommand]
     public void LaunchMirror()
     {
-        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial)) { StatusBanner = "Connect a device first to start Mirror."; return; }
-        var plan = MirrorAndWebcamPlans.BuildMirrorPlan(SelectedDeviceSerial, Core.ConfigSync.Current, _scrcpyCaps);
+        string tgt = ResolveActiveTarget();
+        if (string.IsNullOrWhiteSpace(tgt)) { StatusBanner = IsFa ? "ابتدا گوشی را متصل کن." : "Connect a device first."; return; }
+        var plan = MirrorAndWebcamPlans.BuildMirrorPlan(tgt, Core.ConfigSync.Current, _scrcpyCaps);
         bool ok = _scrcpyHost.Launch(plan);
-        StatusBanner = ok ? "✓ Launched Interactive Mirror (Screen-Off + UHID)" : "scrcpy.exe not found in app\\bin\\.";
+        StatusBanner = ok ? (IsFa ? "✓ آینه هوشمند با خاموشی صفحه اجرا شد" : "✓ Mirror launched (Screen-Off + UHID)") : "scrcpy.exe not found in app\\bin\\.";
     }
 
     [RelayCommand]
     public void LaunchWebcam()
     {
-        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial)) { StatusBanner = "Connect a device first to start Pro Webcam."; return; }
+        string tgt = ResolveActiveTarget();
+        if (string.IsNullOrWhiteSpace(tgt)) { StatusBanner = IsFa ? "ابتدا گوشی را متصل کن." : "Connect a device first."; return; }
         string recOut = Path.Combine(_systemService.GetDownloadsDirectory(), $"SyncFrame_Cam_{DateTime.Now:yyyyMMdd_HHmmss}.mkv");
-        var plan = MirrorAndWebcamPlans.BuildWebcamPlan(SelectedDeviceSerial, CameraFacing, CameraResolution, 30, RecordMkvEnabled, recOut);
+        var plan = MirrorAndWebcamPlans.BuildWebcamPlan(tgt, CameraFacing, CameraResolution, 30, RecordMkvEnabled, recOut);
         bool ok = _scrcpyHost.Launch(plan);
-        StatusBanner = ok ? $"✓ Launched Pro Webcam ({CameraFacing}, {CameraResolution})" : "scrcpy.exe not found in app\\bin\\.";
+        StatusBanner = ok ? $"✓ Pro Webcam ({CameraFacing}, {CameraResolution})" : "scrcpy.exe not found in app\\bin\\.";
     }
 
     [RelayCommand]
     public void LaunchAudioBridge()
     {
-        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial)) { StatusBanner = "Connect a device first to stream Audio."; return; }
-        var plan = ScrcpyPlanBuilder.BuildAudioStreamPlan(SelectedDeviceSerial, Core.ConfigSync.Current, "Audio");
+        string tgt = ResolveActiveTarget();
+        if (string.IsNullOrWhiteSpace(tgt)) { StatusBanner = IsFa ? "ابتدا گوشی را متصل کن." : "Connect a device first."; return; }
+        var plan = ScrcpyPlanBuilder.BuildAudioStreamPlan(tgt, Core.ConfigSync.Current, "Audio");
         bool ok = _scrcpyHost.Launch(plan);
-        StatusBanner = ok ? "✓ Wi-Fi Lossless Audio Bridge Active (AboveNormal, 200/30ms)" : "scrcpy.exe not found in app\\bin\\.";
+        StatusBanner = ok ? "✓ Wi-Fi Lossless Audio Bridge (200/30ms)" : "scrcpy.exe not found in app\\bin\\.";
     }
 
-    [RelayCommand] public void StopScrcpy() { _scrcpyHost.Stop(); StatusBanner = "Stopped active scrcpy session cleanly."; }
-    [RelayCommand] public void SetCameraFacing(string facing) { CameraFacing = facing; StatusBanner = $"Webcam lens: {facing}"; }
-    [RelayCommand] public void SetCameraResolution(string res) { CameraResolution = res; StatusBanner = $"Webcam resolution: {res}"; }
+    [RelayCommand] public void StopScrcpy() { _scrcpyHost.Stop(); StatusBanner = IsFa ? "استریم متوقف شد." : "Stopped active scrcpy session."; }
+    [RelayCommand] public void SetCameraFacing(string facing) => CameraFacing = facing;
+    [RelayCommand] public void SetCameraResolution(string res) => CameraResolution = res;
     [RelayCommand] public void OpenDownloadsFolder() => _systemService.OpenPathInFileManager(SharedFilesSaveFolder, false);
     [RelayCommand] public void OpenScansFolder() => _systemService.OpenPathInFileManager(_systemService.GetScansDirectory(), false);
 
@@ -322,9 +503,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task DialPhoneNumberAsync()
     {
         string clean = new(DialerNumber.Where(c => char.IsAsciiDigit(c) || c is '+' or '*' or '#').ToArray());
-        if (string.IsNullOrEmpty(clean) || string.IsNullOrWhiteSpace(SelectedDeviceSerial)) return;
-        await Core.Adb.ShellAsync(SelectedDeviceSerial, $"am start -a android.intent.action.DIAL -d 'tel:{clean}'");
-        StatusBanner = $"✓ Opened local phone dialer for {clean}";
+        string tgt = ResolveActiveTarget();
+        if (string.IsNullOrEmpty(clean) || string.IsNullOrWhiteSpace(tgt)) return;
+        await Core.Adb.ShellAsync(tgt, $"am start -a android.intent.action.DIAL -d 'tel:{clean}'");
+        StatusBanner = $"✓ Dialing {clean}";
     }
 
     [RelayCommand]
@@ -332,20 +514,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         string targetDir = string.IsNullOrWhiteSpace(dir) ? "/sdcard" : dir;
         CurrentRemoteDir = targetDir;
-        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial)) return;
-        _allDirEntries = await Core.Adb.ListDirectoryAsync(SelectedDeviceSerial, targetDir);
+        string tgt = ResolveActiveTarget();
+        if (string.IsNullOrWhiteSpace(tgt)) return;
+        _allDirEntries = await Core.Adb.ListDirectoryAsync(tgt, targetDir);
         ApplyFileFilter();
-        StatusBanner = $"Loaded {_allDirEntries.Count} items in {targetDir}";
     }
 
     [RelayCommand]
     public async Task DownloadSelectedFileAsync()
     {
-        if (SelectedFile is null || SelectedFile.IsDirectory || string.IsNullOrWhiteSpace(SelectedDeviceSerial)) return;
+        string tgt = ResolveActiveTarget();
+        if (SelectedFile is null || SelectedFile.IsDirectory || string.IsNullOrWhiteSpace(tgt)) return;
         string dst = Path.Combine(SharedFilesSaveFolder, SelectedFile.Name);
-        var prog = new Progress<TransferProgressInfo>(p => { TransferPercent = p.Percent; TransferStatus = $"Downloading {SelectedFile.Name}: {p.Percent}% ({p.MegaBytesPerSec:F1} MB/s)"; });
-        var (ok, err) = await Core.Adb.DownloadFileAsync(SelectedDeviceSerial, SelectedFile.FullPath, dst, SelectedFile.SizeBytes, prog);
-        StatusBanner = ok ? $"✓ Downloaded to {dst}" : $"Download failed: {err}";
+        var prog = new Progress<TransferProgressInfo>(p => { TransferPercent = p.Percent; TransferStatus = $"{SelectedFile.Name}: {p.Percent}% ({p.MegaBytesPerSec:F1} MB/s)"; });
+        var (ok, err) = await Core.Adb.DownloadFileAsync(tgt, SelectedFile.FullPath, dst, SelectedFile.SizeBytes, prog);
+        StatusBanner = ok ? $"✓ Saved: {dst}" : $"Error: {err}";
     }
 
     [RelayCommand]
@@ -355,12 +538,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             ActiveWorkspaceProfile = profileId;
             SelectEqPreset(Core.ConfigSync.Current.ActiveEqPresetId);
-            StatusBanner = $"✓ Workspace Profile switched to {profileId}";
+            var preset = ConfigSyncEngine.BuiltInProfiles.FirstOrDefault(p => p.Id == profileId);
+            if (preset is not null) SelectWallpaper(preset.WallpaperFile);
             ApplyThemeBrushes();
         }
     }
 
-    [RelayCommand] public void SelectWallpaper(string label) { ActiveWallpaperName = label; StatusBanner = $"Wallpaper selected: {label}"; }
+    [RelayCommand]
+    public void SelectWallpaper(string fileName)
+    {
+        ActiveWallpaperFile = fileName;
+        ActiveWallpaperName = fileName switch
+        {
+            "dex_wp_rose.jpg" => "Crystal Rose",
+            "dex_wp_feather.jpg" => "Crystal Wings",
+            "dex_wp_owl.jpg" => "Crystal Owl",
+            _ => "SyncFrame Glass"
+        };
+        LoadWallpaperBitmap(fileName);
+    }
+
     [RelayCommand] public void SelectSkin(string skin) { Core.ConfigSync.ApplyLocalChange("ThemeSkin", skin); ApplyThemeBrushes(); }
     [RelayCommand] public void TogglePureBlackAmoled() { Core.ConfigSync.ApplyLocalChange("PureBlackAmoled", !PureBlackAmoled); ApplyThemeBrushes(); }
     [RelayCommand] public void ToggleAutoAmoled() { AutoAmoledEnabled = !AutoAmoledEnabled; Core.ConfigSync.ApplyLocalChange("AutoAmoledNightOrLowBattery", AutoAmoledEnabled); }
@@ -377,25 +574,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         EqBand3 = p.BandGainsDb[3]; EqBand4 = p.BandGainsDb[4]; EqBand5 = p.BandGainsDb[5];
         EqBand6 = p.BandGainsDb[6]; EqBand7 = p.BandGainsDb[7]; EqBand8 = p.BandGainsDb[8];
         EqBand9 = p.BandGainsDb[9];
-        StatusBanner = $"✓ 10-Band Parametric EQ: {p.Name}";
     }
 
-    [RelayCommand]
-    public void ToggleWasapiExclusive()
-    {
-        Core.ConfigSync.ApplyLocalChange("WasapiExclusiveBitPerfect", !WasapiExclusiveBitPerfect);
-        StatusBanner = WasapiExclusiveBitPerfect ? "✓ WASAPI Exclusive Bit-Perfect Mode Enabled" : "WASAPI Shared Mode Active";
-    }
-
-    [RelayCommand] public void SetFocusMinutes(string mins) { FocusTimerLabel = $"{mins}:00"; StatusBanner = $"Focus timer set to {mins} minutes"; }
-
-    [RelayCommand]
-    public void AddTodoItem()
-    {
-        if (string.IsNullOrWhiteSpace(TodoDraft)) return;
-        TodoItems.Insert(0, TodoDraft.Trim());
-        TodoDraft = "";
-    }
+    [RelayCommand] public void ToggleWasapiExclusive() => Core.ConfigSync.ApplyLocalChange("WasapiExclusiveBitPerfect", !WasapiExclusiveBitPerfect);
+    [RelayCommand] public void SetFocusMinutes(string mins) => FocusTimerLabel = $"{mins}:00";
+    [RelayCommand] public void AddTodoItem() { if (!string.IsNullOrWhiteSpace(TodoDraft)) { TodoItems.Insert(0, TodoDraft.Trim()); TodoDraft = ""; } }
 
     [RelayCommand]
     public void StartFivePointCalibration()
@@ -407,7 +590,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand] public void CaptureCurrentCalibrationPoint() => CaptureFivePointSample(Core.LastPhoneQuaternion);
-
     public void CaptureFivePointSample(QuaternionD q)
     {
         bool done = Core.MagicHomography.CaptureWizardPoint(q);
@@ -416,14 +598,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             CalibrationOverlayVisible = false;
             MagicAbsoluteEnabled = Core.MagicHomography.Enabled;
-            StatusBanner = "✓ 5-Point Gravity-Leveled Air-Mouse Calibrated & Saved for Monitor!";
+            StatusBanner = IsFa ? "✓ کالیبراسیون ۵ نقطه‌ای موس ذخیره و فعال شد!" : "✓ 5-Point Calibration Saved & Active!";
         }
         else UpdateCalibrationInstructionText();
     }
 
     [RelayCommand] public void CancelFivePointCalibration() { Core.MagicHomography.CancelCalibrationWizard(); CalibrationStepIndex = -1; CalibrationOverlayVisible = false; }
-    [RelayCommand] public void ToggleLiveInk() { LiveInkActive = !LiveInkActive; Core.MagicHomography.LiveInkActive = LiveInkActive; StatusBanner = LiveInkActive ? "✓ Presenter Live Screen Ink ON" : "Presenter Live Ink OFF"; }
-    [RelayCommand] public void ToggleSpotlightDimmer() { SpotlightDimmerActive = !SpotlightDimmerActive; Core.MagicHomography.SpotlightDimmerActive = SpotlightDimmerActive; StatusBanner = SpotlightDimmerActive ? "✓ Presenter Spotlight Dimmer ON" : "Presenter Spotlight OFF"; }
+    [RelayCommand] public void ToggleLiveInk() { LiveInkActive = !LiveInkActive; Core.MagicHomography.LiveInkActive = LiveInkActive; }
+    [RelayCommand] public void ToggleSpotlightDimmer() { SpotlightDimmerActive = !SpotlightDimmerActive; Core.MagicHomography.SpotlightDimmerActive = SpotlightDimmerActive; }
 
     [RelayCommand]
     public void AddSuperHubItem()
@@ -437,35 +619,45 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RefreshSuperHubCollection();
     }
 
+    public void RefreshBugReportMarkdown()
+    {
+        BugReportMarkdown =
+            $"## SyncFrame Diagnostic Report (v0.5.1 — .NET 10 LTS + Avalonia 12.2)\n" +
+            $"- **OS:** {Environment.OSVersion}\n" +
+            $"- **Runtime:** .NET {Environment.Version}\n" +
+            $"- **Skin:** {ThemeSkin} (PureBlack={PureBlackAmoled}) | **Profile:** {ActiveWorkspaceProfile}\n" +
+            $"- **Binaries in app/bin:** {HasScrcpyBinaries} | **Devices:** {Devices.Count}\n" +
+            $"- **Security:** {SecureSessionV2.SuiteLabel} | **SAS:** {SixDigitSas}\n";
+    }
+
     public bool HandleSpaceHotkeySafe()
     {
         DateTime now = DateTime.UtcNow;
         if ((now - _lastScreenToggleUtc).TotalMilliseconds < 550.0) return false;
         _lastScreenToggleUtc = now;
-        StatusBanner = ActivePage == "Audio" ? "Audio Play / Pause toggled (Space)" : "Phone Screen Power toggled (Space, 550ms guard)";
+        StatusBanner = IsFa ? "وضعیت صفحه گوشی تغییر کرد (Space)" : "Phone Screen Power toggled (Space)";
         return true;
     }
+
+    private string ResolveActiveTarget() => !string.IsNullOrWhiteSpace(ConnectionTargetInput) ? ConnectionTargetInput.Trim() : SelectedDeviceSerial;
 
     private void ApplyFileFilter()
     {
         Files.Clear();
         string q = (FileSearchQuery ?? "").Trim();
         foreach (var f in _allDirEntries)
-        {
-            if (string.IsNullOrEmpty(q) || f.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
-                Files.Add(f);
-        }
+            if (string.IsNullOrEmpty(q) || f.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) Files.Add(f);
     }
 
     private void UpdateCalibrationInstructionText()
     {
         (CalibrationInstruction, CalibrationPositionBadge) = CalibrationStepIndex switch
         {
-            0 => ("Target 1/5 — Aim phone top edge (+Y) at Screen Center & tap Capture (or Volume Down)", "Center (50%, 50%)"),
-            1 => ("Target 2/5 — Aim at Top-Left Corner & tap Capture", "Top-Left (4%, 6%)"),
-            2 => ("Target 3/5 — Aim at Top-Right Corner & tap Capture", "Top-Right (96%, 6%)"),
-            3 => ("Target 4/5 — Aim at Bottom-Right Corner & tap Capture", "Bottom-Right (96%, 92%)"),
-            _ => ("Target 5/5 — Aim at Bottom-Left Corner & tap Capture", "Bottom-Left (4%, 92%)")
+            0 => (IsFa ? "نقطه ۱ از ۵ — لبه بالای گوشی را سمت مرکز مانیتور بگیر و ثبت بزن" : "Target 1/5 — Aim phone top edge at Screen Center", "50% , 50%"),
+            1 => (IsFa ? "نقطه ۲ از ۵ — گوشه بالا-چپ صفحه" : "Target 2/5 — Top-Left Corner", "4% , 6%"),
+            2 => (IsFa ? "نقطه ۳ از ۵ — گوشه بالا-راست صفحه" : "Target 3/5 — Top-Right Corner", "96% , 6%"),
+            3 => (IsFa ? "نقطه ۴ از ۵ — گوشه پایین-راست صفحه" : "Target 4/5 — Bottom-Right Corner", "96% , 92%"),
+            _ => (IsFa ? "نقطه ۵ از ۵ — گوشه پایین-چپ صفحه" : "Target 5/5 — Bottom-Left Corner", "4% , 92%")
         };
     }
 
@@ -478,7 +670,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void RefreshPcTelemetry()
     {
         var mem = _systemService.GetMemoryStats();
-        if (mem.Ok) TelemetrySummary = $"PC RAM: {mem.RamPct}% ({mem.UsedGb:F1}/{mem.TotalGb:F0} GB) • Profile: {ActiveWorkspaceProfile}";
+        if (mem.Ok) TelemetrySummary = $"PC RAM: {mem.RamPct}% ({mem.UsedGb:F1}/{mem.TotalGb:F0} GB) • {ActiveWorkspaceProfile}";
     }
 
     public void ApplyThemeBrushes()
@@ -486,27 +678,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         bool isMat = string.Equals(ThemeSkin, "Material", StringComparison.OrdinalIgnoreCase);
         if (PureBlackAmoled)
         {
-            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#FF000000"));
-            CardSurfaceBrush = new SolidColorBrush(Color.Parse(isMat ? "#FF0B0C10" : "#22FFFFFF"));
-            CardBorderBrush = new SolidColorBrush(Color.Parse(isMat ? "#4438BDF8" : "#55FFFFFF"));
+            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#F2000000"));
+            CardSurfaceBrush = new SolidColorBrush(Color.Parse(isMat ? "#FF0B0C10" : "#1AFFFFFF"));
+            CardBorderBrush = new SolidColorBrush(Color.Parse(isMat ? "#4838BDF8" : "#48FFFFFF"));
+            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#EB050609"));
         }
         else if (isMat)
         {
-            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#FF12141C"));
-            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#FF1B1E2B"));
-            CardBorderBrush = new SolidColorBrush(Color.Parse("#3D38BDF8"));
+            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#F512141E"));
+            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#FF1C2030"));
+            CardBorderBrush = new SolidColorBrush(Color.Parse("#4438BDF8"));
+            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#F51A1E2E"));
         }
         else
         {
-            byte aRoot = (byte)Math.Clamp((int)Math.Round(34 + GlassOpacity * 96), 28, 165);
+            byte aRoot = (byte)Math.Clamp((int)Math.Round(64 + GlassOpacity * 105), 54, 185);
             RootSurfaceBrush = new SolidColorBrush(Color.FromArgb(aRoot, 8, 12, 22));
-            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#2BFFFFFF"));
-            CardBorderBrush = new SolidColorBrush(Color.Parse("#66FFFFFF"));
+            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#22FFFFFF"));
+            CardBorderBrush = new SolidColorBrush(Color.Parse("#54FFFFFF"));
+            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#B80A0F1D"));
         }
     }
 
     public void Dispose()
     {
+        _clockTimer?.Stop();
         _scrcpyHost.Dispose();
         _transferEngine.Dispose();
         _bridgeServer.Dispose();

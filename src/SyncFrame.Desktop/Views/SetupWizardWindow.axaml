@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SyncFrame.Desktop.ViewModels"
+        xmlns:ctrl="using:SyncFrame.Desktop.Controls"
+        x:Class="SyncFrame.Desktop.Views.SetupWizardWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="SyncFrame Connection Guide &amp; Setup Wizard"
+        Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        SystemDecorations="None"
+        TransparencyLevelHint="AcrylicBlur, Mica, Blur, None"
+        Background="Transparent"
+        FlowDirection="{Binding UiFlowDirection}">
+
+  <Border Background="{Binding RootSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1.2" CornerRadius="22" Padding="18" BoxShadow="0 16 42 0 #90000000">
+    <StackPanel Spacing="12">
+      <Grid x:Name="WizDragBar" ColumnDefinitions="*,Auto" Background="Transparent">
+        <StackPanel>
+          <TextBlock Text="✨ راهنمای اتصال اولیه و جفت‌سازی هوشمند (Setup Wizard)" FontSize="14.5" FontWeight="Bold" Foreground="White"/>
+          <TextBlock Text="اتصال ۱ کلیکی USB ← بی‌سیم، اسکن QR کد و پزشک سلامت HyperOS / اندروید ۱۷" FontSize="10.5" Foreground="#9FB0CB"/>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="lumina-icon" Content="✕" Foreground="#FB7185" Click="OnCloseClick"/>
+      </Grid>
+
+      <!-- 3 Clean Wizard Tabs -->
+      <Grid ColumnDefinitions="*,6,*,6,*">
+        <Button Grid.Column="0" Classes="lumina-pill" Content="۱. اتصال USB→WiFi" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding SelectWizardTabCommand}" CommandParameter="0"/>
+        <Button Grid.Column="2" Classes="lumina-pill" Content="۲. جفت‌سازی QR" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding SelectWizardTabCommand}" CommandParameter="1"/>
+        <Button Grid.Column="4" Classes="lumina-pill" Content="۳. پزشک سیستم" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding SelectWizardTabCommand}" CommandParameter="2"/>
+      </Grid>
+
+      <!-- Tab 0: USB to Wi-Fi Step-by-Step Guide -->
+      <Border IsVisible="{Binding IsWizTab0}" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="14">
+        <StackPanel Spacing="9">
+          <TextBlock Text="۱. در گوشی Settings ← About Phone ← ۷ بار روی Build Number / OS Version بزن." FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap"/>
+          <TextBlock Text="۲. وارد Developer Options شو و USB Debugging (و در شیائومی/HyperOS گزینه USB Debugging Security Settings) را روشن کن." FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap"/>
+          <TextBlock Text="۳. گوشی را یک بار با کابل وصل کن و دکمه زیر را بزن تا اتصال بی‌سیم خودکار فعال شود:" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap"/>
+          <Button Classes="lumina-primary" Content="⚡ فعال‌سازی اتصال بی‌سیم (TCP/IP 5555)" HorizontalAlignment="Stretch" Command="{Binding RunUsbToWifiEnableCommand}"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Tab 1: Direct Companion QR Code Pairing -->
+      <Border IsVisible="{Binding IsWizTab1}" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="14">
+        <StackPanel Spacing="10" HorizontalAlignment="Center">
+          <ctrl:QrMatrixControl Payload="{Binding PairingQrUri}" Width="168" Height="168" HorizontalAlignment="Center"/>
+          <TextBlock Text="{Binding SixDigitSas, StringFormat='کد تطبیق امنیتی (SAS): {0}'}" FontSize="12.5" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+          <TextBlock Text="این QR کد را با اپ SyncFrame Link روی گوشی اسکن کن تا فایل، کلیپ‌بورد و موس جادویی بلافاصله وصل شوند." FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" TextAlignment="Center"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Tab 2: Live Health Doctor -->
+      <Border IsVisible="{Binding IsWizTab2}" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="14">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding HealthDoctorSummary}" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap"/>
+          <Button Classes="lumina-primary" Content="🩺 اجرای بررسی سلامت اتصال (ADB / scrcpy 5.2 / Android 17)" HorizontalAlignment="Stretch" Command="{Binding RunHealthDoctorCheckCommand}"/>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="{Binding WizardStatusText}" FontSize="11" Foreground="#4ADE80" TextWrapping="Wrap"/>
+    </StackPanel>
+  </Border>
+</Window>

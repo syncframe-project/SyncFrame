@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "com.syncframe.link"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.syncframe.link"
@@ -13,7 +17,10 @@ android {
         targetSdk = 36
         versionCode = 39
         versionName = "0.5.1"
-        resourceConfigurations += listOf("en", "fa")
+    }
+
+    androidResources {
+        localeFilters += listOf("en", "fa")
     }
 
     buildFeatures {

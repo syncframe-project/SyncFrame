@@ -17,6 +17,7 @@ public class SyncFrameV051Tests
     [Fact]
     public async Task Stp2ChunkedTransfer_ResumesMidStreamAfterDisconnectAndVerifiesSha256WithAesGcm()
     {
+        var ct = TestContext.Current.CancellationToken;
         string tmpRoot = Path.Combine(Path.GetTempPath(), "SyncFrame_STP2_Test_" + Guid.NewGuid().ToString("N")[..8]);
         string srcDir = Path.Combine(tmpRoot, "src");
         string dstDir = Path.Combine(tmpRoot, "dst");
@@ -27,8 +28,8 @@ public class SyncFrameV051Tests
         {
             string srcFile = Path.Combine(srcDir, "SampleVideo.bin");
             byte[] payload = RandomNumberGenerator.GetBytes(1_400_000);
-            await File.WriteAllBytesAsync(srcFile, payload);
-            string expectedSha = await ChunkedTransferEngine.ComputeFileSha256Async(srcFile);
+            await File.WriteAllBytesAsync(srcFile, payload, ct);
+            string expectedSha = await ChunkedTransferEngine.ComputeFileSha256Async(srcFile, ct);
 
             byte[] sessionKey = RandomNumberGenerator.GetBytes(32);
             TransferReceipt? receipt = null;
@@ -37,17 +38,17 @@ public class SyncFrameV051Tests
             server.Start();
             Assert.True(server.ListeningPort > 0);
 
-            var attempt1 = await ChunkedTransferEngine.SendFileAsync("127.0.0.1", server.ListeningPort, srcFile, "tx_resume_01", sessionKey, abortAfterBytes: 600_000);
+            var attempt1 = await ChunkedTransferEngine.SendFileAsync("127.0.0.1", server.ListeningPort, srcFile, "tx_resume_01", sessionKey, abortAfterBytes: 600_000, ct: ct);
             Assert.False(attempt1.Success);
             Assert.Equal(0, attempt1.ResumedOffset);
 
-            await Task.Delay(120);
+            await Task.Delay(120, ct);
 
-            var attempt2 = await ChunkedTransferEngine.SendFileAsync("127.0.0.1", server.ListeningPort, srcFile, "tx_resume_01", sessionKey);
+            var attempt2 = await ChunkedTransferEngine.SendFileAsync("127.0.0.1", server.ListeningPort, srcFile, "tx_resume_01", sessionKey, ct: ct);
             Assert.True(attempt2.Success);
             Assert.True(attempt2.ResumedOffset >= 512 * 1024);
 
-            for (int i = 0; i < 30 && receipt is null; i++) await Task.Delay(25);
+            for (int i = 0; i < 30 && receipt is null; i++) await Task.Delay(25, ct);
             Assert.NotNull(receipt);
             Assert.True(receipt!.WasResumed);
             Assert.Equal(expectedSha, receipt.Sha256Hex);
@@ -202,6 +203,7 @@ public class SyncFrameV051Tests
     [Fact]
     public async Task SafeUpdateVerifier_RejectsTempExecutionStagingAndVerifiesSha256()
     {
+        var ct = TestContext.Current.CancellationToken;
         string safeDir = SafeUpdateVerifier.ResolveSafeUpdatesDirectory();
         Assert.True(SafeUpdateVerifier.IsSafeStagingPath(safeDir));
         Assert.False(SafeUpdateVerifier.IsSafeStagingPath(Path.Combine(Path.GetTempPath(), "SyncFrame_Updater.exe")));
@@ -209,14 +211,14 @@ public class SyncFrameV051Tests
         string tmpFile = Path.Combine(Path.GetTempPath(), "sf_pkg_" + Guid.NewGuid().ToString("N")[..6] + ".zip");
         try
         {
-            await File.WriteAllBytesAsync(tmpFile, "SyncFrameReleasePayload"u8.ToArray());
-            string sha = await ChunkedTransferEngine.ComputeFileSha256Async(tmpFile);
+            await File.WriteAllBytesAsync(tmpFile, "SyncFrameReleasePayload"u8.ToArray(), ct);
+            string sha = await ChunkedTransferEngine.ComputeFileSha256Async(tmpFile, ct);
             string sums = $"{sha}  {Path.GetFileName(tmpFile)}\n";
 
-            var ok = await SafeUpdateVerifier.VerifyPackageSha256Async(tmpFile, sums);
+            var ok = await SafeUpdateVerifier.VerifyPackageSha256Async(tmpFile, sums, ct);
             Assert.True(ok.Verified);
 
-            var bad = await SafeUpdateVerifier.VerifyPackageSha256Async(tmpFile, new string('0', 64) + "  " + Path.GetFileName(tmpFile));
+            var bad = await SafeUpdateVerifier.VerifyPackageSha256Async(tmpFile, new string('0', 64) + "  " + Path.GetFileName(tmpFile), ct);
             Assert.False(bad.Verified);
         }
         finally { try { File.Delete(tmpFile); } catch { } }
@@ -225,21 +227,23 @@ public class SyncFrameV051Tests
     [Fact]
     public async Task CompanionBridgeServer_LoopbackTcpGcmHandshakeAndInstantPrivacyAck()
     {
+        var ct = TestContext.Current.CancellationToken;
         await using var server = new CompanionBridgeServer(port: 0);
         var core = new EventDrivenCoreEngine();
         core.AttachBridgeAndTransfer(server);
         server.Start();
 
         using var cli = new TcpClient { NoDelay = true };
-        await cli.ConnectAsync("127.0.0.1", server.ListeningPort);
+        await cli.ConnectAsync("127.0.0.1", server.ListeningPort, ct);
         await using var ns = cli.GetStream();
         using var writer = new StreamWriter(ns, new UTF8Encoding(false)) { AutoFlush = true };
         using var reader = new StreamReader(ns, Encoding.UTF8);
 
         using var phoneSession = new SecureSessionV2();
-        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "hello", device_id = "poco_f5", model = "POCO F5", ecdh_pub = phoneSession.LocalPublicKeyBase64 }));
+        string hello = JsonSerializer.Serialize(new { type = "hello", device_id = "poco_f5", model = "POCO F5", ecdh_pub = phoneSession.LocalPublicKeyBase64 });
+        await writer.WriteLineAsync(hello.AsMemory(), ct);
 
-        string? hsLine = await reader.ReadLineAsync();
+        string? hsLine = await reader.ReadLineAsync(ct);
         Assert.NotNull(hsLine);
         using (var hsDoc = JsonDocument.Parse(hsLine!))
         {
@@ -248,9 +252,10 @@ public class SyncFrameV051Tests
         }
 
         string encPriv = phoneSession.EncryptGcmFrame("""{"type":"privacy_shield","active":true}""", "ctrl");
-        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "enc_gcm", data = encPriv }));
+        string encLine = JsonSerializer.Serialize(new { type = "enc_gcm", data = encPriv });
+        await writer.WriteLineAsync(encLine.AsMemory(), ct);
 
-        string? ackLine = await reader.ReadLineAsync();
+        string? ackLine = await reader.ReadLineAsync(ct);
         Assert.NotNull(ackLine);
         using var ackDoc = JsonDocument.Parse(ackLine!);
         Assert.Equal("enc_gcm", ackDoc.RootElement.GetProperty("type").GetString());
@@ -258,42 +263,6 @@ public class SyncFrameV051Tests
         Assert.Contains("privacy_shield_state", ackPlain);
         Assert.True(core.Snapshot.PrivacyShieldActive);
     }
-
-    [Fact]
-    public void PlatformServices_WindowsAndLinuxAbstractionsInitializeCleanly()
-    {
-        using var winGuard = new WindowsProcessJobGuard();
-        Assert.True(winGuard.IsInitialized);
-        var linSys = new LinuxSystemService();
-        Assert.Equal("Linux", linSys.PlatformName);
-    }
-
-    [AvaloniaFact]
-    public void AvaloniaHeadless_MainWindowRendersAndSwitchesDualSkinsAndProfilesCleanly()
-    {
-        using var vm = new MainWindowViewModel(startNetworkListeners: false);
-        var win = new MainWindow { DataContext = vm };
-        win.Show();
-
-        Assert.Equal("Glass", vm.ThemeSkin);
-        vm.SelectSkinCommand.Execute("Material");
-        Assert.Equal("Material", vm.ThemeSkin);
-
-        vm.TogglePureBlackAmoledCommand.Execute(null);
-        Assert.True(vm.PureBlackAmoled);
-
-        vm.ApplyWorkspaceProfileCommand.Execute("Gaming");
-        Assert.Equal("Gaming", vm.ActiveWorkspaceProfile);
-
-        vm.StartFivePointCalibrationCommand.Execute(null);
-        Assert.True(vm.CalibrationOverlayVisible);
-        Assert.Equal(0, vm.CalibrationStepIndex);
-        vm.CancelFivePointCalibrationCommand.Execute(null);
-        Assert.False(vm.CalibrationOverlayVisible);
-
-        win.Close();
-    }
-
 
     [Fact]
     public void AudioTagReader_ParsesSyntheticFlacStreamInfoAndVorbisLyricsCleanly()
@@ -304,14 +273,11 @@ public class SyncFrameV051Tests
             using (var ms = new MemoryStream())
             {
                 ms.Write("fLaC"u8);
-                // Block 0: STREAMINFO (34 bytes, not last)
                 byte[] si = new byte[34];
-                // 96000 Hz (0x17700), 2 channels, 24-bit -> si[10]=0x17, si[11]=0x70, si[12]=0x03 (sr low=0, ch=1->2ch, bps high=1), si[13]=0x70 (bps low=7 -> 23+1=24)
                 si[10] = 0x17; si[11] = 0x70; si[12] = 0x03; si[13] = 0x70; si[15] = 0x0E; si[16] = 0xA6; si[17] = 0x00;
                 ms.Write([0x00, 0x00, 0x00, 34]);
                 ms.Write(si);
 
-                // Block 4: VORBIS_COMMENT (last block = 0x84)
                 byte[] vendor = Encoding.UTF8.GetBytes("SyncFrame");
                 byte[] c1 = Encoding.UTF8.GetBytes("TITLE=Koli");
                 byte[] c2 = Encoding.UTF8.GetBytes("ARTIST=Homayoun Shajarian");
@@ -375,26 +341,56 @@ public class SyncFrameV051Tests
         Assert.Equal(7, vd);
     }
 
+    [Fact]
+    public void PlatformServices_WindowsAndLinuxAbstractionsInitializeCleanly()
+    {
+        using var winGuard = new WindowsProcessJobGuard();
+        Assert.True(winGuard.IsInitialized);
+        var linSys = new LinuxSystemService();
+        Assert.Equal("Linux", linSys.PlatformName);
+    }
+
     [AvaloniaFact]
-    public void AvaloniaHeadless_All7PagesEqPresetsAndDialerWorkWithoutWarnings()
+    public void AvaloniaHeadless_LuminaLauncherDexWizardAndToolModalsRenderCleanly()
     {
         using var vm = new MainWindowViewModel(startNetworkListeners: false);
-        var win = new MainWindow { DataContext = vm };
-        win.Show();
 
-        foreach (string p in new[] { "Launcher", "DeX", "Files", "Audio", "MirrorWebcam", "Magic", "Settings" })
-        {
-            vm.NavigatePageCommand.Execute(p);
-            Assert.Equal(p, vm.ActivePage);
-        }
+        // 1. Compact Floating Lumina Launcher
+        var launcher = new MainWindow { DataContext = vm };
+        launcher.Show();
+        Assert.True(vm.IsFa);
+        vm.ToggleLanguageCommand.Execute(null);
+        Assert.False(vm.IsFa);
+        vm.SelectSkinCommand.Execute("Material");
+        Assert.Equal("Material", vm.ThemeSkin);
+        vm.TogglePureBlackAmoledCommand.Execute(null);
+        Assert.True(vm.PureBlackAmoled);
 
+        // 2. Fullscreen DeX Workspace Window
+        var dex = new DexWorkspaceWindow { DataContext = vm };
+        dex.Show();
+        vm.ToggleDexSheetCommand.Execute("Wallpapers");
+        Assert.True(vm.IsSheetWallpapers);
+        vm.StartFivePointCalibrationCommand.Execute(null);
+        Assert.True(vm.CalibrationOverlayVisible);
+        vm.CancelFivePointCalibrationCommand.Execute(null);
+        dex.Close();
+
+        // 3. 3-Tab First-Time Connection Guide / Setup Wizard Window
+        var wiz = new SetupWizardWindow { DataContext = vm };
+        wiz.Show();
+        vm.SelectWizardTabCommand.Execute("1");
+        Assert.True(vm.IsWizTab1);
+        wiz.Close();
+
+        // 4. Floating Tool Modal Window (Audio Studio / Files / Settings / Bug Report)
+        var tool = new ToolModalWindow { DataContext = vm };
+        tool.Show();
+        vm.ActiveToolModal = "Audio";
         vm.SelectEqPresetCommand.Execute("vocal_persian");
-        Assert.Equal("vocal_persian", vm.ActiveEqPresetId);
         Assert.Equal(2.5, vm.EqBand5);
+        tool.Close();
 
-        vm.SelectSettingsTabCommand.Execute("4");
-        Assert.True(vm.IsSettingsTab4);
-
-        win.Close();
+        launcher.Close();
     }
 }

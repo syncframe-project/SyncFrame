@@ -1,0 +1,191 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Animated Lumina Mode Card (Hover Lift + Glowing Rim + Press Spring!) -->
+  <Style Selector="Button.lumina-card">
+    <Setter Property="Background" Value="#1CFFFFFF"/>
+    <Setter Property="BorderBrush" Value="#36FFFFFF"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="18"/>
+    <Setter Property="Padding" Value="14,12"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut"/>
+        <BrushTransition Property="Background" Duration="0:0:0.18"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.lumina-card:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#2DFFFFFF"/>
+    <Setter Property="BorderBrush" Value="#AA38BDF8"/>
+  </Style>
+  <Style Selector="Button.lumina-card:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-2px) scale(1.012)"/>
+  </Style>
+  <Style Selector="Button.lumina-card:pressed">
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(0.975)"/>
+  </Style>
+
+  <!-- Hero DeX Card (Prominent Accent Halo + Elevated Lift) -->
+  <Style Selector="Button.lumina-hero">
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="#3838BDF8" Offset="0"/>
+        <GradientStop Color="#228B5CF6" Offset="0.55"/>
+        <GradientStop Color="#1EFFFFFF" Offset="1"/>
+      </LinearGradientBrush>
+    </Setter>
+    <Setter Property="BorderBrush" Value="#9938BDF8"/>
+    <Setter Property="BorderThickness" Value="1.4"/>
+    <Setter Property="CornerRadius" Value="20"/>
+    <Setter Property="Padding" Value="16,14"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.2"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.lumina-hero:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-3px) scale(1.015)"/>
+  </Style>
+  <Style Selector="Button.lumina-hero:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="#FF38BDF8"/>
+  </Style>
+  <Style Selector="Button.lumina-hero:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.98)"/>
+  </Style>
+
+  <!-- Sleek Lumina Pill Action Button -->
+  <Style Selector="Button.lumina-pill">
+    <Setter Property="Background" Value="#20FFFFFF"/>
+    <Setter Property="BorderBrush" Value="#34FFFFFF"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Foreground" Value="#F8FAFC"/>
+    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Padding" Value="12,7"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut"/>
+        <BrushTransition Property="Background" Duration="0:0:0.15"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.lumina-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#36FFFFFF"/>
+    <Setter Property="BorderBrush" Value="#8838BDF8"/>
+  </Style>
+  <Style Selector="Button.lumina-pill:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.95)"/>
+  </Style>
+
+  <!-- Primary Accent Pill Button -->
+  <Style Selector="Button.lumina-primary">
+    <Setter Property="Background" Value="#FF38BDF8"/>
+    <Setter Property="Foreground" Value="#040710"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Padding" Value="14,8"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.lumina-primary:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.025)"/>
+  </Style>
+  <Style Selector="Button.lumina-primary:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.96)"/>
+  </Style>
+
+  <!-- Circular Header Icon Button -->
+  <Style Selector="Button.lumina-icon">
+    <Setter Property="Width" Value="34"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="CornerRadius" Value="17"/>
+    <Setter Property="Background" Value="#1AFFFFFF"/>
+    <Setter Property="BorderBrush" Value="#2AFFFFFF"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut"/>
+        <BrushTransition Property="Background" Duration="0:0:0.14"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.lumina-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#34FFFFFF"/>
+    <Setter Property="BorderBrush" Value="#8838BDF8"/>
+  </Style>
+  <Style Selector="Button.lumina-icon:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.08)"/>
+  </Style>
+  <Style Selector="Button.lumina-icon:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.92)"/>
+  </Style>
+
+  <!-- Floating Glass Capsule (DeX Dock & Launcher Deck) -->
+  <Style Selector="Border.lumina-capsule">
+    <Setter Property="CornerRadius" Value="26"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BoxShadow" Value="0 12 36 0 #70000000"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.25"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.25"/>
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- Desktop Icon Tile inside DeX Workspace -->
+  <Style Selector="Button.dex-icon-tile">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="Width" Value="84"/>
+    <Setter Property="Padding" Value="6,10"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="translateY(0px) scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/>
+        <BrushTransition Property="Background" Duration="0:0:0.16"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.dex-icon-tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#24FFFFFF"/>
+    <Setter Property="BorderBrush" Value="#44FFFFFF"/>
+  </Style>
+  <Style Selector="Button.dex-icon-tile:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-3px) scale(1.05)"/>
+  </Style>
+  <Style Selector="Button.dex-icon-tile:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.94)"/>
+  </Style>
+</Styles>

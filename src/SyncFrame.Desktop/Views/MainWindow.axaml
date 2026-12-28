@@ -2,442 +2,164 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SyncFrame.Desktop.ViewModels"
         xmlns:core="using:SyncFrame.Core"
-        xmlns:ctrl="using:SyncFrame.Desktop.Controls"
         x:Class="SyncFrame.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding AppTitle}"
-        Width="1260" Height="800"
-        MinWidth="980" MinHeight="640"
+        Width="528" SizeToContent="Height"
+        CanResize="False"
         WindowStartupLocation="CenterScreen"
+        SystemDecorations="None"
         TransparencyLevelHint="AcrylicBlur, Mica, Blur, None"
         Background="Transparent"
-        ExtendClientAreaToDecorationsHint="True">
+        FlowDirection="{Binding UiFlowDirection}">
 
-  <Border Background="{Binding RootSurfaceBrush}" Padding="18,38,18,16">
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+  <Border Background="{Binding RootSurfaceBrush}"
+          BorderBrush="{Binding CardBorderBrush}"
+          BorderThickness="1.2"
+          CornerRadius="24"
+          Padding="18,16,18,15"
+          BoxShadow="0 18 48 0 #90000000">
+    <StackPanel Spacing="11">
 
-      <!-- TOP FLOATING HEADER CAPSULE -->
-      <Border Grid.Row="0" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
-              BorderThickness="1" CornerRadius="22" Padding="16,10">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-            <Border Width="36" Height="36" CornerRadius="12" Background="{Binding AccentBrush}">
-              <TextBlock Text="SF" FontWeight="ExtraBold" Foreground="#050812" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="SyncFrame v0.5.1" FontSize="15.5" FontWeight="Bold" Foreground="White"/>
-              <TextBlock Text=".NET 10 LTS • Avalonia 12.2 • Compose + STP/2" FontSize="10.5" Foreground="#B8C7E0"/>
+      <!-- 1. DRAGGABLE BRAND HEADER BAR -->
+      <Grid x:Name="HeaderDragBar" ColumnDefinitions="Auto,*,Auto" Background="Transparent">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Width="40" Height="40" CornerRadius="13" Background="#22FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" ClipToBounds="True" Padding="4">
+            <Image Source="{Binding LogoBitmap}" Stretch="Uniform"/>
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <TextBlock Text="SyncFrame" FontSize="17" FontWeight="ExtraBold" Foreground="White"/>
+              <Border Background="#2638BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="99" Padding="7,1.5" VerticalAlignment="Center">
+                <TextBlock Text="v0.5.1" FontSize="10" FontWeight="Bold" Foreground="#38BDF8"/>
+              </Border>
             </StackPanel>
+            <TextBlock Text="{Binding LblSubtitle}" FontSize="10.2" Foreground="#A3B4CE"/>
           </StackPanel>
+        </StackPanel>
 
-          <!-- Workspace Profiles Quick Switcher -->
-          <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" VerticalAlignment="Center">
-            <Button Content="💼 Work" Command="{Binding ApplyWorkspaceProfileCommand}" CommandParameter="Work" CornerRadius="14" Padding="12,6"/>
-            <Button Content="🎮 Gaming" Command="{Binding ApplyWorkspaceProfileCommand}" CommandParameter="Gaming" CornerRadius="14" Padding="12,6"/>
-            <Button Content="🎵 Media" Command="{Binding ApplyWorkspaceProfileCommand}" CommandParameter="Media" CornerRadius="14" Padding="12,6"/>
-          </StackPanel>
-
-          <!-- Connection + 6-Digit SAS + Privacy Shield -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Border Background="#244ADE80" BorderBrush="#554ADE80" BorderThickness="1" CornerRadius="99" Padding="10,5">
-              <TextBlock Text="{Binding ConnectionBadge}" FontSize="11.5" FontWeight="SemiBold" Foreground="#4ADE80"/>
-            </Border>
-            <Border Background="#2238BDF8" BorderBrush="#4438BDF8" BorderThickness="1" CornerRadius="99" Padding="10,5">
-              <TextBlock Text="{Binding SixDigitSas, StringFormat='SAS: {0}'}" FontSize="11.5" FontWeight="Bold" Foreground="#38BDF8"/>
-            </Border>
-            <Button Content="🛡 Privacy" Command="{Binding TogglePrivacyShieldCommand}" CornerRadius="99" Padding="10,5"/>
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <!-- MAIN 3-COLUMN WORKSPACE -->
-      <Grid Grid.Row="1" ColumnDefinitions="216,*,306" ColumnSpacing="14">
-
-        <!-- LEFT NAVIGATION RAIL (7 Dedicated Pages) -->
-        <Border Grid.Column="0" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
-                BorderThickness="1" CornerRadius="22" Padding="12">
-          <StackPanel Spacing="7">
-            <TextBlock Text="LUMINA WORKSPACE" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" Margin="6,2,0,4"/>
-            <Button Content="⚡ Launcher &amp; QR Pair" Command="{Binding NavigatePageCommand}" CommandParameter="Launcher" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-            <Button Content="🖥 DeX &amp; Widgets" Command="{Binding NavigatePageCommand}" CommandParameter="DeX" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-            <Button Content="📁 File Explorer (STP/2)" Command="{Binding NavigatePageCommand}" CommandParameter="Files" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-            <Button Content="🎧 Audio Studio 2.0" Command="{Binding NavigatePageCommand}" CommandParameter="Audio" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-            <Button Content="📷 Mirror &amp; Webcam" Command="{Binding NavigatePageCommand}" CommandParameter="MirrorWebcam" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-            <Button Content="🎯 Magic Mouse 5-Pt" Command="{Binding NavigatePageCommand}" CommandParameter="Magic" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-            <Button Content="⚙ Settings (5 Tabs)" Command="{Binding NavigatePageCommand}" CommandParameter="Settings" HorizontalAlignment="Stretch" CornerRadius="14" Padding="12,9"/>
-
-            <Border Height="1" Background="#22FFFFFF" Margin="0,6"/>
-            <TextBlock Text="DUAL-SKIN &amp; OLED" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="6,0,0,2"/>
-            <Grid ColumnDefinitions="*,6,*">
-              <Button Grid.Column="0" Content="Glass" Command="{Binding SelectSkinCommand}" CommandParameter="Glass" HorizontalAlignment="Stretch" CornerRadius="12" Padding="8,7"/>
-              <Button Grid.Column="2" Content="M3" Command="{Binding SelectSkinCommand}" CommandParameter="Material" HorizontalAlignment="Stretch" CornerRadius="12" Padding="8,7"/>
-            </Grid>
-            <Button Content="🌑 Pure Black OLED" Command="{Binding TogglePureBlackAmoledCommand}" HorizontalAlignment="Stretch" CornerRadius="12" Padding="10,7"/>
-          </StackPanel>
-        </Border>
-
-        <!-- CENTER MULTI-PAGE STAGE -->
-        <Border Grid.Column="1" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
-                BorderThickness="1" CornerRadius="24" Padding="18">
-          <ScrollViewer>
-            <StackPanel Spacing="14">
-
-              <!-- PAGE 1: MULTI-DEVICE LAUNCHER + VISUAL QR PAIRING + HEALTH DOCTOR -->
-              <StackPanel IsVisible="{Binding IsLauncherPage}" Spacing="14">
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <Grid ColumnDefinitions="*,16,Auto">
-                    <StackPanel Grid.Column="0" Spacing="10">
-                      <TextBlock Text="Multi-Device Command Deck &amp; Instant QR Pairing" FontSize="16" FontWeight="Bold" Foreground="White"/>
-                      <TextBlock Text="{Binding HealthDoctorSummary}" FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="↻ Scan ADB &amp; mDNS" Command="{Binding ScanDevicesCommand}" Background="{Binding AccentBrush}" Foreground="#050812" FontWeight="Bold" CornerRadius="12" Padding="14,8"/>
-                        <Button Content="🖥 Launch DeX (scrcpy 5.2)" Command="{Binding LaunchDexDesktopCommand}" CornerRadius="12" Padding="12,8"/>
-                        <Button Content="⏹ Stop" Command="{Binding StopScrcpyCommand}" CornerRadius="12" Padding="10,8"/>
-                      </StackPanel>
-                      <TextBlock Text="Scan QR in SyncFrame Link to connect Files, Clipboard, Audio &amp; Magic Mouse immediately — even before ADB!" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="4" HorizontalAlignment="Center">
-                      <ctrl:QrMatrixControl Payload="{Binding PairingQrUri}" Width="126" Height="126"/>
-                      <TextBlock Text="{Binding SixDigitSas, StringFormat='Trust SAS: {0}'}" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                    </StackPanel>
-                  </Grid>
-                </Border>
-
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="Detected Android Devices" FontSize="13.5" FontWeight="Bold" Foreground="White"/>
-                    <ItemsControl ItemsSource="{Binding Devices}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="core:AdbDeviceInfo">
-                          <Border Background="#18FFFFFF" CornerRadius="12" Padding="10,7" Margin="0,0,0,5">
-                            <Grid ColumnDefinitions="*,Auto">
-                              <TextBlock Text="{Binding Model}" FontWeight="SemiBold" Foreground="White"/>
-                              <TextBlock Grid.Column="1" Text="{Binding Serial}" Foreground="#38BDF8" FontSize="11.5"/>
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-
-              <!-- PAGE 2: DEX WORKSPACE & WIDGETS -->
-              <StackPanel IsVisible="{Binding IsDexPage}" Spacing="14">
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel>
-                        <TextBlock Text="Lumina DeX Workspace &amp; Built-In Widgets" FontSize="16" FontWeight="Bold" Foreground="White"/>
-                        <TextBlock Text="{Binding ActiveWallpaperName, StringFormat='Active Wallpaper: {0}'}" FontSize="11.5" Foreground="#38BDF8"/>
-                      </StackPanel>
-                      <Button Grid.Column="1" Content="🖥 Launch DeX Window" Command="{Binding LaunchDexDesktopCommand}" Background="{Binding AccentBrush}" Foreground="#050812" FontWeight="Bold" CornerRadius="12" Padding="14,8"/>
-                    </Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Button Content="Logo Glass" Command="{Binding SelectWallpaperCommand}" CommandParameter="SyncFrame Glass (Logo)" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Crystal Rose" Command="{Binding SelectWallpaperCommand}" CommandParameter="Crystal Rose" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Crystal Wings" Command="{Binding SelectWallpaperCommand}" CommandParameter="Crystal Wings" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Crystal Owl" Command="{Binding SelectWallpaperCommand}" CommandParameter="Crystal Owl" CornerRadius="10" Padding="10,5"/>
-                    </StackPanel>
-                  </StackPanel>
-                </Border>
-
-                <Grid ColumnDefinitions="*,12,*">
-                  <!-- Focus Timer & Quick Notes Widget -->
-                  <Border Grid.Column="0" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
-                    <StackPanel Spacing="8">
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="Focus Timer Widget" FontSize="13.5" FontWeight="Bold" Foreground="White"/>
-                        <TextBlock Grid.Column="1" Text="{Binding FocusTimerLabel}" FontSize="16" FontWeight="ExtraBold" Foreground="#38BDF8"/>
-                      </Grid>
-                      <StackPanel Orientation="Horizontal" Spacing="5">
-                        <Button Content="5m" Command="{Binding SetFocusMinutesCommand}" CommandParameter="05" CornerRadius="9" Padding="8,4"/>
-                        <Button Content="15m" Command="{Binding SetFocusMinutesCommand}" CommandParameter="15" CornerRadius="9" Padding="8,4"/>
-                        <Button Content="25m" Command="{Binding SetFocusMinutesCommand}" CommandParameter="25" CornerRadius="9" Padding="8,4"/>
-                        <Button Content="45m" Command="{Binding SetFocusMinutesCommand}" CommandParameter="45" CornerRadius="9" Padding="8,4"/>
-                      </StackPanel>
-                      <TextBlock Text="Quick Notes" FontSize="12" FontWeight="Bold" Foreground="#94A3B8" Margin="0,6,0,0"/>
-                      <TextBox Text="{Binding QuickNoteText}" AcceptsReturn="True" Height="82" TextWrapping="Wrap" PlaceholderText="Write desktop notes..."/>
-                    </StackPanel>
-                  </Border>
-
-                  <!-- To-Do Checklist Widget -->
-                  <Border Grid.Column="2" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
-                    <StackPanel Spacing="8">
-                      <TextBlock Text="To-Do Checklist Widget" FontSize="13.5" FontWeight="Bold" Foreground="White"/>
-                      <Grid ColumnDefinitions="*,6,Auto">
-                        <TextBox Grid.Column="0" Text="{Binding TodoDraft}" PlaceholderText="Add a new task..."/>
-                        <Button Grid.Column="2" Content="+" Command="{Binding AddTodoItemCommand}" CornerRadius="10" Padding="12,6"/>
-                      </Grid>
-                      <ItemsControl ItemsSource="{Binding TodoItems}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="x:String">
-                            <Border Background="#14FFFFFF" CornerRadius="9" Padding="9,6" Margin="0,0,0,4">
-                              <TextBlock Text="{Binding}" FontSize="12" Foreground="#E2E8F0"/>
-                            </Border>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </StackPanel>
-                  </Border>
-                </Grid>
-              </StackPanel>
-
-              <!-- PAGE 3: VISUAL FILE EXPLORER + STP/2 RESUMABLE TRANSFERS -->
-              <StackPanel IsVisible="{Binding IsFilesPage}" Spacing="12">
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
-                  <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Text="{Binding CurrentRemoteDir, StringFormat='STP/2 Visual File Explorer — {0}'}" FontSize="15" FontWeight="Bold" Foreground="White"/>
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                        <Button Content="SDCard" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard" CornerRadius="10" Padding="9,5"/>
-                        <Button Content="Download" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/Download" CornerRadius="10" Padding="9,5"/>
-                        <Button Content="Camera" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/DCIM/Camera" CornerRadius="10" Padding="9,5"/>
-                        <Button Content="Music" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/Music" CornerRadius="10" Padding="9,5"/>
-                      </StackPanel>
-                    </Grid>
-                    <Grid ColumnDefinitions="*,8,Auto,8,Auto">
-                      <TextBox Grid.Column="0" Text="{Binding FileSearchQuery}" PlaceholderText="Filter files in current folder..."/>
-                      <Button Grid.Column="2" Content="⬇ Download Selected" Command="{Binding DownloadSelectedFileCommand}" CornerRadius="10" Padding="11,6"/>
-                      <Button Grid.Column="4" Content="📂 PC Downloads" Command="{Binding OpenDownloadsFolderCommand}" CornerRadius="10" Padding="11,6"/>
-                    </Grid>
-                    <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}" Height="290" Background="#12000000" CornerRadius="12">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="core:PhoneFileEntry">
-                          <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="{Binding Name}" Foreground="White" FontSize="12.5"/>
-                            <TextBlock Grid.Column="1" Text="{Binding SizeBytes, StringFormat='{}{0:N0} B'}" Foreground="#94A3B8" FontSize="11"/>
-                          </Grid>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding TransferPercent}" Height="6" CornerRadius="3"/>
-                    <TextBlock Text="{Binding TransferStatus}" FontSize="11" Foreground="#94A3B8"/>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-
-              <!-- PAGE 4: AUDIO STUDIO 2.0 (10-BAND PARAMETRIC EQ + WASAPI EXCLUSIVE + BILINGUAL LYRICS) -->
-              <StackPanel IsVisible="{Binding IsAudioPage}" Spacing="14">
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel>
-                        <TextBlock Text="{Binding NowPlayingTitle}" FontSize="16" FontWeight="Bold" Foreground="White"/>
-                        <TextBlock Text="{Binding ActiveEqSummary}" FontSize="11.5" Foreground="#38BDF8"/>
-                      </StackPanel>
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                        <Button Content="🎵 Start Audio Bridge" Command="{Binding LaunchAudioBridgeCommand}" Background="{Binding AccentBrush}" Foreground="#050812" FontWeight="Bold" CornerRadius="12" Padding="12,7"/>
-                        <Button Content="WASAPI Exclusive" Command="{Binding ToggleWasapiExclusiveCommand}" CornerRadius="12" Padding="10,7"/>
-                      </StackPanel>
-                    </Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Button Content="Flat" Command="{Binding SelectEqPresetCommand}" CommandParameter="flat" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Harman IEM" Command="{Binding SelectEqPresetCommand}" CommandParameter="iem_harman" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Persian Vocal" Command="{Binding SelectEqPresetCommand}" CommandParameter="vocal_persian" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Sub-Bass" Command="{Binding SelectEqPresetCommand}" CommandParameter="deep_bass" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Late Night" Command="{Binding SelectEqPresetCommand}" CommandParameter="late_night" CornerRadius="10" Padding="10,5"/>
-                    </StackPanel>
-                    <!-- Interactive 10-Band Parametric EQ Bank -->
-                    <Grid ColumnDefinitions="*,*,*,*,*,*,*,*,*,*" ColumnSpacing="4" Margin="0,4">
-                      <StackPanel Grid.Column="0" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand0}" Height="96"/><TextBlock Text="31" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="1" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand1}" Height="96"/><TextBlock Text="62" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="2" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand2}" Height="96"/><TextBlock Text="125" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="3" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand3}" Height="96"/><TextBlock Text="250" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="4" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand4}" Height="96"/><TextBlock Text="500" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="5" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand5}" Height="96"/><TextBlock Text="1k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="6" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand6}" Height="96"/><TextBlock Text="2k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="7" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand7}" Height="96"/><TextBlock Text="4k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="8" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand8}" Height="96"/><TextBlock Text="8k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                      <StackPanel Grid.Column="9" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand9}" Height="96"/><TextBlock Text="16k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
-                    </Grid>
-                    <Border Background="#24050812" CornerRadius="14" Padding="14,10">
-                      <StackPanel Spacing="3">
-                        <TextBlock Text="{Binding ActiveLyricPrimary}" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                        <TextBlock Text="{Binding ActiveLyricSecondary}" FontSize="11.5" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
-                      </StackPanel>
-                    </Border>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-
-              <!-- PAGE 5: MIRROR, PRO WEBCAM, LOCAL DIALER & DOCUMENT SCANS -->
-              <StackPanel IsVisible="{Binding IsMirrorWebcamPage}" Spacing="14">
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Interactive Phone Mirror &amp; Pro Webcam Studio (scrcpy v5.2)" FontSize="15.5" FontWeight="Bold" Foreground="White"/>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Content="📱 Start Mirror (Screen-Off)" Command="{Binding LaunchMirrorCommand}" Background="{Binding AccentBrush}" Foreground="#050812" FontWeight="Bold" CornerRadius="12" Padding="14,8"/>
-                      <Button Content="📷 Start Pro Webcam" Command="{Binding LaunchWebcamCommand}" CornerRadius="12" Padding="14,8"/>
-                      <Button Content="⏹ Stop" Command="{Binding StopScrcpyCommand}" CornerRadius="12" Padding="12,8"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Content="Front Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="front" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="Back Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="back" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="1080p" Command="{Binding SetCameraResolutionCommand}" CommandParameter="1920x1080" CornerRadius="10" Padding="10,5"/>
-                      <Button Content="4K" Command="{Binding SetCameraResolutionCommand}" CommandParameter="3840x2160" CornerRadius="10" Padding="10,5"/>
-                      <CheckBox Content="Record MKV" IsChecked="{Binding RecordMkvEnabled}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                  </StackPanel>
-                </Border>
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Local Quick Dialer &amp; Scanned Documents" FontSize="14.5" FontWeight="Bold" Foreground="White"/>
-                    <Grid ColumnDefinitions="*,8,Auto,8,Auto">
-                      <TextBox Grid.Column="0" Text="{Binding DialerNumber}" PlaceholderText="Enter phone number (e.g. 0912...)"/>
-                      <Button Grid.Column="2" Content="📞 Dial on Phone" Command="{Binding DialPhoneNumberCommand}" CornerRadius="10" Padding="12,6"/>
-                      <Button Grid.Column="4" Content="📄 Open Scans Folder" Command="{Binding OpenScansFolderCommand}" CornerRadius="10" Padding="12,6"/>
-                    </Grid>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-
-              <!-- PAGE 6: MAGIC MOUSE 5-POINT & PRESENTER DIRECTOR -->
-              <StackPanel IsVisible="{Binding IsMagicPage}" Spacing="14">
-                <Border Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="5-Point Gravity-Leveled Air-Mouse &amp; Presenter Director" FontSize="16" FontWeight="Bold" Foreground="White"/>
-                    <TextBlock Text="Uses phone top-edge (+Y) gravity-locked basis, per-monitor persistent calibration, 30ms Click-Freeze, and 0.42Hz One-Euro + Soft Radial Deadzone." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Content="🎯 Start 5-Point Calibration" Command="{Binding StartFivePointCalibrationCommand}" Background="{Binding AccentBrush}" Foreground="#050812" FontWeight="Bold" CornerRadius="12" Padding="14,8"/>
-                      <Button Content="✏ Live Screen Ink" Command="{Binding ToggleLiveInkCommand}" CornerRadius="12" Padding="12,8"/>
-                      <Button Content="🔦 Spotlight Dimmer" Command="{Binding ToggleSpotlightDimmerCommand}" CornerRadius="12" Padding="12,8"/>
-                    </StackPanel>
-                    <StackPanel Spacing="4">
-                      <TextBlock Text="{Binding MagicSensitivity, StringFormat='Relative Trackpad Sensitivity: {0:F1}x'}" FontSize="11.5" Foreground="#94A3B8"/>
-                      <Slider Minimum="0.4" Maximum="2.5" Value="{Binding MagicSensitivity}"/>
-                    </StackPanel>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-
-              <!-- PAGE 7: 5-TAB SETTINGS & AV-SAFE UPDATER -->
-              <StackPanel IsVisible="{Binding IsSettingsPage}" Spacing="12">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <Button Content="General &amp; Skins" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0" CornerRadius="11" Padding="10,6"/>
-                  <Button Content="DeX &amp; scrcpy 5.2" Command="{Binding SelectSettingsTabCommand}" CommandParameter="1" CornerRadius="11" Padding="10,6"/>
-                  <Button Content="Audio &amp; EQ" Command="{Binding SelectSettingsTabCommand}" CommandParameter="2" CornerRadius="11" Padding="10,6"/>
-                  <Button Content="Magic Mouse" Command="{Binding SelectSettingsTabCommand}" CommandParameter="3" CornerRadius="11" Padding="10,6"/>
-                  <Button Content="Security &amp; License" Command="{Binding SelectSettingsTabCommand}" CommandParameter="4" CornerRadius="11" Padding="10,6"/>
-                </StackPanel>
-
-                <Border IsVisible="{Binding IsSettingsTab0}" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Dual-Skin &amp; Smart Auto-AMOLED" FontSize="14.5" FontWeight="Bold" Foreground="White"/>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Content="Frosty Liquid Glass" Command="{Binding SelectSkinCommand}" CommandParameter="Glass" CornerRadius="11" Padding="12,7"/>
-                      <Button Content="Material 3 Expressive" Command="{Binding SelectSkinCommand}" CommandParameter="Material" CornerRadius="11" Padding="12,7"/>
-                      <Button Content="Pure Black AMOLED (#000000)" Command="{Binding TogglePureBlackAmoledCommand}" CornerRadius="11" Padding="12,7"/>
-                    </StackPanel>
-                    <CheckBox Content="Auto-AMOLED at night (22:00–07:00) or when phone battery &lt;= 20%" IsChecked="{Binding AutoAmoledEnabled}"/>
-                    <TextBlock Text="{Binding SharedFilesSaveFolder, StringFormat='Phone-to-PC Save Folder: {0}'}" FontSize="11.5" Foreground="#94A3B8"/>
-                  </StackPanel>
-                </Border>
-
-                <Border IsVisible="{Binding IsSettingsTab1}" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="Streaming Core: scrcpy v5.2 (--vd-desktop-mode + --push-target)" FontSize="14" FontWeight="Bold" Foreground="#4ADE80"/>
-                    <TextBlock Text="DisplayPowerController preserves exact pre-session phone settings and never flashes locked HyperOS / Android 16–17 screens." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Border>
-
-                <Border IsVisible="{Binding IsSettingsTab2}" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="{Binding ActiveEqSummary}" FontSize="14" FontWeight="Bold" Foreground="White"/>
-                    <CheckBox Content="WASAPI Exclusive Bit-Perfect Output (External DAC)" IsChecked="{Binding WasapiExclusiveBitPerfect}"/>
-                  </StackPanel>
-                </Border>
-
-                <Border IsVisible="{Binding IsSettingsTab3}" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="5-Point Gravity-Leveled Calibration + 30ms Click-Freeze" FontSize="14" FontWeight="Bold" Foreground="White"/>
-                    <Button Content="🎯 Launch Calibration Wizard" Command="{Binding StartFivePointCalibrationCommand}" CornerRadius="11" Padding="12,7"/>
-                  </StackPanel>
-                </Border>
-
-                <Border IsVisible="{Binding IsSettingsTab4}" Background="#18FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="18" Padding="16">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="{Binding SecurityBadge}" FontSize="14" FontWeight="Bold" Foreground="#4ADE80"/>
-                    <TextBlock Text="{Binding SixDigitSas, StringFormat='Current Trust Pinning SAS Code: {0}'}" FontSize="12.5" Foreground="#38BDF8"/>
-                    <TextBlock Text="Antivirus-Safe Architecture: Zero %TEMP% execution, zero hidden PowerShell, asInvoker app.manifest, SHA-256 verified updates in %LocalAppData%\SyncFrame\updates." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
-                    <TextBlock Text="SyncFrame v0.5.1 • Dual Licensed under GNU AGPLv3 / Commercial License (see LICENSE, NOTICE &amp; TRADEMARK.md)." FontSize="11" Foreground="#94A3B8"/>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-
-            </StackPanel>
-          </ScrollViewer>
-        </Border>
-
-        <!-- RIGHT SIDEBAR: SUPERHUB 2.0 + CLIPBOARD ACTION CHIPS -->
-        <Border Grid.Column="2" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
-                BorderThickness="1" CornerRadius="22" Padding="14">
-          <StackPanel Spacing="10">
-            <TextBlock Text="SUPERHUB 2.0 &amp; ACTION CHIPS" FontSize="11" FontWeight="Bold" Foreground="#38BDF8"/>
-            <Grid ColumnDefinitions="*,6,Auto">
-              <TextBox Grid.Column="0" Text="{Binding SuperHubDraft}" PlaceholderText="Drop note, URL or OTP..."/>
-              <Button Grid.Column="2" Content="+" Command="{Binding AddSuperHubItemCommand}" CornerRadius="10" Padding="12,6"/>
-            </Grid>
-
-            <ItemsControl ItemsSource="{Binding ClipboardChips}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="core:ClipboardActionChip">
-                  <Border Background="#2238BDF8" CornerRadius="10" Padding="8,5" Margin="0,0,0,4">
-                    <TextBlock Text="{Binding Label}" FontSize="11.5" FontWeight="SemiBold" Foreground="White"/>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <Border Height="1" Background="#22FFFFFF"/>
-            <TextBlock Text="PINNED SHELF" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"/>
-            <ItemsControl ItemsSource="{Binding SuperHubItems}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="core:SuperHubItem">
-                  <Border Background="#16FFFFFF" CornerRadius="11" Padding="9,6" Margin="0,0,0,5">
-                    <StackPanel>
-                      <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Text="{Binding Source}" FontSize="10" Foreground="#94A3B8"/>
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </Border>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" FlowDirection="LeftToRight">
+          <Button Classes="lumina-icon" Content="✦" ToolTip.Tip="Switch Skin (Glass / M3 / Pure Black)" Command="{Binding CycleSkinQuickCommand}"/>
+          <Button Classes="lumina-icon" Content="{Binding LblLangToggle}" FontSize="10.5" FontWeight="Bold" ToolTip.Tip="FA / EN" Command="{Binding ToggleLanguageCommand}"/>
+          <Button Classes="lumina-icon" Content="🐞" ToolTip.Tip="Bug Reporter" Command="{Binding OpenToolModalCommand}" CommandParameter="BugReport"/>
+          <Button Classes="lumina-icon" Content="⚙" ToolTip.Tip="Settings" Command="{Binding OpenToolModalCommand}" CommandParameter="Settings"/>
+          <Button Classes="lumina-icon" Content="—" ToolTip.Tip="Minimize" Click="OnMinimizeClick"/>
+          <Button Classes="lumina-icon" Content="✕" Foreground="#FB7185" ToolTip.Tip="Close" Click="OnCloseClick"/>
+        </StackPanel>
       </Grid>
 
-      <!-- BOTTOM STATUS & TELEMETRY CAPSULE -->
-      <Border Grid.Row="2" Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
-              BorderThickness="1" CornerRadius="18" Padding="14,8">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="{Binding StatusBanner}" FontSize="11.5" Foreground="#E2E8F0" VerticalAlignment="Center"/>
-          <TextBlock Grid.Column="1" Text="{Binding TelemetrySummary}" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center"/>
-        </Grid>
+      <!-- 2. LUMINA CONNECTION DECK + FIRST-TIME CONNECTION GUIDE BUTTON -->
+      <Border Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1" CornerRadius="18" Padding="12,10">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,7,Auto,6,Auto">
+            <TextBox Grid.Column="0" Text="{Binding ConnectionTargetInput}" PlaceholderText="{Binding LblIpPlaceholder}" CornerRadius="12" Padding="10,7"/>
+            <Button Grid.Column="2" Classes="lumina-icon" Content="↻" ToolTip.Tip="Scan ADB &amp; Wi-Fi" Command="{Binding ScanDevicesCommand}"/>
+            <Button Grid.Column="4" Classes="lumina-primary" Content="⚡ QR" Padding="11,6" ToolTip.Tip="Setup Wizard &amp; QR Pair" Command="{Binding OpenSetupWizardCommand}"/>
+          </Grid>
+
+          <!-- Prominent First-Time Connection Guide Button (Restored!) -->
+          <Button Classes="lumina-pill" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Background="#1E38BDF8" BorderBrush="#5538BDF8" Foreground="#E0F2FE"
+                  Content="{Binding LblFirstTimeGuide}"
+                  Command="{Binding OpenSetupWizardCommand}"/>
+
+          <!-- Live Connected Status & SAS Pill Row -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Border Width="8" Height="8" CornerRadius="4" Background="#4ADE80"/>
+              <TextBlock Text="{Binding ConnectionBadge}" FontSize="11" FontWeight="SemiBold" Foreground="#CBD5E1"/>
+            </StackPanel>
+            <Border Grid.Column="1" Background="#1A38BDF8" CornerRadius="99" Padding="8,2.5">
+              <TextBlock Text="{Binding SixDigitSas, StringFormat='SAS: {0}'}" FontSize="10.2" FontWeight="Bold" Foreground="#38BDF8"/>
+            </Border>
+          </Grid>
+        </StackPanel>
       </Border>
 
-      <!-- 5-POINT CALIBRATION OVERLAY -->
-      <Border Grid.RowSpan="3" IsVisible="{Binding CalibrationOverlayVisible}" Background="#EB030509" CornerRadius="18">
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Width="460">
-          <Border Width="22" Height="22" CornerRadius="11" Background="#EF4444" BorderBrush="White" BorderThickness="2" HorizontalAlignment="Center"/>
-          <TextBlock Text="5-Point Gravity-Leveled Calibration" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
-          <TextBlock Text="{Binding CalibrationPositionBadge}" FontSize="13" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center"/>
-          <TextBlock Text="{Binding CalibrationInstruction}" FontSize="12.5" Foreground="#38BDF8" TextWrapping="Wrap" TextAlignment="Center"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
-            <Button Content="Capture Point (Space)" Command="{Binding CaptureCurrentCalibrationPointCommand}" Background="#38BDF8" Foreground="#050812" FontWeight="Bold" CornerRadius="14" Padding="16,9"/>
-            <Button Content="Cancel (Esc)" Command="{Binding CancelFivePointCalibrationCommand}" CornerRadius="14" Padding="14,9"/>
+      <!-- 3. FLAGSHIP 3-ROW HERO MODE CARDS (ICONIC SYNCFRAME LAYOUT!) -->
+      <!-- Row 1: Full-Width Hero DeX Workspace Card -->
+      <Button Classes="lumina-hero" MinHeight="82" Command="{Binding OpenDexWorkspaceCommand}">
+        <Grid ColumnDefinitions="Auto,12,*,Auto">
+          <Border Grid.Column="0" Width="46" Height="46" CornerRadius="15" Background="#3438BDF8" BorderBrush="#7738BDF8" BorderThickness="1">
+            <TextBlock Text="🖥" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="{Binding LblDexTitle}" FontSize="15.2" FontWeight="ExtraBold" Foreground="White"/>
+            <TextBlock Text="{Binding LblDexSub}" FontSize="10.8" Foreground="#CBD5E1" TextWrapping="Wrap"/>
           </StackPanel>
-        </StackPanel>
-      </Border>
+          <Border Grid.Column="3" Background="#FF38BDF8" CornerRadius="99" Padding="10,4" VerticalAlignment="Center">
+            <TextBlock Text="DeX 2.0" FontSize="10" FontWeight="ExtraBold" Foreground="#040710"/>
+          </Border>
+        </Grid>
+      </Button>
 
-      <!-- PRIVACY SHIELD VEIL (Ctrl+Alt+P) -->
-      <Border Grid.RowSpan="3" IsVisible="{Binding PrivacyShieldActive}" Background="#F504060A" CornerRadius="18">
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
-          <TextBlock Text="🛡 SyncFrame Privacy Shield Active" FontSize="20" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
-          <TextBlock Text="Workspace &amp; notifications hidden — press Ctrl+Alt+P or click below to resume." FontSize="12.5" Foreground="#94A3B8" HorizontalAlignment="Center"/>
-          <Button Content="Disable Privacy Shield" Command="{Binding TogglePrivacyShieldCommand}" HorizontalAlignment="Center" Background="#38BDF8" Foreground="#050812" FontWeight="Bold" CornerRadius="14" Padding="18,10"/>
-        </StackPanel>
-      </Border>
-    </Grid>
+      <!-- Row 2: Mirror + Audio Studio 2.0 -->
+      <Grid ColumnDefinitions="*,9,*">
+        <Button Grid.Column="0" Classes="lumina-card" MinHeight="74" Command="{Binding OpenToolModalCommand}" CommandParameter="MirrorWebcam">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="📱" FontSize="17"/>
+              <TextBlock Text="{Binding LblMirrorTitle}" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="{Binding LblMirrorSub}" FontSize="10.2" Foreground="#9FB0CB" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Button>
+
+        <Button Grid.Column="2" Classes="lumina-card" MinHeight="74" Command="{Binding OpenToolModalCommand}" CommandParameter="Audio">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="🎧" FontSize="17"/>
+              <TextBlock Text="{Binding LblAudioTitle}" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="{Binding LblAudioSub}" FontSize="10.2" Foreground="#9FB0CB" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <!-- Row 3: Files & STP/2 Sync + Pro Webcam -->
+      <Grid ColumnDefinitions="*,9,*">
+        <Button Grid.Column="0" Classes="lumina-card" MinHeight="74" Command="{Binding OpenToolModalCommand}" CommandParameter="Files">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="📁" FontSize="17"/>
+              <TextBlock Text="{Binding LblFilesTitle}" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="{Binding LblFilesSub}" FontSize="10.2" Foreground="#9FB0CB" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Button>
+
+        <Button Grid.Column="2" Classes="lumina-card" MinHeight="74" Command="{Binding OpenToolModalCommand}" CommandParameter="MirrorWebcam">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="📷" FontSize="17"/>
+              <TextBlock Text="{Binding LblWebcamTitle}" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="{Binding LblWebcamSub}" FontSize="10.2" Foreground="#9FB0CB" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <!-- Row 4: Full-Width Magic Mouse 5-Point & Presenter Card -->
+      <Button Classes="lumina-card" MinHeight="60" Command="{Binding OpenToolModalCommand}" CommandParameter="Magic">
+        <Grid ColumnDefinitions="Auto,10,*">
+          <Border Grid.Column="0" Width="36" Height="36" CornerRadius="12" Background="#28A855F7" BorderBrush="#66A855F7" BorderThickness="1">
+            <TextBlock Text="🎯" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1.5">
+            <TextBlock Text="{Binding LblMagicTitle}" FontSize="12.6" FontWeight="Bold" Foreground="White"/>
+            <TextBlock Text="{Binding LblMagicSub}" FontSize="10" Foreground="#A3B4CE" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </Grid>
+      </Button>
+
+      <!-- 4. FOOTER STATUS, GITHUB & UPDATE HUB -->
+      <TextBlock Text="{Binding StatusBanner}" FontSize="10.5" Foreground="#38BDF8" TextTrimming="CharacterEllipsis" Margin="2,0"/>
+      <Grid ColumnDefinitions="Auto,*,Auto" FlowDirection="LeftToRight">
+        <Button Grid.Column="0" Classes="lumina-pill" Content="GitHub ↗" FontSize="10.5" Padding="10,4" Command="{Binding OpenGitHubRepoCommand}"/>
+        <TextBlock Grid.Column="1" Text="{Binding TelemetrySummary}" FontSize="10" Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Button Grid.Column="2" Classes="lumina-pill" Content="{Binding UpdateStatusLabel}" Foreground="#4ADE80" FontSize="10.5" Padding="10,4" Command="{Binding OpenToolModalCommand}" CommandParameter="Updater"/>
+      </Grid>
+
+    </StackPanel>
   </Border>
 </Window>

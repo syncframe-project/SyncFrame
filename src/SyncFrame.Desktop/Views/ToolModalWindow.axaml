@@ -1,0 +1,184 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SyncFrame.Desktop.ViewModels"
+        xmlns:core="using:SyncFrame.Core"
+        x:Class="SyncFrame.Desktop.Views.ToolModalWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="SyncFrame Studio"
+        Width="700" MaxHeight="660" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        SystemDecorations="None"
+        TransparencyLevelHint="AcrylicBlur, Mica, Blur, None"
+        Background="Transparent"
+        FlowDirection="{Binding UiFlowDirection}">
+
+  <Border Background="{Binding RootSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1.2" CornerRadius="22" Padding="18" BoxShadow="0 18 46 0 #95000000">
+    <StackPanel Spacing="12">
+      <!-- Draggable Modal Header -->
+      <Grid x:Name="ModalDragBar" ColumnDefinitions="*,Auto" Background="Transparent">
+        <TextBlock Text="{Binding ActiveToolModal, StringFormat='SyncFrame Lumina • {0}'}" FontSize="15.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+        <Button Grid.Column="1" Classes="lumina-icon" Content="✕" Foreground="#FB7185" Click="OnCloseClick"/>
+      </Grid>
+
+      <ScrollViewer MaxHeight="560">
+        <StackPanel Spacing="12">
+
+          <!-- AUDIO STUDIO 2.0 -->
+          <StackPanel IsVisible="{Binding IsModalAudio}" Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="{Binding NowPlayingTitle}" FontSize="15" FontWeight="Bold" Foreground="White"/>
+                <TextBlock Text="{Binding ActiveEqSummary}" FontSize="11.5" Foreground="#38BDF8"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button Classes="lumina-primary" Content="🎵 Start Audio Bridge" Command="{Binding LaunchAudioBridgeCommand}"/>
+                <Button Classes="lumina-pill" Content="WASAPI Exclusive" Command="{Binding ToggleWasapiExclusiveCommand}"/>
+              </StackPanel>
+            </Grid>
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="lumina-pill" Content="Flat" Margin="0,0,6,6" Command="{Binding SelectEqPresetCommand}" CommandParameter="flat"/>
+              <Button Classes="lumina-pill" Content="Harman IEM" Margin="0,0,6,6" Command="{Binding SelectEqPresetCommand}" CommandParameter="iem_harman"/>
+              <Button Classes="lumina-pill" Content="Persian Vocal" Margin="0,0,6,6" Command="{Binding SelectEqPresetCommand}" CommandParameter="vocal_persian"/>
+              <Button Classes="lumina-pill" Content="Sub-Bass" Margin="0,0,6,6" Command="{Binding SelectEqPresetCommand}" CommandParameter="deep_bass"/>
+              <Button Classes="lumina-pill" Content="Late Night" Margin="0,0,6,6" Command="{Binding SelectEqPresetCommand}" CommandParameter="late_night"/>
+            </WrapPanel>
+            <Grid ColumnDefinitions="*,*,*,*,*,*,*,*,*,*" ColumnSpacing="4" FlowDirection="LeftToRight">
+              <StackPanel Grid.Column="0" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand0}" Height="96"/><TextBlock Text="31" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="1" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand1}" Height="96"/><TextBlock Text="62" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="2" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand2}" Height="96"/><TextBlock Text="125" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="3" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand3}" Height="96"/><TextBlock Text="250" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="4" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand4}" Height="96"/><TextBlock Text="500" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="5" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand5}" Height="96"/><TextBlock Text="1k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="6" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand6}" Height="96"/><TextBlock Text="2k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="7" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand7}" Height="96"/><TextBlock Text="4k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="8" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand8}" Height="96"/><TextBlock Text="8k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+              <StackPanel Grid.Column="9" HorizontalAlignment="Center"><Slider Orientation="Vertical" Minimum="-12" Maximum="12" Value="{Binding EqBand9}" Height="96"/><TextBlock Text="16k" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/></StackPanel>
+            </Grid>
+            <Border Background="#26050812" CornerRadius="14" Padding="14,10">
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding ActiveLyricPrimary}" FontSize="13.5" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding ActiveLyricSecondary}" FontSize="11.5" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- FILE EXPLORER (STP/2) -->
+          <StackPanel IsVisible="{Binding IsModalFiles}" Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="lumina-pill" Content="SDCard" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard"/>
+              <Button Classes="lumina-pill" Content="Download" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/Download"/>
+              <Button Classes="lumina-pill" Content="Camera" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/DCIM/Camera"/>
+              <Button Classes="lumina-pill" Content="Music" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/Music"/>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,8,Auto,8,Auto">
+              <TextBox Grid.Column="0" Text="{Binding FileSearchQuery}" PlaceholderText="جستجو در پوشه فعلی..."/>
+              <Button Grid.Column="2" Classes="lumina-primary" Content="⬇ Download" Command="{Binding DownloadSelectedFileCommand}"/>
+              <Button Grid.Column="4" Classes="lumina-pill" Content="📂 Downloads" Command="{Binding OpenDownloadsFolderCommand}"/>
+            </Grid>
+            <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}" Height="250" Background="#16000000" CornerRadius="12">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="core:PhoneFileEntry">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Name}" Foreground="White" FontSize="12.5"/>
+                    <TextBlock Grid.Column="1" Text="{Binding SizeBytes, StringFormat='{}{0:N0} B'}" Foreground="#94A3B8" FontSize="11"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding TransferPercent}" Height="6" CornerRadius="3"/>
+            <TextBlock Text="{Binding TransferStatus}" FontSize="11" Foreground="#94A3B8"/>
+          </StackPanel>
+
+          <!-- MIRROR, WEBCAM & QUICK DIALER -->
+          <StackPanel IsVisible="{Binding IsModalMirrorWebcam}" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="lumina-primary" Content="📱 Start Mirror (Screen-Off)" Command="{Binding LaunchMirrorCommand}"/>
+              <Button Classes="lumina-pill" Content="📷 Start Pro Webcam" Command="{Binding LaunchWebcamCommand}"/>
+              <Button Classes="lumina-pill" Content="⏹ Stop" Command="{Binding StopScrcpyCommand}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="lumina-pill" Content="Front Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="front"/>
+              <Button Classes="lumina-pill" Content="Back Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="back"/>
+              <Button Classes="lumina-pill" Content="1080p" Command="{Binding SetCameraResolutionCommand}" CommandParameter="1920x1080"/>
+              <Button Classes="lumina-pill" Content="4K" Command="{Binding SetCameraResolutionCommand}" CommandParameter="3840x2160"/>
+              <CheckBox Content="Record MKV" IsChecked="{Binding RecordMkvEnabled}" VerticalAlignment="Center"/>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,8,Auto,8,Auto">
+              <TextBox Grid.Column="0" Text="{Binding DialerNumber}" PlaceholderText="شماره‌گیری سریع روی گوشی..."/>
+              <Button Grid.Column="2" Classes="lumina-pill" Content="📞 Dial" Command="{Binding DialPhoneNumberCommand}"/>
+              <Button Grid.Column="4" Classes="lumina-pill" Content="📄 Scans Folder" Command="{Binding OpenScansFolderCommand}"/>
+            </Grid>
+          </StackPanel>
+
+          <!-- MAGIC MOUSE 5-POINT & PRESENTER DIRECTOR -->
+          <StackPanel IsVisible="{Binding IsModalMagic}" Spacing="10">
+            <TextBlock Text="موتور جدید +Y قفل‌شده به جاذبه • پروفایل ماندگار هر مانیتور • Click-Freeze 30ms • فیلتر One-Euro 0.42Hz" FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="lumina-primary" Content="🎯 کالیبره ۵ نقطه‌ای صفحه" Command="{Binding StartFivePointCalibrationCommand}"/>
+              <Button Classes="lumina-pill" Content="✏ Live Screen Ink" Command="{Binding ToggleLiveInkCommand}"/>
+              <Button Classes="lumina-pill" Content="🔦 Spotlight Dimmer" Command="{Binding ToggleSpotlightDimmerCommand}"/>
+            </StackPanel>
+            <TextBlock Text="{Binding MagicSensitivity, StringFormat='حساسیت تاچ‌پد نسبی: {0:F1}x'}" FontSize="11.5" Foreground="#94A3B8"/>
+            <Slider Minimum="0.4" Maximum="2.5" Value="{Binding MagicSensitivity}"/>
+          </StackPanel>
+
+          <!-- 5-TAB SETTINGS -->
+          <StackPanel IsVisible="{Binding IsModalSettings}" Spacing="10">
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="lumina-pill" Content="عمومی و اسکین" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0"/>
+              <Button Classes="lumina-pill" Content="DeX و scrcpy" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="1"/>
+              <Button Classes="lumina-pill" Content="صدا و EQ" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="2"/>
+              <Button Classes="lumina-pill" Content="موس جادویی" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="3"/>
+              <Button Classes="lumina-pill" Content="امنیت و لایسنس" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="4"/>
+            </WrapPanel>
+            <Border IsVisible="{Binding IsSettingsTab0}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+              <StackPanel Spacing="9">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="lumina-pill" Content="Frosty Liquid Glass" Command="{Binding SelectSkinCommand}" CommandParameter="Glass"/>
+                  <Button Classes="lumina-pill" Content="Material 3" Command="{Binding SelectSkinCommand}" CommandParameter="Material"/>
+                  <Button Classes="lumina-pill" Content="Pure Black AMOLED" Command="{Binding TogglePureBlackAmoledCommand}"/>
+                </StackPanel>
+                <CheckBox Content="AMOLED خودکار در شب (۲۲ تا ۷) یا زیر ۲۰٪ باتری گوشی" IsChecked="{Binding AutoAmoledEnabled}"/>
+                <TextBlock Text="{Binding SharedFilesSaveFolder, StringFormat='پوشه ذخیره فایل‌های گوشی: {0}'}" FontSize="11" Foreground="#94A3B8"/>
+              </StackPanel>
+            </Border>
+            <Border IsVisible="{Binding IsSettingsTab1}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+              <TextBlock Text="موتور استریم فعال: scrcpy v5.2 (--vd-desktop-mode + --push-target + محافظ قفل صفحه اندروید ۱۶/۱۷)" FontSize="12" Foreground="#4ADE80" TextWrapping="Wrap"/>
+            </Border>
+            <Border IsVisible="{Binding IsSettingsTab2}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding ActiveEqSummary}" FontSize="12.5" FontWeight="Bold" Foreground="White"/>
+                <CheckBox Content="WASAPI Exclusive Bit-Perfect Output (External DAC)" IsChecked="{Binding WasapiExclusiveBitPerfect}"/>
+              </StackPanel>
+            </Border>
+            <Border IsVisible="{Binding IsSettingsTab3}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+              <Button Classes="lumina-primary" Content="🎯 اجرای ویزارد کالیبراسیون ۵ نقطه‌ای" Command="{Binding StartFivePointCalibrationCommand}"/>
+            </Border>
+            <Border IsVisible="{Binding IsSettingsTab4}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+              <StackPanel Spacing="6">
+                <TextBlock Text="SyncFrame Secure v2: Hardware AES-256-GCM + AAD + 6-Digit SAS Trust Pinning" FontSize="12.5" FontWeight="Bold" Foreground="#4ADE80"/>
+                <TextBlock Text="ضدآنتی‌ویروس: بدون کپی در %TEMP%، بدون PowerShell مخفی، دارای app.manifest رسمی asInvoker و تایید SHA-256." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+                <TextBlock Text="Dual License: GNU AGPLv3 / Commercial (LICENSE, NOTICE, TRADEMARK.md)" FontSize="11" Foreground="#94A3B8"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- BUG REPORTER -->
+          <StackPanel IsVisible="{Binding IsModalBugReport}" Spacing="8">
+            <TextBlock Text="گزارش تشخیصی ایمن (بدون IP و اطلاعات شخصی):" FontSize="12" Foreground="#CBD5E1"/>
+            <TextBox Text="{Binding BugReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" Height="220" FlowDirection="LeftToRight" FontFamily="Consolas, Segoe UI" FontSize="11.5"/>
+          </StackPanel>
+
+          <!-- SAFE UPDATE HUB -->
+          <StackPanel IsVisible="{Binding IsModalUpdater}" Spacing="10">
+            <TextBlock Text="مرکز آپدیت ایمن SyncFrame (بدون هشدار آنتی‌ویروس)" FontSize="14" FontWeight="Bold" Foreground="White"/>
+            <TextBlock Text="تمام بسته‌های جدید به‌صورت پرتابل در %LocalAppData%\SyncFrame\updates با چک‌سام SHA256SUMS.txt اعتبارسنجی می‌شوند." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+            <Button Classes="lumina-primary" Content="مشاهده آخرین انتشارها در GitHub Releases ↗" Command="{Binding OpenGitHubRepoCommand}"/>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </StackPanel>
+  </Border>
+</Window>

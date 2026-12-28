@@ -1,0 +1,267 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SyncFrame.Desktop.ViewModels"
+        xmlns:core="using:SyncFrame.Core"
+        x:Class="SyncFrame.Desktop.Views.DexWorkspaceWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="SyncFrame Lumina DeX Workspace"
+        WindowState="Maximized"
+        SystemDecorations="None"
+        Background="#040507"
+        FlowDirection="{Binding UiFlowDirection}">
+
+  <Grid>
+    <!-- LAYER 0: 100% RAZOR-SHARP BESPOKE DARK-GLASS WALLPAPER (NEVER BLURRED FULL-SCREEN!) -->
+    <Image Source="{Binding ActiveWallpaperBitmap}" Stretch="UniformToFill" IsVisible="{Binding !PureBlackAmoled}"/>
+    <Border Background="#000000" IsVisible="{Binding PureBlackAmoled}"/>
+    <Border Background="#22000000" IsHitTestVisible="False"/>
+
+    <!-- LAYER 1: HARMONIOUS LUMINA DESKTOP CANVAS -->
+    <Grid Margin="22,22,22,82" ColumnDefinitions="200,*,316" ColumnSpacing="18" FlowDirection="LeftToRight">
+
+      <!-- Left 2x4 Desktop App Icon Rail -->
+      <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Top">
+        <Button Classes="dex-icon-tile" Command="{Binding LaunchMirrorCommand}">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#3438BDF8" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="📱" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="Mirror" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding OpenToolModalCommand}" CommandParameter="Audio">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#348B5CF6" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="🎧" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="Audio" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding OpenToolModalCommand}" CommandParameter="Files">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#340EA5E9" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="📁" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="Files" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding OpenToolModalCommand}" CommandParameter="MirrorWebcam">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#3410B981" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="📷" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="Webcam" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding OpenToolModalCommand}" CommandParameter="Magic">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#34A855F7" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="🎯" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="5-Pt Mouse" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding OpenToolModalCommand}" CommandParameter="Settings">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#3464748B" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="⚙" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="Settings" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding ToggleDexSheetCommand}" CommandParameter="Wallpapers">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#34EC4899" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="🖼" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="Wallpapers" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="dex-icon-tile" Command="{Binding ToggleDexSheetCommand}" CommandParameter="SuperHub">
+          <StackPanel Spacing="5" HorizontalAlignment="Center">
+            <Border Width="46" Height="46" CornerRadius="14" Background="#34F59E0B" BorderBrush="#55FFFFFF" BorderThickness="1"><TextBlock Text="📦" FontSize="21" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <TextBlock Text="SuperHub" FontSize="11" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+
+      <!-- Top-Center Unified Lumina Omni-Search Pill -->
+      <Border Grid.Column="1" Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
+              Height="46" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Top" Padding="7,0">
+        <Grid ColumnDefinitions="Auto,8,*,6,Auto">
+          <Button Grid.Column="0" Classes="lumina-pill" Content="{Binding OmniSearchEngineLabel}" Command="{Binding CycleOmniEngineCommand}" Padding="11,5" FontSize="11.5"/>
+          <TextBox Grid.Column="2" Text="{Binding OmniSearchQuery}" PlaceholderText="Search Google or ask AI..." Background="Transparent" BorderThickness="0" VerticalAlignment="Center"/>
+          <Button Grid.Column="4" Classes="lumina-icon" Content="⌕" Command="{Binding RunOmniSearchCommand}"/>
+        </Grid>
+      </Border>
+
+      <!-- Right Flank Floating Glass Widgets -->
+      <StackPanel Grid.Column="2" Spacing="12" VerticalAlignment="Top">
+        <!-- Clock & Battery Dual Glass Widget -->
+        <Grid ColumnDefinitions="*,10,*">
+          <Border Grid.Column="0" Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" CornerRadius="22" Padding="14">
+            <StackPanel HorizontalAlignment="Center" Spacing="2">
+              <TextBlock Text="{Binding LiveClockTime}" FontSize="26" FontWeight="ExtraBold" Foreground="White" HorizontalAlignment="Center"/>
+              <TextBlock Text="{Binding LiveClockDate}" FontSize="10.5" Foreground="#9FB0CB" HorizontalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="2" Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" CornerRadius="22" Padding="14">
+            <StackPanel HorizontalAlignment="Center" Spacing="2">
+              <TextBlock Text="{Binding PhoneBatteryLevel, StringFormat='{}{0}%'}" FontSize="24" FontWeight="ExtraBold" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+              <TextBlock Text="{Binding PhoneTempText}" FontSize="10.5" Foreground="#9FB0CB" HorizontalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Wide Live Music & Lyrics Glass Widget -->
+        <Border Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" CornerRadius="22" Padding="14">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="{Binding NowPlayingTitle}" FontSize="13.5" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding ActiveEqSummary}" FontSize="10.2" Foreground="#9FB0CB" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="lumina-icon" Content="🎧" Command="{Binding OpenToolModalCommand}" CommandParameter="Audio"/>
+            </Grid>
+            <TextBlock Text="{Binding ActiveLyricPrimary}" FontSize="11.2" FontWeight="SemiBold" Foreground="#38BDF8" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </Border>
+
+        <!-- Compact To-Do & Focus Timer Widget -->
+        <Border Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" CornerRadius="22" Padding="14">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="To-Do &amp; Focus" FontSize="12.5" FontWeight="Bold" Foreground="#4ADE80"/>
+              <TextBlock Grid.Column="1" Text="{Binding FocusTimerLabel}" FontSize="12.5" FontWeight="ExtraBold" Foreground="#38BDF8"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,6,Auto">
+              <TextBox Grid.Column="0" Text="{Binding TodoDraft}" PlaceholderText="New task..." CornerRadius="10"/>
+              <Button Grid.Column="2" Classes="lumina-icon" Content="+" Command="{Binding AddTodoItemCommand}"/>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding TodoItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding, StringFormat='• {0}'}" FontSize="11.2" Foreground="#CBD5E1" Margin="2,1.5"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+
+    <!-- LAYER 2: IN-WINDOW MORPHING GLASS SHEET (Apps / Wallpapers / Quick Settings / SuperHub) -->
+    <Border IsVisible="{Binding HasOpenDexSheet}"
+            Classes="lumina-capsule" Background="#E00A0E1B" BorderBrush="{Binding CardBorderBrush}"
+            CornerRadius="22" Padding="16" Width="400" MaxHeight="440"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,76">
+      <ScrollViewer>
+        <StackPanel Spacing="10">
+          <!-- Wallpapers Sheet -->
+          <StackPanel IsVisible="{Binding IsSheetWallpapers}" Spacing="10">
+            <TextBlock Text="🖼 Lumina Dark-Glass Wallpaper Studio" FontSize="14" FontWeight="Bold" Foreground="White"/>
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="lumina-pill" Content="Logo Glass" Margin="0,0,6,6" Command="{Binding SelectWallpaperCommand}" CommandParameter="dex_wp_logo.png"/>
+              <Button Classes="lumina-pill" Content="Crystal Rose" Margin="0,0,6,6" Command="{Binding SelectWallpaperCommand}" CommandParameter="dex_wp_rose.jpg"/>
+              <Button Classes="lumina-pill" Content="Crystal Wings" Margin="0,0,6,6" Command="{Binding SelectWallpaperCommand}" CommandParameter="dex_wp_feather.jpg"/>
+              <Button Classes="lumina-pill" Content="Crystal Owl" Margin="0,0,6,6" Command="{Binding SelectWallpaperCommand}" CommandParameter="dex_wp_owl.jpg"/>
+            </WrapPanel>
+            <Button Classes="lumina-pill" Content="🌑 Toggle Pure Black AMOLED (#000000)" Command="{Binding TogglePureBlackAmoledCommand}"/>
+          </StackPanel>
+
+          <!-- Quick Settings Sheet -->
+          <StackPanel IsVisible="{Binding IsSheetQuickSettings}" Spacing="10">
+            <TextBlock Text="⚙ DeX Quick Settings &amp; Workspace Profiles" FontSize="14" FontWeight="Bold" Foreground="White"/>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="lumina-pill" Content="💼 Work" Command="{Binding ApplyWorkspaceProfileCommand}" CommandParameter="Work"/>
+              <Button Classes="lumina-pill" Content="🎮 Gaming" Command="{Binding ApplyWorkspaceProfileCommand}" CommandParameter="Gaming"/>
+              <Button Classes="lumina-pill" Content="🎵 Media" Command="{Binding ApplyWorkspaceProfileCommand}" CommandParameter="Media"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="lumina-pill" Content="Frosty Glass" Command="{Binding SelectSkinCommand}" CommandParameter="Glass"/>
+              <Button Classes="lumina-pill" Content="Material 3" Command="{Binding SelectSkinCommand}" CommandParameter="Material"/>
+              <Button Classes="lumina-pill" Content="Pure Black" Command="{Binding TogglePureBlackAmoledCommand}"/>
+            </StackPanel>
+            <Button Classes="lumina-primary" Content="🎯 Start 5-Point Air-Mouse Calibration" Command="{Binding StartFivePointCalibrationCommand}"/>
+          </StackPanel>
+
+          <!-- SuperHub Sheet -->
+          <StackPanel IsVisible="{Binding IsSheetSuperHub}" Spacing="8">
+            <TextBlock Text="📦 Lumina SuperHub 2.0 &amp; Action Chips" FontSize="14" FontWeight="Bold" Foreground="White"/>
+            <Grid ColumnDefinitions="*,6,Auto">
+              <TextBox Grid.Column="0" Text="{Binding SuperHubDraft}" PlaceholderText="Pin note, URL or OTP..."/>
+              <Button Grid.Column="2" Classes="lumina-primary" Content="+" Command="{Binding AddSuperHubItemCommand}"/>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding SuperHubItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="core:SuperHubItem">
+                  <Border Background="#18FFFFFF" CornerRadius="10" Padding="9,6" Margin="0,0,0,4">
+                    <TextBlock Text="{Binding Title}" FontSize="11.5" Foreground="White"/>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Apps Sheet -->
+          <StackPanel IsVisible="{Binding IsSheetApps}" Spacing="10">
+            <TextBlock Text="⊞ Launch Android DeX &amp; Bridge Tools" FontSize="14" FontWeight="Bold" Foreground="White"/>
+            <Button Classes="lumina-primary" Content="🖥 Launch scrcpy v5.2 Android DeX Window" HorizontalAlignment="Stretch" Command="{Binding LaunchDexScrcpyCommand}"/>
+            <Button Classes="lumina-pill" Content="🎵 Start Wi-Fi Lossless Audio Bridge" HorizontalAlignment="Stretch" Command="{Binding LaunchAudioBridgeCommand}"/>
+            <Button Classes="lumina-pill" Content="⏹ Stop Active scrcpy Process" HorizontalAlignment="Stretch" Command="{Binding StopScrcpyCommand}"/>
+          </StackPanel>
+
+          <Button Classes="lumina-pill" Content="Close" HorizontalAlignment="Right" Command="{Binding CloseDexSheetCommand}"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <!-- LAYER 3: 3 SEPARATE FLOATING FROSTED GLASS CAPSULES (SIGNATURE SYNCFRAME DOCK!) -->
+    <Grid VerticalAlignment="Bottom" Margin="16,0,16,14" ColumnDefinitions="Auto,*,Auto" FlowDirection="LeftToRight">
+      <!-- Capsule 1 (Left) -->
+      <Border Grid.Column="0" Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" Height="48" Padding="7,0">
+        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <Button Classes="lumina-primary" Content="⊞ Apps" Padding="13,6" Command="{Binding ToggleDexSheetCommand}" CommandParameter="Apps"/>
+          <Button Classes="lumina-icon" Content="🖼" ToolTip.Tip="Wallpapers" Command="{Binding ToggleDexSheetCommand}" CommandParameter="Wallpapers"/>
+          <Button Classes="lumina-icon" Content="📁" ToolTip.Tip="Files" Command="{Binding OpenToolModalCommand}" CommandParameter="Files"/>
+          <Button Classes="lumina-icon" Content="🎧" ToolTip.Tip="Audio Studio" Command="{Binding OpenToolModalCommand}" CommandParameter="Audio"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Capsule 2 (Center Omnipotent Dynamic Island) -->
+      <Border Grid.Column="1" Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}"
+              Height="48" HorizontalAlignment="Center" MinWidth="320" Padding="14,0">
+        <Grid ColumnDefinitions="Auto,10,*,10,Auto">
+          <Border Grid.Column="0" Width="28" Height="28" CornerRadius="14" Background="#2838BDF8"><TextBlock Text="✦" Foreground="#38BDF8" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ConnectionBadge}" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
+            <TextBlock Text="{Binding SixDigitSas, StringFormat='Secure v2 • SAS: {0} • Space = Screen'}" FontSize="9.8" Foreground="#9FB0CB"/>
+          </StackPanel>
+          <Button Grid.Column="4" Classes="lumina-pill" Content="SuperHub" FontSize="10.5" Padding="9,4" Command="{Binding ToggleDexSheetCommand}" CommandParameter="SuperHub"/>
+        </Grid>
+      </Border>
+
+      <!-- Capsule 3 (Right System Tray & Exit DeX) -->
+      <Border Grid.Column="2" Classes="lumina-capsule" Background="{Binding CapsuleSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" Height="48" Padding="8,0">
+        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <Button Classes="lumina-icon" Content="🛡" ToolTip.Tip="Privacy Shield (Ctrl+Alt+P)" Command="{Binding TogglePrivacyShieldCommand}"/>
+          <Button Classes="lumina-icon" Content="⚙" ToolTip.Tip="Quick Settings" Command="{Binding ToggleDexSheetCommand}" CommandParameter="QuickSettings"/>
+          <StackPanel VerticalAlignment="Center" Margin="4,0">
+            <TextBlock Text="{Binding LiveClockTime}" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
+            <TextBlock Text="{Binding LiveClockDate}" FontSize="9.2" Foreground="#9FB0CB"/>
+          </StackPanel>
+          <Button Classes="lumina-icon" Content="✕" Foreground="#FB7185" ToolTip.Tip="Exit DeX to Launcher" Click="OnCloseDexClick"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- 5-POINT CALIBRATION OVERLAY -->
+    <Border IsVisible="{Binding CalibrationOverlayVisible}" Background="#EB030509">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Width="460">
+        <Border Width="22" Height="22" CornerRadius="11" Background="#EF4444" BorderBrush="White" BorderThickness="2" HorizontalAlignment="Center"/>
+        <TextBlock Text="5-Point Gravity-Leveled Calibration" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
+        <TextBlock Text="{Binding CalibrationPositionBadge}" FontSize="13" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+        <TextBlock Text="{Binding CalibrationInstruction}" FontSize="12.5" Foreground="#38BDF8" TextWrapping="Wrap" TextAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
+          <Button Classes="lumina-primary" Content="Capture Point (Space)" Command="{Binding CaptureCurrentCalibrationPointCommand}"/>
+          <Button Classes="lumina-pill" Content="Cancel (Esc)" Command="{Binding CancelFivePointCalibrationCommand}"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- PRIVACY SHIELD VEIL (Ctrl+Alt+P) -->
+    <Border IsVisible="{Binding PrivacyShieldActive}" Background="#F504060A">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+        <TextBlock Text="🛡 SyncFrame Privacy Shield Active" FontSize="21" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
+        <TextBlock Text="Workspace &amp; notifications masked — press Ctrl+Alt+P or click below to resume." FontSize="12.5" Foreground="#94A3B8" HorizontalAlignment="Center"/>
+        <Button Classes="lumina-primary" Content="Disable Privacy Shield" HorizontalAlignment="Center" Command="{Binding TogglePrivacyShieldCommand}"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

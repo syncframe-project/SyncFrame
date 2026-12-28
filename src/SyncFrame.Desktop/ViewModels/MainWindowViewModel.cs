@@ -17,7 +17,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IPlatformInputInjector _inputInjector;
     private readonly IPlatformSystemService _systemService;
     private readonly IPlatformAudioMixer _audioMixer;
+    private readonly AdbProcessManager _adbMgr;
     private readonly WindowsScrcpyHost _scrcpyHost;
+    private UpdateCheckResult? _latestUpdate;
     private readonly CompanionBridgeServer _bridgeServer;
     private readonly ChunkedTransferEngine _transferEngine;
     private readonly ScrcpyCapabilities _scrcpyCaps = new();
@@ -43,7 +45,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _connectionTargetInput = "";
     [ObservableProperty] private string _selectedDeviceSerial = "";
     [ObservableProperty] private string _healthDoctorSummary = "پزشک اتصال: گوشی را با کابل وصل کن یا QR کد را اسکن کن تا وضعیت اندروید ۱۷ و HyperOS بررسی شود.";
-    [ObservableProperty] private string _updateStatusLabel = "✓ به‌روز (v0.5.1)";
+    [ObservableProperty] private string _updateStatusLabel = "در حال بررسی آپدیت...";
+    [ObservableProperty] private bool _updateAvailable;
+    [ObservableProperty] private bool _isDownloadingBinaries;
+    [ObservableProperty] private int _binaryDownloadPercent;
+    [ObservableProperty] private string _binaryDownloadStatus = "";
+    [ObservableProperty] private bool _isApplyingUpdate;
+    [ObservableProperty] private int _updateDownloadPercent;
+    [ObservableProperty] private string _updateDetailStatus = "می‌توانی فایل SyncFrame_vX.Y.Z.zip را مستقیم روی پنجره لانچر بیندازی یا از گیت‌هاب آپدیت کنی.";
+    [ObservableProperty] private string _localLanIp = "127.0.0.1";
+    public bool NeedsScrcpyBinaries => !HasScrcpyBinaries;
+
+    partial void OnHasScrcpyBinariesChanged(bool value) => OnPropertyChanged(nameof(NeedsScrcpyBinaries));
 
     // Real Asset Bitmaps (Logo + 4 Bespoke Dark-Glass Wallpapers!)
     [ObservableProperty] private Bitmap? _logoBitmap;
@@ -236,16 +249,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _inputInjector = new WindowsInputInjector();
         _systemService = new WindowsSystemService();
         _audioMixer = new WindowsWasapiMixer();
+        Core = new EventDrivenCoreEngine("#38BDF8");
+        _adbMgr = new AdbProcessManager(Core.Adb);
         _scrcpyHost = new WindowsScrcpyHost(_jobGuard);
         _bridgeServer = new CompanionBridgeServer(27189);
 
         string appRoot = WindowsScrcpyHost.ResolveAppRoot(AppContext.BaseDirectory);
         _assetsDir = Path.Combine(appRoot, "app", "assets");
         SharedFilesSaveFolder = _systemService.GetDownloadsDirectory();
-        HasScrcpyBinaries = _scrcpyHost.HasBinaries;
+        HasScrcpyBinaries = _adbMgr.HasRequiredBinaries;
         _transferEngine = new ChunkedTransferEngine(SharedFilesSaveFolder, ChunkedTransferEngine.DefaultDataPort);
-
-        Core = new EventDrivenCoreEngine("#38BDF8");
         Core.AttachBridgeAndTransfer(_bridgeServer, _transferEngine);
         Core.LockPcRequested += () => _systemService.LockWorkstation();
         Core.StateChanged += OnCoreStateChanged;
@@ -278,9 +291,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _clockTimer.Start();
         }
 
-        var ticket = QrCodeEncoder.CreateDirectPairingTicket("127.0.0.1", _bridgeServer.LocalFingerprint, 27189, 27190);
+        LocalLanIp = AdbProcessManager.GetLocalLanIpv4Address();
+        var ticket = QrCodeEncoder.CreateDirectPairingTicket(LocalLanIp, _bridgeServer.LocalFingerprint, 27189, 27190);
         PairingQrUri = ticket.QrPayload;
         SixDigitSas = ticket.SixDigitSas;
+
+        if (startNetworkListeners)
+        {
+            _ = StartupAutoTasksAsync();
+        }
 
         LoadAssetBitmaps();
         ApplyThemeBrushes();
@@ -402,44 +421,241 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try { Process.Start(new ProcessStartInfo("https://github.com/syncframe-project/SyncFrame") { UseShellExecute = true }); } catch { }
     }
 
-    [RelayCommand]
-    public async Task ScanDevicesAsync()
+    private async Task StartupAutoTasksAsync()
     {
-        StatusBanner = IsFa ? "در حال اسکن ADB مستقیم و شبکه محلی..." : "Scanning Direct ADB (5037) & mDNS...";
-        var found = await Core.Adb.QueryDevicesAsync();
-        Devices.Clear();
-        foreach (var d in found) Devices.Add(d);
-
-        var best = ConnectionSupervisor.SelectBestDevice(found, string.IsNullOrWhiteSpace(ConnectionTargetInput) ? SelectedDeviceSerial : ConnectionTargetInput.Trim());
-        if (best is not null)
+        try
         {
-            SelectedDeviceSerial = best.Serial;
-            ConnectionTargetInput = best.Serial;
-            Core.SetTargetDevice(best.Serial);
-            Core.ConfigSync.RegisterOrUpdateMeshDevice(best.Serial, best.Model, best.Serial);
-            StatusBanner = IsFa ? $"✓ متصل به {best.Model} ({best.Serial})" : $"✓ Selected {best.Model} ({best.Serial})";
-            var diag = ConnectionSupervisor.DiagnoseConnection(best.Model, 37, false, true, true, false);
-            HealthDoctorSummary = diag.ReadyForDeX ? $"✓ {best.Model} — ADB & scrcpy 5.2 Ready" : string.Join(" | ", diag.ActionHints);
+            // 1. Auto-download official scrcpy + adb silently if missing!
+            if (!_adbMgr.HasRequiredBinaries)
+            {
+                await DownloadOfficialBinariesAsync();
+            }
+            else
+            {
+                await ScanDevicesAsync();
+            }
+
+            // 2. Non-blocking GitHub Releases check for SyncFrame_vX.Y.Z.zip & SyncFrameLink.apk
+            await CheckGitHubUpdatesAsync();
+        }
+        catch { }
+    }
+
+    [RelayCommand]
+    public async Task DownloadOfficialBinariesAsync()
+    {
+        if (IsDownloadingBinaries) return;
+        IsDownloadingBinaries = true;
+        BinaryDownloadPercent = 5;
+        BinaryDownloadStatus = IsFa ? "در حال دانلود خودکار آخرین نسخه رسمی scrcpy + adb..." : "Downloading official scrcpy + adb...";
+        StatusBanner = BinaryDownloadStatus;
+        try
+        {
+            var prog = new Progress<(int Percent, string Status)>(p =>
+            {
+                BinaryDownloadPercent = p.Percent;
+                BinaryDownloadStatus = p.Status;
+                StatusBanner = p.Status;
+            });
+            var (ok, msg) = await BinaryInstaller.DownloadAndInstallOfficialScrcpyAsync(_adbMgr.BinDir, prog);
+            _adbMgr.RefreshBinaryPaths();
+            HasScrcpyBinaries = _adbMgr.HasRequiredBinaries;
+            BinaryDownloadStatus = msg;
+            StatusBanner = ok ? (IsFa ? "✓ scrcpy و adb با موفقیت نصب شدند! در حال اسکن گوشی..." : "✓ scrcpy & adb installed! Scanning devices...") : msg;
+            if (ok) await ScanDevicesAsync();
+        }
+        finally
+        {
+            IsDownloadingBinaries = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task CheckGitHubUpdatesAsync()
+    {
+        UpdateStatusLabel = IsFa ? "بررسی آپدیت..." : "Checking...";
+        var res = await UpdateCheckService.CheckLatestAsync("v0.5.1");
+        _latestUpdate = res;
+        if (res.Checked && res.UpdateAvailable)
+        {
+            UpdateAvailable = true;
+            UpdateStatusLabel = (IsFa ? "⬇ آپدیت جدید: " : "⬇ Update: ") + res.LatestVersion;
+            UpdateDetailStatus = $"{res.LatestVersion} ({res.ZipAssetName}) آماده دانلود و نصب خودکار است!";
+        }
+        else if (res.Checked)
+        {
+            UpdateAvailable = false;
+            UpdateStatusLabel = IsFa ? "✓ به‌روز (v0.5.1)" : "✓ Up to date (v0.5.1)";
+            UpdateDetailStatus = IsFa ? "شما آخرین نسخه (v0.5.1) را دارید. می‌توانید فایل ZIP محلی را روی لانچر بیندازید." : "You are on the latest release (v0.5.1). Drop any local ZIP onto Launcher to update.";
         }
         else
         {
-            StatusBanner = IsFa ? "گوشی پیدا نشد — روی «راهنمای اتصال اولیه» بزن یا QR را اسکن کن." : "No device detected — open Connection Guide or scan QR.";
+            UpdateStatusLabel = IsFa ? "GitHub Releases ↗" : "Releases ↗";
+        }
+    }
+
+    [RelayCommand]
+    public async Task ApplyOnlineGitHubUpdateAsync()
+    {
+        if (IsApplyingUpdate) return;
+        if (_latestUpdate is null || !_latestUpdate.CanSelfUpdate)
+        {
+            await CheckGitHubUpdatesAsync();
+            if (_latestUpdate is null || !_latestUpdate.CanSelfUpdate)
+            {
+                OpenGitHubRepo();
+                return;
+            }
+        }
+
+        IsApplyingUpdate = true;
+        try
+        {
+            string safeDir = SafeUpdateVerifier.ResolveSafeUpdatesDirectory();
+            Directory.CreateDirectory(safeDir);
+
+            // Auto-download SyncFrameLink.apk into app\bin\ if attached to the GitHub release!
+            if (!string.IsNullOrWhiteSpace(_latestUpdate.ApkDownloadUrl))
+            {
+                UpdateDetailStatus = IsFa ? "در حال دریافت SyncFrameLink.apk جدید برای گوشی..." : "Downloading updated SyncFrameLink.apk...";
+                await UpdateCheckService.DownloadFileWithProgressAsync(_latestUpdate.ApkDownloadUrl, Path.Combine(_adbMgr.BinDir, "SyncFrameLink.apk"));
+            }
+
+            string localZip = Path.Combine(safeDir, string.IsNullOrWhiteSpace(_latestUpdate.ZipAssetName) ? $"SyncFrame_{_latestUpdate.LatestVersion}.zip" : _latestUpdate.ZipAssetName);
+            var prog = new Progress<(int Percent, string Status)>(p =>
+            {
+                UpdateDownloadPercent = p.Percent;
+                UpdateDetailStatus = p.Status;
+                StatusBanner = p.Status;
+            });
+            bool dlOk = await UpdateCheckService.DownloadFileWithProgressAsync(_latestUpdate.ZipDownloadUrl, localZip, prog);
+            if (!dlOk)
+            {
+                UpdateDetailStatus = IsFa ? "خطا در دانلود بسته آپدیت از گیت‌هاب." : "Failed to download release ZIP from GitHub.";
+                return;
+            }
+            await ApplyLocalZipUpdateAsync(localZip);
+        }
+        finally
+        {
+            IsApplyingUpdate = false;
+        }
+    }
+
+    public async Task ApplyLocalZipUpdateAsync(string localZipPath)
+    {
+        if (string.IsNullOrWhiteSpace(localZipPath) || !File.Exists(localZipPath)) return;
+        UpdateDetailStatus = IsFa ? "در حال بررسی و آماده‌سازی فایل ZIP در مسیر ایمن..." : "Inspecting & staging ZIP safely...";
+        StatusBanner = UpdateDetailStatus;
+        try
+        {
+            var plan = await Task.Run(() => SafeUpdateVerifier.StageAndInspectZip(localZipPath));
+            if (!plan.Valid)
+            {
+                UpdateDetailStatus = plan.Error;
+                StatusBanner = plan.Error;
+                return;
+            }
+
+            string installRoot = WindowsScrcpyHost.ResolveAppRoot(AppContext.BaseDirectory);
+            string curExe = Environment.ProcessPath ?? Path.Combine(installRoot, "SyncFrame.exe");
+            string safeHelperExe = Path.Combine(plan.StagingDir, "SyncFrame.exe");
+
+            // Copy current runtime strictly inside LocalAppData SyncFrame updates (NEVER TEMP!)
+            if (File.Exists(curExe))
+            {
+                File.Copy(curExe, safeHelperExe, overwrite: true);
+                foreach (string dll in Directory.GetFiles(Path.GetDirectoryName(curExe) ?? installRoot, "*.dll"))
+                {
+                    string dName = Path.GetFileName(dll);
+                    if (dName.StartsWith("SyncFrame", StringComparison.OrdinalIgnoreCase) || dName.StartsWith("lib", StringComparison.OrdinalIgnoreCase) || dName.StartsWith("av_", StringComparison.OrdinalIgnoreCase))
+                        File.Copy(dll, Path.Combine(plan.StagingDir, dName), overwrite: true);
+                }
+                int pid = Environment.ProcessId;
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = safeHelperExe,
+                    Arguments = $"--apply-update {pid} \"{plan.PayloadRoot}\" \"{installRoot}\" \"{plan.Kind}\"",
+                    WorkingDirectory = plan.StagingDir,
+                    UseShellExecute = false
+                });
+                UpdateDetailStatus = IsFa ? "✓ در حال اعمال آپدیت و راه‌اندازی مجدد SyncFrame..." : "✓ Applying update & restarting SyncFrame...";
+                StatusBanner = UpdateDetailStatus;
+                await Task.Delay(350);
+                Environment.Exit(0);
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateDetailStatus = ex.Message;
+            StatusBanner = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    public async Task ScanDevicesAsync()
+    {
+        if (!_adbMgr.HasRequiredBinaries)
+        {
+            StatusBanner = IsFa ? "باینری‌های scrcpy/adb نصب نیستند — روی دکمه دانلود خودکار بزن." : "scrcpy/adb missing — click Auto-Download.";
+            return;
+        }
+
+        StatusBanner = IsFa ? "در حال راه‌اندازی ADB و اتصال به گوشی..." : "Starting ADB server & connecting to phone...";
+        var conn = await _adbMgr.ConnectTargetAsync(ConnectionTargetInput);
+        var found = await _adbMgr.ScanOnlineDevicesAsync();
+        Devices.Clear();
+        foreach (var d in found) Devices.Add(d);
+
+        if (conn.Success && !string.IsNullOrWhiteSpace(conn.ResolvedTarget))
+        {
+            SelectedDeviceSerial = conn.ResolvedTarget;
+            ConnectionTargetInput = conn.ResolvedTarget;
+            Core.SetTargetDevice(conn.ResolvedTarget);
+            string model = found.FirstOrDefault(d => d.Serial == conn.ResolvedTarget)?.Model ?? conn.ResolvedTarget;
+            Core.ConfigSync.RegisterOrUpdateMeshDevice(conn.ResolvedTarget, model, conn.ResolvedTarget);
+
+            // Establish adb reverse (27189 & 27190), auto-update SyncFrameLink.apk if outdated & wake phone companion!
+            var wake = await _adbMgr.SetupReverseTunnelsAndWakeCompanionAsync(conn.ResolvedTarget, allowAutoUpdateApk: true);
+            StatusBanner = $"✓ {model} • {wake.StatusMessage}";
+            HealthDoctorSummary = $"✓ {model} ({conn.ResolvedTarget}) • Tunnels={(wake.TunnelsReady ? "OK" : "Retry")} • {wake.StatusMessage}";
+        }
+        else
+        {
+            StatusBanner = IsFa ? $"اتصال برقرار نشد: {conn.Message}" : conn.Message;
         }
         RefreshPcTelemetry();
+    }
+
+    [RelayCommand]
+    public async Task PairWirelessDeviceAsync()
+    {
+        WizardStatusText = IsFa ? "در حال جفت‌سازی بی‌سیم Android 11–17..." : "Pairing via Android Wireless Debugging...";
+        var (ok, msg) = await _adbMgr.PairWirelessAsync(ManualPairAddr, ManualPairCode);
+        WizardStatusText = ok ? $"✓ {msg}" : $"⚠ {msg}";
+        if (ok) await ScanDevicesAsync();
     }
 
     [RelayCommand]
     public async Task RunUsbToWifiEnableAsync()
     {
         WizardStatusText = IsFa ? "در حال فعال‌سازی حالت بی‌سیم روی پورت 5555..." : "Enabling ADB TCP/IP on port 5555...";
-        await ScanDevicesAsync();
-        if (string.IsNullOrWhiteSpace(SelectedDeviceSerial))
+        var devs = await _adbMgr.ScanOnlineDevicesAsync();
+        var usb = devs.FirstOrDefault(d => !d.IsTcpIp && d.State == "device");
+        if (usb is null)
         {
-            WizardStatusText = IsFa ? "ابتدا گوشی را با کابل USB وصل کن و USB Debugging را تایید کن." : "Connect phone via USB cable and approve USB Debugging first.";
+            WizardStatusText = IsFa ? "ابتدا گوشی را با کابل USB وصل کن و پیام USB Debugging را تایید کن." : "Connect your phone via USB cable and approve USB Debugging first.";
             return;
         }
-        var (ok, outTxt) = await Core.Adb.ShellAsync(SelectedDeviceSerial, "ip route | grep wlan0");
-        WizardStatusText = ok ? (IsFa ? "✓ آماده اتصال بی‌سیم! کابل را جدا کن و آدرس IP را وارد کن." : "✓ Ready for Wi-Fi! " + outTxt.Trim()) : outTxt;
+        var (ok, ep, msg) = await _adbMgr.EnableUsbToWifiAsync(usb.Serial, 5555);
+        if (ok && !string.IsNullOrEmpty(ep))
+        {
+            ConnectionTargetInput = ep;
+            SelectedDeviceSerial = ep;
+            await _adbMgr.SetupReverseTunnelsAndWakeCompanionAsync(ep, allowAutoUpdateApk: true);
+        }
+        WizardStatusText = msg;
+        StatusBanner = msg;
     }
 
     [RelayCommand]

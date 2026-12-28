@@ -8,9 +8,10 @@
         Width="528" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterScreen"
-        SystemDecorations="None"
+        WindowDecorations="None"
         TransparencyLevelHint="AcrylicBlur, Mica, Blur, None"
         Background="Transparent"
+        DragDrop.AllowDrop="True"
         FlowDirection="{Binding UiFlowDirection}">
 
   <Border Background="{Binding RootSurfaceBrush}"
@@ -47,6 +48,18 @@
           <Button Classes="lumina-icon" Content="✕" Foreground="#FB7185" ToolTip.Tip="Close" Click="OnCloseClick"/>
         </StackPanel>
       </Grid>
+
+      <!-- AUTO-DOWNLOAD SCRCPY + ADB BAR (Shown automatically if app/bin is empty!) -->
+      <Border IsVisible="{Binding NeedsScrcpyBinaries}" Background="#26F59E0B" BorderBrush="#88F59E0B" BorderThickness="1" CornerRadius="16" Padding="12,9">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,8,Auto">
+            <TextBlock Grid.Column="0" Text="فایل‌های رسمی scrcpy 5.2 و adb در app\bin یافت نشدند." FontSize="11.2" FontWeight="SemiBold" Foreground="#FEF3C7" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <Button Grid.Column="2" Classes="lumina-primary" Content="⬇ دانلود خودکار" Padding="11,5" Command="{Binding DownloadOfficialBinariesCommand}"/>
+          </Grid>
+          <ProgressBar IsVisible="{Binding IsDownloadingBinaries}" Minimum="0" Maximum="100" Value="{Binding BinaryDownloadPercent}" Height="5" CornerRadius="3"/>
+          <TextBlock IsVisible="{Binding IsDownloadingBinaries}" Text="{Binding BinaryDownloadStatus}" FontSize="10" Foreground="#FDE68A"/>
+        </StackPanel>
+      </Border>
 
       <!-- 2. LUMINA CONNECTION DECK + FIRST-TIME CONNECTION GUIDE BUTTON -->
       <Border Background="{Binding CardSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1" CornerRadius="18" Padding="12,10">

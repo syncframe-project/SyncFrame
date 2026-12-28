@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using SyncFrame.Desktop.ViewModels;
 
 namespace SyncFrame.Desktop.Views;
@@ -20,6 +21,8 @@ public partial class MainWindow : Window
         };
         DataContextChanged += OnDataContextChanged;
         KeyDown += OnKeyDown;
+        AddHandler(DragDrop.DragOverEvent, OnZipDragOver);
+        AddHandler(DragDrop.DropEvent, OnZipDrop);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -59,6 +62,28 @@ public partial class MainWindow : Window
 
     private void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnZipDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    private async void OnZipDrop(object? sender, DragEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        var files = e.DataTransfer.TryGetFiles();
+        if (files is null) return;
+        foreach (var item in files)
+        {
+            string? path = item.TryGetLocalPath();
+            if (!string.IsNullOrEmpty(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                await vm.ApplyLocalZipUpdateAsync(path);
+                break;
+            }
+        }
+    }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {

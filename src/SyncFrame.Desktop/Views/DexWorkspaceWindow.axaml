@@ -6,7 +6,7 @@
         x:DataType="vm:MainWindowViewModel"
         Title="SyncFrame Lumina DeX Workspace"
         WindowState="Maximized"
-        SystemDecorations="None"
+        WindowDecorations="None"
         Background="#040507"
         FlowDirection="{Binding UiFlowDirection}">
 

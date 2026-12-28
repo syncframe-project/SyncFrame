@@ -50,8 +50,16 @@ public sealed class CompanionBridgeServer : IAsyncDisposable, IDisposable
     {
         if (_listener is not null) return;
         _cts = new CancellationTokenSource();
-        _listener = new TcpListener(IPAddress.Loopback, _requestedPort);
-        _listener.Start();
+        try
+        {
+            _listener = new TcpListener(IPAddress.Any, _requestedPort);
+            _listener.Start();
+        }
+        catch
+        {
+            _listener = new TcpListener(IPAddress.Loopback, _requestedPort);
+            _listener.Start();
+        }
         ListeningPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _acceptTask = AcceptLoopAsync(_cts.Token);
     }

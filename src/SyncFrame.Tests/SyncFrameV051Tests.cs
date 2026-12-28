@@ -393,4 +393,32 @@ public class SyncFrameV051Tests
 
         launcher.Close();
     }
+
+
+    [Fact]
+    public void UpdateCheckService_DetectsDirectSyncFrameZipAndCompanionApkAssetsFromGitHubRelease()
+    {
+        string sampleJson = """{"tag_name":"v0.5.2","html_url":"https://github.com/syncframe-project/SyncFrame/releases/tag/v0.5.2","body":"Stage 2 release","assets":[{"name":"SyncFrame_v0.5.2.zip","browser_download_url":"https://github.com/syncframe-project/SyncFrame/releases/download/v0.5.2/SyncFrame_v0.5.2.zip","size":4100000},{"name":"SyncFrameLink.apk","browser_download_url":"https://github.com/syncframe-project/SyncFrame/releases/download/v0.5.2/SyncFrameLink.apk","size":6200000},{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/syncframe-project/SyncFrame/releases/download/v0.5.2/SHA256SUMS.txt","size":128}]}""";
+        var res = UpdateCheckService.ParseReleaseJson("v0.5.1", sampleJson);
+        Assert.True(res.Checked);
+        Assert.True(res.UpdateAvailable);
+        Assert.True(res.CanSelfUpdate);
+        Assert.Equal("SyncFrame_v0.5.2.zip", res.ZipAssetName);
+        Assert.EndsWith("SyncFrameLink.apk", res.ApkDownloadUrl);
+        Assert.EndsWith("SHA256SUMS.txt", res.ChecksumUrl);
+        Assert.False(UpdateCheckService.IsNewerVersion("v0.5.2", "v0.5.1"));
+    }
+
+    [Fact]
+    public void BinaryInstallerAndAdbProcessManager_ParseOfficialScrcpyUrlAndPhoneWifiHelpers()
+    {
+        string scJson = """{"assets":[{"name":"scrcpy-win64-v5.2.zip","browser_download_url":"https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip"}]}""";
+        Assert.Equal("https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip", BinaryInstaller.ParseOfficialWin64ZipUrl(scJson));
+
+        Assert.Equal("192.168.1.42:5555", AdbProcessManager.NormalizeWifiTarget("192.168.1.42"));
+        Assert.Equal("192.168.1.42:37891", AdbProcessManager.NormalizeWifiTarget("192.168.1.42:37891"));
+        Assert.Equal(39, AdbProcessManager.ParsePackageVersionCode("    versionCode=39 minSdk=24 targetSdk=36"));
+        Assert.Equal("192.168.1.105", AdbProcessManager.ExtractPhoneWifiIpv4("192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.105"));
+        Assert.False(string.IsNullOrWhiteSpace(AdbProcessManager.GetLocalLanIpv4Address()));
+    }
 }

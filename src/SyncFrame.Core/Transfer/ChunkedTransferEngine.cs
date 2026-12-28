@@ -62,8 +62,16 @@ public sealed class ChunkedTransferEngine : IAsyncDisposable, IDisposable
         if (_listener is not null) return;
         Directory.CreateDirectory(_receiveDir);
         _cts = new CancellationTokenSource();
-        _listener = new TcpListener(IPAddress.Loopback, _port);
-        _listener.Start();
+        try
+        {
+            _listener = new TcpListener(IPAddress.Any, _port);
+            _listener.Start();
+        }
+        catch
+        {
+            _listener = new TcpListener(IPAddress.Loopback, _port);
+            _listener.Start();
+        }
         ListeningPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _acceptTask = AcceptLoopAsync(_cts.Token);
     }

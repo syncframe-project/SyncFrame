@@ -7,14 +7,14 @@ dotnet --list-sdks 2>NUL | findstr /B "10." >NUL
 if errorlevel 1 goto :nosdk
 
 echo === [1/3] Restoring NuGet packages (cached after first run) ===
-dotnet restore "%~dp0SyncFrame.sln"
+dotnet restore "%~dp0SyncFrame.sln" -r win-x64
 if errorlevel 1 (
   echo [ERROR] NuGet restore failed. Check internet connection.
   pause
   exit /b 1
 )
 
-echo === [2/3] Running Behavioral xUnit v3 & Avalonia Headless Tests ===
+echo === [2/3] Running Behavioral xUnit v3 and Avalonia Headless Tests ===
 dotnet test "%~dp0src\SyncFrame.Tests\SyncFrame.Tests.csproj" -c Release --no-restore
 if errorlevel 1 (
   echo [ERROR] SyncFrame unit and Avalonia headless tests failed.
@@ -22,16 +22,16 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo === [3/3] Building SyncFrame v0.5.1 Desktop (.NET 10 + Avalonia 12.2) ===
-dotnet build "%~dp0src\SyncFrame.Desktop\SyncFrame.Desktop.csproj" -c Release --no-restore
+echo === [3/3] Publishing Clean Root SyncFrame.exe (.NET 10 + Avalonia 12.2) ===
+dotnet publish "%~dp0src\SyncFrame.Desktop\SyncFrame.Desktop.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:DebugType=None -p:DebugSymbols=false -o "%~dp0." --no-restore
 if errorlevel 1 (
   echo [ERROR] SyncFrame Desktop build failed.
   pause
   exit /b 1
 )
 echo.
-echo [SUCCESS] SyncFrame v0.5.1 built with 0 errors and 0 warnings (AV-safe app.manifest embedded)!
-echo Output EXE: %~dp0src\SyncFrame.Desktop\bin\Release\net10.0-windows\SyncFrame.exe
+echo [SUCCESS] SyncFrame.exe is ready right in the root folder (0 errors, 0 warnings)!
+echo Executable: %~dp0SyncFrame.exe
 pause
 exit /b 0
 

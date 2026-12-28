@@ -255,7 +255,25 @@ class SyncFrameLinkService : Service() {
             } else {
                 isConnected = false
                 try { context.stopService(Intent(context, SyncFrameLinkService::class.java)) } catch (_: Throwable) {}
-                LinkStateBus.publishFromService(false, false, "", 0, -1, -1, true, false, activeMediaTitle, activeMediaArtist, isMediaPlaying, activeMediaPosMs, activeMediaDurMs, activeMediaArtBytes, activeMediaAccentColor, configSyncRevision)
+                LinkStateBus.publishFromService(
+                    connected = false,
+                    encrypted = false,
+                    peerFp = "",
+                    sasCode = "",
+                    widgetCount = 0,
+                    pcRam = -1,
+                    pcBat = -1,
+                    pcAc = true,
+                    pcPrivacy = false,
+                    mTitle = activeMediaTitle,
+                    mArtist = activeMediaArtist,
+                    mPlaying = isMediaPlaying,
+                    mPosMs = activeMediaPosMs,
+                    mDurMs = activeMediaDurMs,
+                    mArtBytes = activeMediaArtBytes,
+                    accent = activeMediaAccentColor,
+                    cfgRev = configSyncRevision
+                )
                 try { onStateChanged?.invoke() } catch (_: Throwable) {}
             }
         }

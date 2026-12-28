@@ -35,6 +35,27 @@ public interface IPlatformVirtualDragOut
     bool BeginVirtualFileDrag(IntPtr windowHandle, IReadOnlyList<PhoneFileEntry> files, Func<PhoneFileEntry, CancellationToken, Task<string?>> materializeAsync);
 }
 
+public interface IPlatformAudioPlayer : IDisposable
+{
+    bool IsPlaying { get; }
+    bool HasLoadedTrack { get; }
+    string CurrentFilePath { get; }
+    TimeSpan Position { get; }
+    TimeSpan Duration { get; }
+    float Volume { get; set; }
+    bool WasapiExclusive { get; set; }
+    event Action? PlaybackCompleted;
+
+    bool LoadAndPlay(string localAudioPath);
+    void TogglePlayPause();
+    void Pause();
+    void Resume();
+    void Stop();
+    void Seek(TimeSpan position);
+    void SetEqBandGain(int bandIndex, double gainDb);
+    void ApplyEqBands(double[] gainsDb);
+}
+
 public interface IPlatformAudioMixer
 {
     bool SupportsExclusiveBitPerfect { get; }

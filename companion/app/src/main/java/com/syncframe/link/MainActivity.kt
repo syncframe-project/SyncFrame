@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
             dexWallpaper = ConfigSyncStore.getString(this, "DexWallpaper", "dex_wp_logo.png"),
             dexLightMotion = prefs.getBoolean("local_dex_light_motion", true),
             colorSourceMode = prefs.getString("local_color_source", "Cover") ?: "Cover",
+            pcLanHost = prefs.getString(SyncFrameLinkService.PREF_PC_LAN_HOST, "") ?: "",
             audioRoute = ConfigSyncStore.getString(this, "AudioRoute", "PC"),
             callAnswerMode = ConfigSyncStore.getString(this, "CallAnswerMode", "Phone"),
             magicInputInDex = ConfigSyncStore.getBool(this, "MagicInputInDex", false),

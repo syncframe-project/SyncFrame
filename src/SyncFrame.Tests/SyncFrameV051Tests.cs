@@ -377,6 +377,14 @@ public class SyncFrameV051Tests
         dex.Show();
         vm.ToggleDexSheetCommand.Execute("Wallpapers");
         Assert.True(vm.IsSheetWallpapers);
+        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Left, vm.DexSheetHorizAlign);
+        vm.ToggleDexSheetCommand.Execute("SuperHub");
+        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, vm.DexSheetHorizAlign);
+        vm.ToggleDexSheetCommand.Execute("QuickSettings");
+        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, vm.DexSheetHorizAlign);
+        vm.ToggleDockPositionCommand.Execute(null);
+        Assert.True(vm.DockAtTop);
+        Assert.Equal(Avalonia.Layout.VerticalAlignment.Top, vm.DexDockVertAlign);
         vm.StartFivePointCalibrationCommand.Execute(null);
         Assert.True(vm.CalibrationOverlayVisible);
         vm.CancelFivePointCalibrationCommand.Execute(null);
@@ -423,8 +431,75 @@ public class SyncFrameV051Tests
 
         Assert.Equal("192.168.1.42:5555", AdbProcessManager.NormalizeWifiTarget("192.168.1.42"));
         Assert.Equal("192.168.1.42:37891", AdbProcessManager.NormalizeWifiTarget("192.168.1.42:37891"));
-        Assert.Equal(40, AdbProcessManager.ParsePackageVersionCode("    versionCode=40 minSdk=24 targetSdk=36"));
+        Assert.Equal(41, AdbProcessManager.ParsePackageVersionCode("    versionCode=41 minSdk=24 targetSdk=36"));
         Assert.Equal("192.168.1.105", AdbProcessManager.ExtractPhoneWifiIpv4("192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.105"));
         Assert.False(string.IsNullOrWhiteSpace(AdbProcessManager.GetLocalLanIpv4Address()));
+    }
+
+
+    [Fact]
+    public void ConfigStoreAndCacheCleaner_PersistAtomicJsonAndReclaimCacheSafely()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "SyncFrame_CfgTest_" + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string cfgPath = Path.Combine(tmpDir, "config.json");
+            var cfg = new PersistedAppConfig { Lang = "EN", ThemeSkin = "Material", LocalPureBlack = true, AccentSeedHex = "#A855F7", DownloadsFolder = @"D:\MyPhoneFiles" };
+            ConfigStore.SaveAtomic(cfg, cfgPath);
+            var loaded = ConfigStore.Load(cfgPath);
+            Assert.Equal("EN", loaded.Lang);
+            Assert.Equal("Material", loaded.ThemeSkin);
+            Assert.True(loaded.LocalPureBlack);
+            Assert.Equal(@"D:\MyPhoneFiles", loaded.DownloadsFolder);
+
+            string fakeCache = Path.Combine(tmpDir, "audio_cache");
+            Directory.CreateDirectory(fakeCache);
+            File.WriteAllBytes(Path.Combine(fakeCache, "track.flac"), new byte[120_000]);
+            var before = CacheCleanerService.MeasureCache(fakeCache);
+            Assert.True(before.AudioCacheBytes >= 120_000);
+            var (reclaimed, count) = CacheCleanerService.CleanAllCaches(fakeCache);
+            Assert.True(reclaimed >= 120_000);
+            Assert.True(count >= 1);
+        }
+        finally { try { Directory.Delete(tmpDir, true); } catch { } }
+    }
+
+    [Fact]
+    public void PrivacyMaskerAndAppLogger_MaskSensitiveDataInSafeBugReport()
+    {
+        string masked = PrivacyMasker.Mask(@"Connecting 192.168.1.45:5555 mac AA:BB:CC:11:22:33 from C:\Users\Ehsan.M\Downloads");
+        Assert.DoesNotContain("192.168.1.45", masked);
+        Assert.DoesNotContain("AA:BB:CC:11:22:33", masked);
+        Assert.DoesNotContain("Ehsan.M", masked);
+        Assert.Contains("[MASKED_IP]", masked);
+        Assert.Contains("[MASKED_MAC]", masked);
+        Assert.Contains("[USER]", masked);
+
+        string md = AppLogger.BuildSafeDiagnosticMarkdown("v0.5.1", "Glass", false, "Work", true, 1, "123456", "Tested at 10.0.0.5");
+        Assert.DoesNotContain("10.0.0.5", md);
+        Assert.Contains("SyncFrame Diagnostic Report", md);
+    }
+
+    [Fact]
+    public void PhoneAudioLibraryAndJalaliCalendarAndClipboardCoordinator_WorkCleanly()
+    {
+        string findRaw = "/sdcard/Music/Persian/Homayoun Shajarian - Koli.flac\n/sdcard/Music/Persian/Homayoun Shajarian - Koli.lrc\n/sdcard/Music/Pop/Madonna - La Isla Bonita.mp3\n";
+        var tracks = PhoneAudioLibraryService.ParseFindOutput(findRaw, Path.GetTempPath());
+        Assert.Equal(2, tracks.Count);
+        var koli = tracks.First(t => t.Title == "Koli");
+        Assert.Equal("Homayoun Shajarian", koli.Artist);
+        Assert.EndsWith(".lrc", koli.RemoteLrcPath);
+
+        string jalali = JalaliCalendarHelper.FormatJalaliShort(new DateTime(2026, 12, 28));
+        Assert.StartsWith("1405/", jalali);
+
+        using var clip = new ClipboardSyncCoordinator();
+        string? detectedOtp = null;
+        clip.OtpDetected += o => detectedOtp = o;
+        Assert.True(clip.ProcessIncomingText("کد تایید بانکی: ۷۳۹۱۲۰", filterEnabled: true, otpAutoClearSec: 0, out _));
+        Assert.Equal("739120", detectedOtp);
+        Assert.False(clip.ProcessIncomingText("ghp_1234567890abcdef1234567890abcdef1234", filterEnabled: true, otpAutoClearSec: 0, out string reason));
+        Assert.Equal("ApiToken", reason);
     }
 }

@@ -1,12 +1,12 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!-- Full Persian & English Glyph Coverage (Zero missing glyph boxes!) -->
+  <!-- Full Persian & English Glyph Coverage -->
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="Segoe UI, Tahoma, Vazirmatn, Arial"/>
   </Style>
 
-  <!-- Animated Lumina Mode Card (100% DynamicResource Dual-Skin + Hover Lift + Spring Press!) -->
+  <!-- Animated Lumina Mode Card (Dual-Skin + Hover Lift + Specular Rim + Press Spring) -->
   <Style Selector="Button.lumina-card">
     <Setter Property="Background" Value="{DynamicResource LuminaCardBg}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
@@ -62,7 +62,7 @@
     <Setter Property="RenderTransform" Value="scale(0.98)"/>
   </Style>
 
-  <!-- Sleek Lumina Pill Action Button -->
+  <!-- Sleek Lumina Pill Action Button + Active Highlight State -->
   <Style Selector="Button.lumina-pill">
     <Setter Property="Background" Value="{DynamicResource LuminaPillBg}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
@@ -78,6 +78,7 @@
       <Transitions>
         <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut"/>
         <BrushTransition Property="Background" Duration="0:0:0.15"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15"/>
       </Transitions>
     </Setter>
   </Style>
@@ -87,6 +88,16 @@
   </Style>
   <Style Selector="Button.lumina-pill:pressed">
     <Setter Property="RenderTransform" Value="scale(0.95)"/>
+  </Style>
+  <Style Selector="Button.lumina-pill.active">
+    <Setter Property="Background" Value="{DynamicResource LuminaAccent}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource LuminaOnAccent}"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+  </Style>
+  <Style Selector="Button.lumina-pill.active /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource LuminaAccent}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaAccent}"/>
   </Style>
 
   <!-- Primary Accent Pill Button -->
@@ -113,11 +124,11 @@
     <Setter Property="RenderTransform" Value="scale(0.96)"/>
   </Style>
 
-  <!-- Circular Header Icon Button -->
+  <!-- Compact 30x30 Header Circular Icon Button (Guaranteed zero header overflow!) -->
   <Style Selector="Button.lumina-icon">
-    <Setter Property="Width" Value="34"/>
-    <Setter Property="Height" Value="34"/>
-    <Setter Property="CornerRadius" Value="17"/>
+    <Setter Property="Width" Value="30"/>
+    <Setter Property="Height" Value="30"/>
+    <Setter Property="CornerRadius" Value="15"/>
     <Setter Property="Background" Value="{DynamicResource LuminaPillBg}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
     <Setter Property="BorderThickness" Value="1"/>
@@ -144,6 +155,58 @@
     <Setter Property="RenderTransform" Value="scale(0.92)"/>
   </Style>
 
+  <!-- True Visual Color Swatch Circle -->
+  <Style Selector="Button.color-swatch">
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="BorderBrush" Value="#55FFFFFF"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.color-swatch:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.14)"/>
+  </Style>
+  <Style Selector="Button.color-swatch.active">
+    <Setter Property="BorderBrush" Value="White"/>
+    <Setter Property="BorderThickness" Value="3"/>
+    <Setter Property="RenderTransform" Value="scale(1.12)"/>
+  </Style>
+
+  <!-- Visual Wallpaper Thumbnail Card -->
+  <Style Selector="Button.wp-thumb">
+    <Setter Property="Width" Value="144"/>
+    <Setter Property="Height" Value="88"/>
+    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
+    <Setter Property="Background" Value="#14000000"/>
+    <Setter Property="ClipToBounds" Value="True"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.wp-thumb:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.04)"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaAccent}"/>
+  </Style>
+  <Style Selector="Button.wp-thumb.active">
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaAccent}"/>
+    <Setter Property="BorderThickness" Value="2.5"/>
+  </Style>
+
   <!-- Floating Glass Capsule -->
   <Style Selector="Border.lumina-capsule">
     <Setter Property="Background" Value="{DynamicResource LuminaCapsuleBg}"/>
@@ -165,7 +228,7 @@
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="16"/>
-    <Setter Property="Width" Value="84"/>
+    <Setter Property="Width" Value="86"/>
     <Setter Property="Padding" Value="6,10"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="RenderTransform" Value="translateY(0px) scale(1)"/>

@@ -69,6 +69,7 @@ class SyncFrameLinkService : Service() {
 
         const val PREFS_NAME = "syncframe_link_prefs"
         const val PREF_LANG = "lang"
+        const val PREF_PC_LAN_HOST = "pc_lan_host"
         const val PREF_AUTOSLEEP_SEC = "autosleep_sec"
         const val PREF_WIDGET_REFRESH_SEC = "widget_refresh_sec"
 
@@ -578,7 +579,23 @@ class SyncFrameLinkService : Service() {
         while (running.get() && !isUserDisconnected) {
             var sock: Socket? = null
             try {
-                sock = Socket("127.0.0.1", PORT)
+                val savedLanHost = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_PC_LAN_HOST, "")?.trim() ?: ""
+                val candidates = ArrayList<String>().apply {
+                    add("127.0.0.1")
+                    if (savedLanHost.isNotEmpty() && savedLanHost != "127.0.0.1") add(savedLanHost)
+                }
+                for (hostCandidate in candidates) {
+                    try {
+                        val s = Socket()
+                        s.tcpNoDelay = true
+                        s.connect(java.net.InetSocketAddress(hostCandidate, PORT), 1400)
+                        sock = s
+                        break
+                    } catch (_: Throwable) {
+                        sock = null
+                    }
+                }
+                if (sock == null) throw java.io.IOException("Bridge unreachable on 127.0.0.1 or LAN")
                 sock.tcpNoDelay = true
                 sock.soTimeout = 16000
                 activeSocket = sock

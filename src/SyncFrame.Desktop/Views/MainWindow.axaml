@@ -5,7 +5,7 @@
         x:Class="SyncFrame.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding AppTitle}"
-        Width="534" SizeToContent="Height"
+        Width="568" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterScreen"
         WindowDecorations="None"
@@ -19,42 +19,43 @@
           BorderThickness="1.2"
           CornerRadius="{DynamicResource LuminaHeroRadius}"
           Padding="18,16,18,15"
+          ClipToBounds="True"
           BoxShadow="0 18 48 0 #95000000">
     <StackPanel Spacing="11">
 
-      <!-- 1. DRAGGABLE BRAND HEADER BAR (100% Bespoke Lumina Vector Icons!) -->
-      <Grid x:Name="HeaderDragBar" ColumnDefinitions="Auto,*,Auto" Background="Transparent">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Border Width="40" Height="40" CornerRadius="13" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" ClipToBounds="True" Padding="4">
+      <!-- 1. DRAGGABLE BRAND HEADER BAR (Zero Overflow Guarantee: *,Auto + TextTrimming + 30px Icons) -->
+      <Grid x:Name="HeaderDragBar" ColumnDefinitions="*,10,Auto" Background="Transparent">
+        <Grid Grid.Column="0" ColumnDefinitions="Auto,10,*" VerticalAlignment="Center">
+          <Border Grid.Column="0" Width="38" Height="38" CornerRadius="12" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" ClipToBounds="True" Padding="4">
             <Image Source="{Binding LogoBitmap}" Stretch="Uniform"/>
           </Border>
-          <StackPanel VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="7">
-              <TextBlock Text="SyncFrame" FontSize="17" FontWeight="ExtraBold" Foreground="{DynamicResource LuminaTextPrimary}"/>
-              <Border Background="{DynamicResource LuminaAccentSoft}" BorderBrush="{DynamicResource LuminaAccent}" BorderThickness="1" CornerRadius="99" Padding="7,1.5" VerticalAlignment="Center">
-                <TextBlock Text="v0.5.1" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}"/>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="SyncFrame" FontSize="16.5" FontWeight="ExtraBold" Foreground="{DynamicResource LuminaTextPrimary}"/>
+              <Border Background="{DynamicResource LuminaAccentSoft}" BorderBrush="{DynamicResource LuminaAccent}" BorderThickness="1" CornerRadius="99" Padding="6,1" VerticalAlignment="Center">
+                <TextBlock Text="v0.5.1" FontSize="9.8" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}"/>
               </Border>
             </StackPanel>
-            <TextBlock Text="{Binding LblSubtitle}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+            <TextBlock Text="{Binding TSubtitle}" FontSize="10" Foreground="{DynamicResource LuminaTextMuted}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
-        </StackPanel>
+        </Grid>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" FlowDirection="LeftToRight">
-          <Button Classes="lumina-icon" ToolTip.Tip="Switch Skin (Frosty Glass / Material 3)" Command="{Binding CycleSkinQuickCommand}">
-            <ctrl:LuminaIcon IconKey="Palette" Size="15" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" FlowDirection="LeftToRight">
+          <Button Classes="lumina-icon" ToolTip.Tip="Frosty Glass / Material 3" Command="{Binding CycleSkinQuickCommand}">
+            <ctrl:LuminaIcon IconKey="Palette" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
           </Button>
-          <Button Classes="lumina-icon" Content="{Binding LblLangToggle}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" ToolTip.Tip="FA / EN" Command="{Binding ToggleLanguageCommand}"/>
+          <Button Classes="lumina-icon" Content="{Binding TLangBtn}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" ToolTip.Tip="FA / EN" Command="{Binding ToggleLanguageCommand}"/>
           <Button Classes="lumina-icon" ToolTip.Tip="Bug Reporter" Command="{Binding OpenToolModalCommand}" CommandParameter="BugReport">
-            <ctrl:LuminaIcon IconKey="Debug" Size="15" Tint="{DynamicResource LuminaTextPrimary}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+            <ctrl:LuminaIcon IconKey="Debug" Size="14" Tint="{DynamicResource LuminaTextPrimary}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
           </Button>
           <Button Classes="lumina-icon" ToolTip.Tip="Settings" Command="{Binding OpenToolModalCommand}" CommandParameter="Settings">
-            <ctrl:LuminaIcon IconKey="Settings" Size="15" Tint="{DynamicResource LuminaTextPrimary}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+            <ctrl:LuminaIcon IconKey="Settings" Size="14" Tint="{DynamicResource LuminaTextPrimary}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
           </Button>
           <Button Classes="lumina-icon" ToolTip.Tip="Minimize" Click="OnMinimizeClick">
-            <ctrl:LuminaIcon IconKey="Minimize" Size="14" Tint="{DynamicResource LuminaTextMuted}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+            <ctrl:LuminaIcon IconKey="Minimize" Size="13" Tint="{DynamicResource LuminaTextMuted}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
           </Button>
           <Button Classes="lumina-icon" ToolTip.Tip="Close" Click="OnCloseClick">
-            <ctrl:LuminaIcon IconKey="Close" Size="13" Tint="#FB7185" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+            <ctrl:LuminaIcon IconKey="Close" Size="12" Tint="#FB7185" IsMaterialStyle="{Binding IsMaterialSkin}"/>
           </Button>
         </StackPanel>
       </Grid>
@@ -63,11 +64,11 @@
       <Border IsVisible="{Binding NeedsScrcpyBinaries}" Background="#26F59E0B" BorderBrush="#88F59E0B" BorderThickness="1" CornerRadius="16" Padding="12,9">
         <StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,8,Auto">
-            <TextBlock Grid.Column="0" Text="فایل‌های رسمی scrcpy 5.2 و adb در app\bin یافت نشدند." FontSize="11.2" FontWeight="SemiBold" Foreground="#FEF3C7" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Grid.Column="0" Text="{Binding TBinMissing}" FontSize="11.2" FontWeight="SemiBold" Foreground="#FEF3C7" VerticalAlignment="Center" TextWrapping="Wrap"/>
             <Button Grid.Column="2" Classes="lumina-primary" Padding="11,5" Command="{Binding DownloadOfficialBinariesCommand}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <ctrl:LuminaIcon IconKey="Download" Size="14" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
-                <TextBlock Text="دانلود خودکار" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding TDownloadBtn}" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
           </Grid>
@@ -76,15 +77,18 @@
         </StackPanel>
       </Border>
 
-      <!-- 2. LUMINA CONNECTION DECK + FIRST-TIME CONNECTION GUIDE -->
+      <!-- 2. LUMINA CONNECTION DECK (Explicit Connect + Scan + QR + First-Time Guide!) -->
       <Border Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="{DynamicResource LuminaCardBorderThick}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="12,10">
         <StackPanel Spacing="8">
-          <Grid ColumnDefinitions="*,7,Auto,6,Auto">
-            <TextBox Grid.Column="0" Text="{Binding ConnectionTargetInput}" PlaceholderText="{Binding LblIpPlaceholder}" CornerRadius="12" Padding="10,7"/>
-            <Button Grid.Column="2" Classes="lumina-icon" ToolTip.Tip="Scan ADB &amp; Wi-Fi" Command="{Binding ScanDevicesCommand}">
-              <ctrl:LuminaIcon IconKey="Refresh" Size="15" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+          <Grid ColumnDefinitions="*,6,Auto,5,Auto" FlowDirection="LeftToRight">
+            <TextBox Grid.Column="0" Text="{Binding ConnectionTargetInput}" PlaceholderText="{Binding TIpPlaceholder}" CornerRadius="12" Padding="10,7"/>
+            <Button Grid.Column="2" Classes="lumina-pill" Padding="10,6" Command="{Binding ScanDevicesCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:LuminaIcon IconKey="Refresh" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                <TextBlock Text="{Binding TConnectBtn}" VerticalAlignment="Center"/>
+              </StackPanel>
             </Button>
-            <Button Grid.Column="4" Classes="lumina-primary" Padding="11,6" ToolTip.Tip="Setup Wizard &amp; QR Pair" Command="{Binding OpenSetupWizardCommand}">
+            <Button Grid.Column="4" Classes="lumina-primary" Padding="11,6" Command="{Binding OpenSetupWizardCommand}">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <ctrl:LuminaIcon IconKey="Qr" Size="14" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
                 <TextBlock Text="QR" VerticalAlignment="Center"/>
@@ -92,21 +96,20 @@
             </Button>
           </Grid>
 
-          <!-- Prominent First-Time Connection Guide Button -->
           <Button Classes="lumina-pill" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                   Background="{DynamicResource LuminaAccentSoft}" BorderBrush="{DynamicResource LuminaAccent}"
                   Command="{Binding OpenSetupWizardCommand}">
             <StackPanel Orientation="Horizontal" Spacing="7">
               <ctrl:LuminaIcon IconKey="Wizard" Size="15" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
-              <TextBlock Text="{Binding LblFirstTimeGuide}" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding TFirstTimeGuide}" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
 
-          <!-- Live Connected Status & SAS Pill Row -->
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto" FlowDirection="LeftToRight">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Border Width="8" Height="8" CornerRadius="4" Background="#4ADE80"/>
               <TextBlock Text="{Binding ConnectionBadge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LuminaTextPrimary}"/>
+              <TextBlock Text="{Binding LocalLanIp, StringFormat='• LAN: {0}'}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}"/>
             </StackPanel>
             <Border Grid.Column="1" Background="{DynamicResource LuminaAccentSoft}" CornerRadius="99" Padding="8,2.5">
               <TextBlock Text="{Binding SixDigitSas, StringFormat='SAS: {0}'}" FontSize="10.2" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}"/>
@@ -115,16 +118,15 @@
         </StackPanel>
       </Border>
 
-      <!-- 3. FLAGSHIP 3-ROW HERO MODE CARDS (100% Bespoke Vector Icons!) -->
-      <!-- Row 1: Full-Width Hero DeX Workspace Card -->
+      <!-- 3. FLAGSHIP 3-ROW HERO MODE CARDS -->
       <Button Classes="lumina-hero" MinHeight="82" Command="{Binding OpenDexWorkspaceCommand}">
         <Grid ColumnDefinitions="Auto,12,*,Auto">
           <Border Grid.Column="0" Width="46" Height="46" CornerRadius="15" Background="{DynamicResource LuminaAccentSoft}" BorderBrush="{DynamicResource LuminaAccent}" BorderThickness="1">
             <ctrl:LuminaIcon IconKey="Desktop" Size="23" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
-            <TextBlock Text="{Binding LblDexTitle}" FontSize="15.2" FontWeight="ExtraBold" Foreground="{DynamicResource LuminaTextPrimary}"/>
-            <TextBlock Text="{Binding LblDexSub}" FontSize="10.8" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding TDexTitle}" FontSize="15.2" FontWeight="ExtraBold" Foreground="{DynamicResource LuminaTextPrimary}"/>
+            <TextBlock Text="{Binding TDexSub}" FontSize="10.8" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
           </StackPanel>
           <Border Grid.Column="3" Background="{DynamicResource LuminaAccent}" CornerRadius="99" Padding="10,4" VerticalAlignment="Center">
             <TextBlock Text="DeX 2.0" FontSize="10" FontWeight="ExtraBold" Foreground="{DynamicResource LuminaOnAccent}"/>
@@ -132,15 +134,14 @@
         </Grid>
       </Button>
 
-      <!-- Row 2: Mirror + Audio Studio 2.0 -->
       <Grid ColumnDefinitions="*,9,*">
         <Button Grid.Column="0" Classes="lumina-card" MinHeight="74" Command="{Binding OpenToolModalCommand}" CommandParameter="MirrorWebcam">
           <StackPanel Spacing="5">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <ctrl:LuminaIcon IconKey="Mirror" Size="18" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
-              <TextBlock Text="{Binding LblMirrorTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding TMirrorTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
             </StackPanel>
-            <TextBlock Text="{Binding LblMirrorSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding TMirrorSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
           </StackPanel>
         </Button>
 
@@ -148,22 +149,21 @@
           <StackPanel Spacing="5">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <ctrl:LuminaIcon IconKey="Audio" Size="18" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
-              <TextBlock Text="{Binding LblAudioTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding TAudioTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
             </StackPanel>
-            <TextBlock Text="{Binding LblAudioSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding TAudioSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
           </StackPanel>
         </Button>
       </Grid>
 
-      <!-- Row 3: Files & STP/2 Sync + Pro Webcam -->
       <Grid ColumnDefinitions="*,9,*">
         <Button Grid.Column="0" Classes="lumina-card" MinHeight="74" Command="{Binding OpenToolModalCommand}" CommandParameter="Files">
           <StackPanel Spacing="5">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <ctrl:LuminaIcon IconKey="Folder" Size="18" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
-              <TextBlock Text="{Binding LblFilesTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding TFilesTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
             </StackPanel>
-            <TextBlock Text="{Binding LblFilesSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding TFilesSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
           </StackPanel>
         </Button>
 
@@ -171,22 +171,21 @@
           <StackPanel Spacing="5">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <ctrl:LuminaIcon IconKey="Camera" Size="18" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
-              <TextBlock Text="{Binding LblWebcamTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding TWebcamTitle}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}" VerticalAlignment="Center"/>
             </StackPanel>
-            <TextBlock Text="{Binding LblWebcamSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding TWebcamSub}" FontSize="10.2" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
           </StackPanel>
         </Button>
       </Grid>
 
-      <!-- Row 4: Full-Width Magic Mouse 5-Point & Presenter Card -->
       <Button Classes="lumina-card" MinHeight="60" Command="{Binding OpenToolModalCommand}" CommandParameter="Magic">
         <Grid ColumnDefinitions="Auto,10,*">
           <Border Grid.Column="0" Width="36" Height="36" CornerRadius="12" Background="{DynamicResource LuminaAccentSoft}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1">
             <ctrl:LuminaIcon IconKey="Target" Size="19" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1.5">
-            <TextBlock Text="{Binding LblMagicTitle}" FontSize="12.6" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}"/>
-            <TextBlock Text="{Binding LblMagicSub}" FontSize="10" Foreground="{DynamicResource LuminaTextMuted}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding TMagicTitle}" FontSize="12.4" FontWeight="Bold" Foreground="{DynamicResource LuminaTextPrimary}"/>
+            <TextBlock Text="{Binding TMagicSub}" FontSize="10" Foreground="{DynamicResource LuminaTextMuted}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </Grid>
       </Button>
@@ -203,7 +202,6 @@
         <TextBlock Grid.Column="1" Text="{Binding TelemetrySummary}" FontSize="10" Foreground="{DynamicResource LuminaTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         <Button Grid.Column="2" Classes="lumina-pill" Content="{Binding UpdateStatusLabel}" Foreground="#4ADE80" FontSize="10.5" Padding="10,4" Command="{Binding OpenToolModalCommand}" CommandParameter="Updater"/>
       </Grid>
-
     </StackPanel>
   </Border>
 </Window>

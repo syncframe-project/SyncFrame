@@ -49,6 +49,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -112,6 +113,7 @@ data class SyncSettingsSnapshot(
     val dexWallpaper: String,
     val dexLightMotion: Boolean,
     val colorSourceMode: String,
+    val pcLanHost: String,
     val audioRoute: String,
     val callAnswerMode: String,
     val magicInputInDex: Boolean,
@@ -590,6 +592,22 @@ private fun SettingsTabContent(
 
         LuminaSurfaceCard(palette = palette) {
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("Direct Wi-Fi PC IP (Wireless Companion)", "آدرس IP ویندوز (اتصال بی‌سیم مستقیم)"), color = palette.textMuted, fontSize = 11.5.sp)
+                var lanDraft by remember(s.pcLanHost) { mutableStateOf(s.pcLanHost) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = lanDraft,
+                        onValueChange = { lanDraft = it },
+                        singleLine = true,
+                        placeholder = { Text("192.168.1.x", fontSize = 12.sp, color = palette.textMuted) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SkinChip(palette, tr("Save", "ذخیره"), lanDraft.isNotBlank(), Modifier.width(78.dp)) {
+                        actions.onSetLocalString(SyncFrameLinkService.PREF_PC_LAN_HOST, lanDraft.trim())
+                        actions.onConnectToggle()
+                    }
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
                 Text(tr("App Language", "زبان برنامه"), color = palette.textMuted, fontSize = 11.5.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SkinChip(palette, "English", !s.isFa, Modifier.weight(1f)) { actions.onSetLanguage(false) }

@@ -27,7 +27,7 @@ public sealed record CompanionWakeReport(
 /// </summary>
 public sealed class AdbProcessManager
 {
-    public const int ExpectedCompanionVersionCode = 40;
+    public const int ExpectedCompanionVersionCode = 41;
     public const string CompanionPackage = "com.syncframe.link";
     public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
@@ -135,6 +135,69 @@ public sealed class AdbProcessManager
 
         var res = await RunAdbAsync("start-server", 8000, ct);
         return res.Success;
+    }
+
+    /// <summary>
+    /// Probes local LAN via mDNS (`_adb-tls-connect._tcp.local`) &amp; ADB daemon to discover Android 11-17 Wireless Debugging endpoints automatically!
+    /// </summary>
+    public async Task<List<string>> DiscoverWirelessEndpointsAsync(CancellationToken ct = default)
+    {
+        var discovered = new List<string>();
+        try
+        {
+            var res = await RunAdbAsync("mdns services", 3000, ct);
+            if (res.Success && !string.IsNullOrWhiteSpace(res.Output))
+            {
+                foreach (string line in res.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!line.Contains("_adb-tls-connect", StringComparison.OrdinalIgnoreCase)) continue;
+                    var m = Regex.Match(line, @"(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})");
+                    if (m.Success && !discovered.Contains(m.Groups[1].Value))
+                        discovered.Add(m.Groups[1].Value);
+                }
+            }
+        }
+        catch { }
+
+        // Also probe raw UDP multicast for SyncFrame companions
+        var lanPeers = await MdnsDiscovery.ProbeLocalServicesAsync(MdnsDiscovery.SyncFrameServiceType, 450, ct);
+        foreach (string ip in lanPeers)
+        {
+            string ep = $"{ip}:5555";
+            if (!discovered.Any(x => x.StartsWith(ip + ":", StringComparison.Ordinal)))
+                discovered.Add(ep);
+        }
+        return discovered;
+    }
+
+    public async Task<List<AndroidAppEntry>> ListInstalledPhoneAppsAsync(string target, CancellationToken ct = default)
+    {
+        var list = new List<AndroidAppEntry>();
+        if (string.IsNullOrWhiteSpace(target)) return list;
+        var (ok, raw) = await _tcpClient.ShellAsync(target, "pm list packages -3 2>/dev/null | head -n 120", ct);
+        if (!ok || string.IsNullOrWhiteSpace(raw)) return list;
+        foreach (string line in raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string pkg = line.Trim().Replace("package:", "");
+            if (string.IsNullOrWhiteSpace(pkg) || !pkg.Contains('.')) continue;
+            string shortName = pkg.Split('.').LastOrDefault() ?? pkg;
+            string label = char.ToUpperInvariant(shortName[0]) + shortName[1..];
+            if (pkg.Contains("telegram", StringComparison.OrdinalIgnoreCase)) label = "Telegram";
+            else if (pkg.Contains("exteragram", StringComparison.OrdinalIgnoreCase)) label = "exteraGram";
+            else if (pkg.Contains("whatsapp", StringComparison.OrdinalIgnoreCase)) label = "WhatsApp";
+            else if (pkg.Contains("maxmpz", StringComparison.OrdinalIgnoreCase)) label = "Poweramp";
+            else if (pkg.Contains("youtube", StringComparison.OrdinalIgnoreCase)) label = "YouTube";
+            list.Add(new AndroidAppEntry(pkg, label, false));
+        }
+        return list.OrderBy(a => a.Label, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task<(bool Success, string Message)> PushFileToPhoneAsync(string target, string localPath, string remoteDir = "/sdcard/Download", CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(target) || !File.Exists(localPath)) return (false, "Invalid target or file.");
+        string remoteDest = $"{remoteDir.TrimEnd('/')}/{Path.GetFileName(localPath)}";
+        var r = await RunAdbAsync($"-s {target} push "{localPath}" "{remoteDest}"", 60000, ct);
+        return (r.Success, r.Success ? $"Uploaded to {remoteDest}" : r.Error);
     }
 
     public async Task<List<AdbDeviceInfo>> ScanOnlineDevicesAsync(CancellationToken ct = default)

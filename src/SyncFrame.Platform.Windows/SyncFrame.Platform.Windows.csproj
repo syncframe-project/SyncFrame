@@ -5,6 +5,9 @@
     <AssemblyName>SyncFrame.Platform.Windows</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SyncFrame.Core\SyncFrame.Core.csproj" />
     <ProjectReference Include="..\SyncFrame.Platform.Abstractions\SyncFrame.Platform.Abstractions.csproj" />
   </ItemGroup>

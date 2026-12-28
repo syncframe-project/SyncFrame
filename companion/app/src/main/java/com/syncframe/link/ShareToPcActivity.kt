@@ -127,7 +127,10 @@ class ShareToPcActivity : Activity() {
 
             // Unlimited-size streaming path (> 6 MB): try STP/2 Resumable Binary Data Plane (Port 27190) first, fallback to ADB pull!
             val txId = "sh_${Math.abs(safeName.hashCode())}_${sizeHint.coerceAtLeast(0L)}"
-            if (Stp2TransferClient.sendUriResumable(contentResolver, uri, safeName, txId, SyncFrameLinkService.exportActiveGcmKey())) {
+            val lanHost = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE).getString(SyncFrameLinkService.PREF_PC_LAN_HOST, "")?.trim() ?: ""
+            val stpOk = Stp2TransferClient.sendUriResumable(contentResolver, uri, safeName, txId, SyncFrameLinkService.exportActiveGcmKey(), "127.0.0.1") ||
+                (lanHost.isNotEmpty() && Stp2TransferClient.sendUriResumable(contentResolver, uri, safeName, txId, SyncFrameLinkService.exportActiveGcmKey(), lanHost))
+            if (stpOk) {
                 return true
             }
             stageAndRequestAdbPull(uri, safeName)

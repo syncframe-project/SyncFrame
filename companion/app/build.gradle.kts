@@ -10,8 +10,8 @@ android {
         applicationId = "com.syncframe.link"
         minSdk = 24
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.5.0-p2"
+        versionCode = 36
+        versionName = "0.5.0-p3"
     }
 
     signingConfigs {
@@ -65,4 +65,5 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

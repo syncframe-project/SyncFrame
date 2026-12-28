@@ -54,6 +54,7 @@ public sealed class EventDrivenCoreEngine
     public event Action? LockPcRequested;
     public event Action<string>? DialNumberRequested;
     public event Action<string, string>? LaunchModeRequested;
+    public event Action<bool>? PrivacyShieldStateChanged;
     public event Action? StopScrcpyRequested;
     public QuaternionD LastPhoneQuaternion { get; private set; } = QuaternionD.Identity;
 
@@ -72,7 +73,7 @@ public sealed class EventDrivenCoreEngine
         var c = ConfigSync.Current;
         _state = new CoreWorkspaceState(
             ProtocolVersion: "2.0",
-            AppVersion: "v0.5.0-p2",
+            AppVersion: "v0.5.0-p3",
             Target: "",
             Connected: false,
             IsUsb: false,
@@ -136,6 +137,12 @@ public sealed class EventDrivenCoreEngine
         bridge.ConnectionChanged += connected => UpdateState(s => s with { Connected = connected });
         bridge.RawMessageReceived += json => IngestCompanionPushJson(json);
         bridge.PrivacyShieldRequested += active => UpdateState(s => s with { PrivacyShieldActive = active });
+        PrivacyShieldStateChanged += active =>
+        {
+            if (!bridge.IsConnected) return;
+            string pJson = JsonSerializer.Serialize(new { type = "privacy_shield_state", active });
+            _ = bridge.SendJsonLineAsync(pJson, "privacy_shield_state");
+        };
         bridge.LockPcRequested += () => LockPcRequested?.Invoke();
 
         ConfigSync.OutgoingPatchReady += patch =>
@@ -327,6 +334,7 @@ public sealed class EventDrivenCoreEngine
                 case "privacy_shield":
                     bool priv = root.TryGetProperty("active", out var prEl) && prEl.GetBoolean();
                     UpdateState(s => s with { PrivacyShieldActive = priv });
+                    PrivacyShieldStateChanged?.Invoke(priv);
                     return """{"ok":true,"cmd":"privacy_shield"}""";
                 case "lock_pc":
                     LockPcRequested?.Invoke();

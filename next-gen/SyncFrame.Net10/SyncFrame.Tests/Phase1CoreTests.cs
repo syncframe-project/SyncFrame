@@ -218,8 +218,7 @@ public class Phase1CoreTests
         Assert.Equal("Material", engine.Snapshot.ThemeSkin);
         Assert.Equal("Mica", engine.Snapshot.GlassBackdropStyle);
 
-        string reply = engine.ExecuteFrontendCommandJson("""{"cmd":"parse_lyrics","lrc":"[00:05.00]Hello
-[00:05.10]سلام"}""");
+        string reply = engine.ExecuteFrontendCommandJson("""{"cmd":"parse_lyrics","lrc":"[00:05.00]Hello\n[00:05.10]سلام"}""");
         Assert.Contains("Hello", reply);
         Assert.Contains("\u0633\u0644\u0627\u0645", reply);
     }

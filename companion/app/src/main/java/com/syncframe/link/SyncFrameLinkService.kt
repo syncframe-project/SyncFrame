@@ -111,6 +111,30 @@ class SyncFrameLinkService : Service() {
             svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "quat").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw))
         }
 
+        fun sendMagicCalStart() {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "cal_start"))
+        }
+
+        fun sendMagicCalCancel() {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "cal_cancel"))
+        }
+
+        fun sendMagicCalRecenter(qx: Double, qy: Double, qz: Double, qw: Double) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "cal_recenter").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw))
+        }
+
+        fun sendMagicCalToggle(enabled: Boolean) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "cal_toggle").put("active", enabled))
+        }
+
         fun sendMagicCalCapture(qx: Double, qy: Double, qz: Double, qw: Double) {
             val svc = activeInstance ?: return
             if (!isConnected) return
@@ -483,6 +507,26 @@ class SyncFrameLinkService : Service() {
     }
 
     private fun notifyUi() {
+        try {
+            LinkStateBus.publishFromService(
+                connected = isConnected,
+                encrypted = cryptoSession.isEstablished,
+                peerFp = cryptoSession.peerFingerprint,
+                widgetCount = activeWidgetCount,
+                pcRam = pcRamPct,
+                pcBat = pcBatPct,
+                pcAc = pcOnAc,
+                pcPrivacy = pcPrivacyActive,
+                mTitle = activeMediaTitle,
+                mArtist = activeMediaArtist,
+                mPlaying = isMediaPlaying,
+                mPosMs = activeMediaPosMs,
+                mDurMs = activeMediaDurMs,
+                mArtBytes = activeMediaArtBytes,
+                accent = activeMediaAccentColor,
+                cfgRev = configSyncRevision
+            )
+        } catch (_: Throwable) {}
         try { onStateChanged?.invoke() } catch (_: Throwable) {}
     }
 
@@ -548,7 +592,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.5.0-p2")
+                    put("version", "0.5.0-p3")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
@@ -761,6 +805,10 @@ class SyncFrameLinkService : Service() {
                             notifyUi()
                         }
                     }
+                }
+                "privacy_shield_state" -> {
+                    pcPrivacyActive = obj.optBoolean("active", false)
+                    notifyUi()
                 }
                 "pc_telemetry" -> {
                     pcRamPct = obj.optInt("ram_pct", -1)

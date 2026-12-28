@@ -17,6 +17,8 @@ namespace SyncFrame.Services
         private const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
         private const uint MOUSEEVENTF_WHEEL = 0x0800;
         private const uint MOUSEEVENTF_HWHEEL = 0x1000;
+        private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+        private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
 
         private const uint KEYEVENTF_KEYUP = 0x0002;
         private const uint KEYEVENTF_UNICODE = 0x0004;
@@ -91,6 +93,18 @@ namespace SyncFrame.Services
             inp[0].U.mi.dx = ix;
             inp[0].U.mi.dy = iy;
             inp[0].U.mi.dwFlags = MOUSEEVENTF_MOVE;
+            try { SendInput(1, inp, Marshal.SizeOf(typeof(INPUT))); } catch { }
+        }
+
+        public static void MoveAbsoluteNormalized(double normX, double normY)
+        {
+            double cx = Math.Max(0.0, Math.Min(1.0, normX));
+            double cy = Math.Max(0.0, Math.Min(1.0, normY));
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].U.mi.dx = (int)Math.Round(cx * 65535.0);
+            inp[0].U.mi.dy = (int)Math.Round(cy * 65535.0);
+            inp[0].U.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
             try { SendInput(1, inp, Marshal.SizeOf(typeof(INPUT))); } catch { }
         }
 

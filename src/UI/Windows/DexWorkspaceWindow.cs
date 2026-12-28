@@ -76,6 +76,8 @@ namespace SyncFrame.UI.Windows
         private Action<bool> _winDragStateHandler;
         private Action<Dictionary<string, object>> _dexMagicHandler;
         private LaserOverlayWindow _dexLaserWin;
+        private CalibrationOverlayWindow _dexCalWin;
+        private readonly MagicHomographySolver _dexHomography = new MagicHomographySolver();
         private Border _privacyShieldOverlay;
         private bool _privacyShieldActive = false;
         private Action<bool> _compPrivacyHandler;
@@ -706,6 +708,7 @@ namespace SyncFrame.UI.Windows
                 if (_superHubChangedHandler != null) SuperHubService.ItemsChanged -= _superHubChangedHandler;
                 if (_winDragStateHandler != null) GlassWindowHelper.WindowDragStateChanged -= _winDragStateHandler;
                 if (_dexLaserWin != null) { try { _dexLaserWin.SetLaserState(false); _dexLaserWin.Close(); } catch { } _dexLaserWin = null; }
+                if (_dexCalWin != null) { try { _dexCalWin.Close(); } catch { } _dexCalWin = null; }
                 if (_glassAtmosphere != null) _glassAtmosphere.Dispose();
                 UnwireCompanionEvents();
                 _dynamicCenter.Dispose();
@@ -1064,8 +1067,63 @@ namespace SyncFrame.UI.Windows
             _companion.NotificationsPushReceived += _compNotifsHandler;
             _dexMagicHandler = delegate(Dictionary<string, object> evt)
             {
-                if (_isClosed || !_cfg.MagicInputInDex || evt == null) return;
+                if (_isClosed || evt == null) return;
                 string kind = evt.ContainsKey("kind") ? (Convert.ToString(evt["kind"]) ?? "") : "";
+                if (kind == "cal_start")
+                {
+                    _dexHomography.StartWizard();
+                    Dispatcher.BeginInvoke(new Action(delegate { OpenDexCalibrationOverlay(); }));
+                    return;
+                }
+                if (kind == "cal_cancel")
+                {
+                    _dexHomography.CancelWizard();
+                    Dispatcher.BeginInvoke(new Action(delegate { CloseDexCalibrationOverlay(); }));
+                    return;
+                }
+                if (kind == "cal_capture")
+                {
+                    Quat4 qc = evt.ContainsKey("qx")
+                        ? new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]))
+                        : _dexHomography.LastQuat;
+                    bool finished = _dexHomography.CaptureWizardPoint(qc);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (finished || _dexHomography.WizardStep < 0)
+                        {
+                            CloseDexCalibrationOverlay();
+                            ShowToast((_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای موس جادویی فعال شد!" : "✓ 5-Point Absolute Air-Mouse Calibrated!", 2.8);
+                        }
+                        else if (_dexCalWin != null) _dexCalWin.SetStep(_dexHomography.WizardStep);
+                    }));
+                    return;
+                }
+                if (kind == "cal_recenter")
+                {
+                    if (evt.ContainsKey("qx"))
+                        _dexHomography.Recenter(new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"])));
+                    else _dexHomography.Recenter(_dexHomography.LastQuat);
+                    return;
+                }
+                if (kind == "cal_toggle")
+                {
+                    _dexHomography.Enabled = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
+                    return;
+                }
+                if (!_cfg.MagicInputInDex) return;
+                if (kind == "quat")
+                {
+                    Quat4 q = new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]));
+                    _dexHomography.LastQuat = q;
+                    double nx, ny;
+                    if (_dexHomography.Enabled && _dexHomography.IsCalibrated && _dexHomography.MapToScreenNormalized(q, 0.016, out nx, out ny))
+                    {
+                        MagicInputInjector.MoveAbsoluteNormalized(nx, ny);
+                        if (_dexLaserWin != null && _dexLaserWin.IsLaserActive)
+                            Dispatcher.BeginInvoke(new Action(delegate { if (_dexLaserWin != null) _dexLaserWin.SetLaserState(true); }));
+                    }
+                    return;
+                }
                 if (kind == "move")
                 {
                     double dx = evt.ContainsKey("dx") ? Convert.ToDouble(evt["dx"]) : 0.0;
@@ -1093,7 +1151,7 @@ namespace SyncFrame.UI.Windows
             _compPrivacyHandler = delegate(bool on)
             {
                 if (_isClosed) return;
-                Dispatcher.BeginInvoke(new Action(delegate { SetPrivacyShield(on); }));
+                Dispatcher.BeginInvoke(new Action(delegate { SetPrivacyShield(on, false); }));
             };
             _compScrcpyDropHandler = delegate(string droppedFileName)
             {
@@ -1183,7 +1241,28 @@ namespace SyncFrame.UI.Windows
             });
         }
 
-        public void SetPrivacyShield(bool active)
+        private void OpenDexCalibrationOverlay()
+        {
+            CloseDexCalibrationOverlay();
+            _dexCalWin = new CalibrationOverlayWindow(_cfg, delegate
+            {
+                bool done = _dexHomography.CaptureWizardPoint(_dexHomography.LastQuat);
+                if (done || _dexHomography.WizardStep < 0)
+                {
+                    CloseDexCalibrationOverlay();
+                    ShowToast((_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای کامل شد!" : "✓ 5-Point Calibration Complete!", 2.6);
+                }
+                else if (_dexCalWin != null) _dexCalWin.SetStep(_dexHomography.WizardStep);
+            }, delegate { _dexHomography.CancelWizard(); CloseDexCalibrationOverlay(); });
+            _dexCalWin.Show();
+        }
+
+        private void CloseDexCalibrationOverlay()
+        {
+            if (_dexCalWin != null) { CalibrationOverlayWindow w = _dexCalWin; _dexCalWin = null; try { w.Close(); } catch { } }
+        }
+
+        public void SetPrivacyShield(bool active, bool notifyPhone = true)
         {
             _privacyShieldActive = active;
             WindowsNotificationBridge.PrivacyShieldMuted = active;
@@ -1192,6 +1271,10 @@ namespace SyncFrame.UI.Windows
                 _privacyShieldOverlay.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             }
             if (active) CloseActiveSheet();
+            if (notifyPhone && _companion != null && _companion.IsConnected)
+            {
+                _companion.SendPrivacyShieldState(active);
+            }
         }
 
         private void DialLocalPhoneNumber(string rawNumber)

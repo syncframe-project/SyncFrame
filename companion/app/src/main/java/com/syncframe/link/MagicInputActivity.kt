@@ -40,6 +40,10 @@ class MagicInputActivity : Activity(), SensorEventListener {
     private var gyroSensor: Sensor? = null
     private var rotVecSensor: Sensor? = null
     private var fivePointAbsoluteMode: Boolean = false
+    private var calWizardActive: Boolean = false
+    private var calWizardStep: Int = 0
+    private lateinit var swFivePointMode: LuminaToggleSwitch
+    private lateinit var btnRecenter: TextView
     private var lastQuatFlushMs: Long = 0L
     private var latestQx: Double = 0.0
     private var latestQy: Double = 0.0
@@ -149,6 +153,10 @@ class MagicInputActivity : Activity(), SensorEventListener {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (calWizardActive && keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            captureNextFivePointTarget()
+            return true
+        }
         val volSlides = ConfigSyncStore.getBool(this, "MagicVolumeSlides", true)
         if (volSlides && activeTab == 1) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
@@ -207,6 +215,25 @@ class MagicInputActivity : Activity(), SensorEventListener {
         val smDy = filterY.filter(rawDy, dtSec)
         if (kotlin.math.abs(smDx) < 0.55 && kotlin.math.abs(smDy) < 0.55) return
         enqueueMagicMove(smDx, smDy)
+    }
+
+    private fun captureNextFivePointTarget() {
+        SyncFrameLinkService.sendMagicCalCapture(latestQx, latestQy, latestQz, latestQw)
+        calWizardStep++
+        vibrateGentle(28L)
+        if (calWizardStep >= 5) {
+            calWizardActive = false
+            calWizardStep = 0
+            fivePointAbsoluteMode = true
+            swFivePointMode.setCheckedSilently(true)
+            SyncFrameLinkService.sendMagicCalToggle(true)
+            trackpadCalBtn.text = tr("✓ Calibrated (Redo)", "✓ کالیبره شد (مجدد)")
+            trackpadCalBtn.setTextColor(colAccent)
+            trackpadCalBtn.background = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(colGlassFill); setStroke(dp(1), colAccent) }
+        } else {
+            val n = calWizardStep + 1
+            trackpadCalBtn.text = tr("Capture Pt ($n/5)", "ثبت نقطه ($n از ۵)")
+        }
     }
 
     private fun startGyroCalibration() {
@@ -315,19 +342,53 @@ class MagicInputActivity : Activity(), SensorEventListener {
             }
             vibrateGentle(20L)
         }
-        trackpadCalBtn = makeActionBtn(tr("5-Pt Calib: OFF", "کالیبره ۵ نقطه: خاموش"), colGlassFill, colAccent) {
-            fivePointAbsoluteMode = !fivePointAbsoluteMode
-            trackpadCalBtn.text = if (fivePointAbsoluteMode) tr("5-Pt Calib: ON (Tap=Pt)", "۵ نقطه: روشن (ثبت)") else tr("5-Pt Calib: OFF", "کالیبره ۵ نقطه: خاموش")
-            if (fivePointAbsoluteMode) {
-                SyncFrameLinkService.sendMagicCalCapture(latestQx, latestQy, latestQz, latestQw)
+        trackpadCalBtn = makeActionBtn(tr("🎯 5-Pt Calibrate", "🎯 کالیبره ۵ نقطه"), colGlassFill, colAccent) {
+            if (!calWizardActive) {
+                calWizardActive = true
+                calWizardStep = 0
+                SyncFrameLinkService.sendMagicCalStart()
+                trackpadCalBtn.text = tr("Capture Pt (1/5)", "ثبت نقطه (۱ از ۵)")
+                trackpadCalBtn.setTextColor(colOnAccent)
+                trackpadCalBtn.background = GradientDrawable().apply { cornerRadius = dpf(14f); setColor(colAccent) }
+                vibrateGentle(30L)
             } else {
-                startGyroCalibration()
+                captureNextFivePointTarget()
             }
-            vibrateGentle(25L)
         }
-        gyroBar.addView(trackpadGyroToggleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply { marginEnd = dp(6) })
-        gyroBar.addView(trackpadCalBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        gyroBar.addView(trackpadGyroToggleBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.05f).apply { marginEnd = dp(6) })
+        gyroBar.addView(trackpadCalBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f))
         paneTrackpad.addView(gyroBar)
+
+        val absBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dpf(14f)
+                setColor(Color.parseColor("#14FFFFFF"))
+                setStroke(dp(1), Color.parseColor("#26FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+        absBar.addView(TextView(this).apply {
+            text = tr("5-Point Lock Mode", "حالت قفل ۵ نقطه‌ای")
+            textSize = 11.8f; setTypeface(null, Typeface.BOLD); setTextColor(colText)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        swFivePointMode = LuminaToggleSwitch(this, false, colAccent).apply {
+            onCheckedChanged = { on ->
+                fivePointAbsoluteMode = on
+                SyncFrameLinkService.sendMagicCalToggle(on)
+                vibrateGentle(20L)
+            }
+        }
+        absBar.addView(swFivePointMode)
+        btnRecenter = makeActionBtn(tr("Re-Center", "وسط‌چین"), colGlassFill, colAccent) {
+            SyncFrameLinkService.sendMagicCalRecenter(latestQx, latestQy, latestQz, latestQw)
+            vibrateGentle(22L)
+        }
+        absBar.addView(btnRecenter, LinearLayout.LayoutParams(dp(82), dp(32)).apply { marginStart = dp(8) })
+        paneTrackpad.addView(absBar)
         val padSurface = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             background = GradientDrawable().apply { cornerRadius = dpf(24f); setColor(colGlassFill); setStroke(dp(1), Color.parseColor("#4438BDF8")) }

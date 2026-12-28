@@ -20,6 +20,8 @@ namespace SyncFrame.UI.Windows
         private readonly TextBlock _txtState;
         private readonly TextBlock _txtLastEvt;
         private readonly LaserOverlayWindow _laser;
+        private CalibrationOverlayWindow _calOverlay;
+        private readonly MagicHomographySolver _homography = new MagicHomographySolver();
         private Action<Dictionary<string, object>> _magicHandler;
         private bool _laserOn = false;
 
@@ -86,6 +88,11 @@ namespace SyncFrame.UI.Windows
             Button bWakePhone = UiFactory.CreatePillButton(fa ? "باز کردن کنترلر روی گوشی" : "Open Controller on Phone", _t.Primary, _t.OnPrimary, 32, 11, 9.6);
             bWakePhone.Click += delegate { LaunchMagicControllerOnPhone(); };
 
+            Button bCal5 = UiFactory.CreatePillButton(fa ? "🎯 کالیبره ۵ نقطه‌ای صفحه" : "🎯 5-Point Screen Calibration", _t.PrimaryCont, _t.OnPrimaryCont, 32, 11, 9.6);
+            bCal5.Margin = new Thickness(0, 0, 0, 8);
+            bCal5.Click += delegate { _homography.StartWizard(); OpenCalibrationOverlay(); };
+            root.Children.Add(bCal5);
+
             Button bLaser = UiFactory.CreatePillButton(fa ? "لیزر پوینتر: خاموش" : "Laser Pointer: Off", _t.SurfaceHigh, _t.OnSurface, 32, 11, 9.6);
             bLaser.Click += delegate
             {
@@ -151,6 +158,7 @@ namespace SyncFrame.UI.Windows
                     CompanionBridgeService.Current.MagicInputReceived -= _magicHandler;
                 }
                 try { _laser.SetLaserState(false); _laser.Close(); } catch { }
+                CloseCalibrationOverlay();
             };
         }
 
@@ -162,10 +170,83 @@ namespace SyncFrame.UI.Windows
             }
         }
 
+        private void OpenCalibrationOverlay()
+        {
+            CloseCalibrationOverlay();
+            _calOverlay = new CalibrationOverlayWindow(_cfg, delegate
+            {
+                bool done = _homography.CaptureWizardPoint(_homography.LastQuat);
+                if (done || _homography.WizardStep < 0)
+                {
+                    CloseCalibrationOverlay();
+                    _txtLastEvt.Text = (_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای فعال شد!" : "✓ 5-Point Absolute Air-Mouse Active!";
+                }
+                else if (_calOverlay != null) _calOverlay.SetStep(_homography.WizardStep);
+            }, delegate { _homography.CancelWizard(); CloseCalibrationOverlay(); });
+            _calOverlay.Show();
+        }
+
+        private void CloseCalibrationOverlay()
+        {
+            if (_calOverlay != null) { CalibrationOverlayWindow w = _calOverlay; _calOverlay = null; try { w.Close(); } catch { } }
+        }
+
         private void HandleMagicEvent(Dictionary<string, object> evt)
         {
             if (evt == null) return;
             string kind = evt.ContainsKey("kind") ? (Convert.ToString(evt["kind"]) ?? "") : "";
+            if (kind == "cal_start")
+            {
+                _homography.StartWizard();
+                Dispatcher.BeginInvoke(new Action(delegate { OpenCalibrationOverlay(); }));
+                return;
+            }
+            if (kind == "cal_cancel")
+            {
+                _homography.CancelWizard();
+                Dispatcher.BeginInvoke(new Action(delegate { CloseCalibrationOverlay(); }));
+                return;
+            }
+            if (kind == "cal_capture")
+            {
+                Quat4 qc = evt.ContainsKey("qx")
+                    ? new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]))
+                    : _homography.LastQuat;
+                bool done = _homography.CaptureWizardPoint(qc);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (done || _homography.WizardStep < 0)
+                    {
+                        CloseCalibrationOverlay();
+                        _txtLastEvt.Text = (_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای کامل و فعال شد!" : "✓ 5-Point Absolute Air-Mouse Active!";
+                    }
+                    else if (_calOverlay != null) _calOverlay.SetStep(_homography.WizardStep);
+                }));
+                return;
+            }
+            if (kind == "cal_recenter")
+            {
+                if (evt.ContainsKey("qx")) _homography.Recenter(new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"])));
+                else _homography.Recenter(_homography.LastQuat);
+                return;
+            }
+            if (kind == "cal_toggle")
+            {
+                _homography.Enabled = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
+                return;
+            }
+            if (kind == "quat")
+            {
+                Quat4 q = new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]));
+                _homography.LastQuat = q;
+                double nx, ny;
+                if (_homography.Enabled && _homography.IsCalibrated && _homography.MapToScreenNormalized(q, 0.016, out nx, out ny))
+                {
+                    MagicInputInjector.MoveAbsoluteNormalized(nx, ny);
+                    if (_laserOn) Dispatcher.BeginInvoke(new Action(delegate { _laser.SetLaserState(true); }));
+                }
+                return;
+            }
             if (kind == "move")
             {
                 double dx = evt.ContainsKey("dx") ? Convert.ToDouble(evt["dx"]) : 0.0;

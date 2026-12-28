@@ -247,8 +247,18 @@ public sealed class AdbClient
     private async Task<TcpClient> ConnectSocketAsync(CancellationToken ct)
     {
         var tcp = new TcpClient { NoDelay = true, SendBufferSize = 262144, ReceiveBufferSize = 262144 };
-        await tcp.ConnectAsync(Host, Port, ct);
-        return tcp;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        linked.CancelAfter(2500);
+        try
+        {
+            await tcp.ConnectAsync(Host, Port, linked.Token);
+            return tcp;
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
     }
 
     private async Task<TcpClient?> ConnectTransportAsync(string serial, CancellationToken ct)

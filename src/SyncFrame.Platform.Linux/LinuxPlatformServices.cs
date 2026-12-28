@@ -16,6 +16,8 @@ public sealed class LinuxSystemService : IPlatformSystemService
     public string PlatformName => "Linux";
     public bool LockWorkstation() => false;
     public bool IsClipboardMarkedPrivate() => false;
+    public bool SetClipboardText(string text) => false;
+    public bool ClearClipboard() => false;
     public (bool Ok, int RamPct, double UsedGb, double TotalGb) GetMemoryStats() => (false, 0, 0, 0);
     public string GetDownloadsDirectory() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     public string GetScansDirectory() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures", "SyncFrame Scans");

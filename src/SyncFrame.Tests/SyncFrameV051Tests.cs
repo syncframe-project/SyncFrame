@@ -255,12 +255,23 @@ public class SyncFrameV051Tests
         string encLine = JsonSerializer.Serialize(new { type = "enc_gcm", data = encPriv });
         await writer.WriteLineAsync(encLine.AsMemory(), ct);
 
-        string? ackLine = await reader.ReadLineAsync(ct);
-        Assert.NotNull(ackLine);
-        using var ackDoc = JsonDocument.Parse(ackLine!);
-        Assert.Equal("enc_gcm", ackDoc.RootElement.GetProperty("type").GetString());
-        Assert.True(phoneSession.TryDecryptGcmFrame(ackDoc.RootElement.GetProperty("data").GetString()!, out string ackPlain, "ctrl"));
-        Assert.Contains("privacy_shield_state", ackPlain);
+        // Drain encrypted post-handshake auto-sync commands (get_media, get_apps_icons, get_widgets, get_recent_photos)
+        // and verify every single one decrypts with AES-256-GCM until privacy_shield_state arrives!
+        bool gotPrivacyAck = false;
+        for (int i = 0; i < 12; i++)
+        {
+            string? rxLine = await reader.ReadLineAsync(ct);
+            Assert.NotNull(rxLine);
+            using var rxDoc = JsonDocument.Parse(rxLine!);
+            Assert.Equal("enc_gcm", rxDoc.RootElement.GetProperty("type").GetString());
+            Assert.True(phoneSession.TryDecryptGcmFrame(rxDoc.RootElement.GetProperty("data").GetString()!, out string plain, "ctrl"));
+            if (plain.Contains("privacy_shield_state", StringComparison.Ordinal))
+            {
+                gotPrivacyAck = true;
+                break;
+            }
+        }
+        Assert.True(gotPrivacyAck);
         Assert.True(core.Snapshot.PrivacyShieldActive);
     }
 
@@ -369,8 +380,12 @@ public class SyncFrameV051Tests
         Assert.False(vm.IsFa);
         vm.SelectSkinCommand.Execute("Material");
         Assert.Equal("Material", vm.ThemeSkin);
-        vm.TogglePureBlackAmoledCommand.Execute(null);
-        Assert.True(vm.PureBlackAmoled);
+        Assert.Equal(21, vm.BuiltInWidgetToggles.Count);
+        vm.ToggleDexSheetCommand.Execute("DynamicHub");
+        Assert.True(vm.IsSheetDynamicHub);
+        vm.ToggleDexSheetCommand.Execute("CalendarClock");
+        Assert.True(vm.IsSheetCalendar);
+        Assert.Equal(42, vm.CalendarCells.Count);
 
         // 2. Fullscreen DeX Workspace Window
         var dex = new DexWorkspaceWindow { DataContext = vm };
@@ -431,7 +446,7 @@ public class SyncFrameV051Tests
 
         Assert.Equal("192.168.1.42:5555", AdbProcessManager.NormalizeWifiTarget("192.168.1.42"));
         Assert.Equal("192.168.1.42:37891", AdbProcessManager.NormalizeWifiTarget("192.168.1.42:37891"));
-        Assert.Equal(41, AdbProcessManager.ParsePackageVersionCode("    versionCode=41 minSdk=24 targetSdk=36"));
+        Assert.Equal(42, AdbProcessManager.ParsePackageVersionCode("    versionCode=42 minSdk=24 targetSdk=36"));
         Assert.Equal("192.168.1.105", AdbProcessManager.ExtractPhoneWifiIpv4("192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.105"));
         Assert.False(string.IsNullOrWhiteSpace(AdbProcessManager.GetLocalLanIpv4Address()));
     }
@@ -445,12 +460,13 @@ public class SyncFrameV051Tests
         try
         {
             string cfgPath = Path.Combine(tmpDir, "config.json");
-            var cfg = new PersistedAppConfig { Lang = "EN", ThemeSkin = "Material", LocalPureBlack = true, AccentSeedHex = "#A855F7", DownloadsFolder = @"D:\MyPhoneFiles" };
+            var cfg = new PersistedAppConfig { Lang = "EN", ThemeSkin = "Material", DexWallpaperDim = 0.45, GlobalMusicColorSync = false, AccentSeedHex = "#A855F7", DownloadsFolder = @"D:\MyPhoneFiles" };
             ConfigStore.SaveAtomic(cfg, cfgPath);
             var loaded = ConfigStore.Load(cfgPath);
             Assert.Equal("EN", loaded.Lang);
             Assert.Equal("Material", loaded.ThemeSkin);
-            Assert.True(loaded.LocalPureBlack);
+            Assert.Equal(0.45, loaded.DexWallpaperDim);
+            Assert.False(loaded.GlobalMusicColorSync);
             Assert.Equal(@"D:\MyPhoneFiles", loaded.DownloadsFolder);
 
             string fakeCache = Path.Combine(tmpDir, "audio_cache");
@@ -501,5 +517,61 @@ public class SyncFrameV051Tests
         Assert.Equal("739120", detectedOtp);
         Assert.False(clip.ProcessIncomingText("ghp_1234567890abcdef1234567890abcdef1234", filterEnabled: true, otpAutoClearSec: 0, out string reason));
         Assert.Equal("ApiToken", reason);
+    }
+
+
+    [Fact]
+    public async Task CompanionBridgeServer_ExactAndroidWireAlignmentHandlesAllPayloadSchemas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = new CompanionBridgeServer(port: 0);
+        CompanionMediaSnapshot? gotMedia = null;
+        IReadOnlyList<CompanionAppIconItem>? gotApps = null;
+        IReadOnlyList<CompanionNotificationItem>? gotNotifs = null;
+        string? gotMonet = null;
+        int gotWidgetId = 0;
+        CallStateEvent? gotCall = null;
+        IReadOnlyList<CompanionRecentPhoto>? gotRecent = null;
+
+        server.MediaStateReceived += m => gotMedia = m;
+        server.AppsIconsBatchReceived += a => gotApps = a;
+        server.NotificationsReceived += n => gotNotifs = n;
+        server.MonetPaletteReceived += h => gotMonet = h;
+        server.WidgetFrameReceived += (id, _) => gotWidgetId = id;
+        server.CallStateReceived += c => gotCall = c;
+        server.RecentPhotosReceived += r => gotRecent = r;
+        server.Start();
+
+        using var cli = new System.Net.Sockets.TcpClient { NoDelay = true };
+        await cli.ConnectAsync("127.0.0.1", server.ListeningPort, ct);
+        await using var ns = cli.GetStream();
+        using var writer = new StreamWriter(ns, new UTF8Encoding(false)) { AutoFlush = true };
+
+        string dummyB64 = Convert.ToBase64String(new byte[80]);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "media_state", active = true, playing = true, title = "Koli", artist = "Homayoun", art = dummyB64 }).AsMemory(), ct);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "apps_icons", apps = new[] { new { pkg = "org.telegram.messenger", label = "Telegram", icon = dummyB64 } } }).AsMemory(), ct);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "notifications_push", items = new[] { new { key = "k1", pkg = "org.telegram.messenger", app = "Telegram", title = "Ali", text = "Salam", can_reply = true } } }).AsMemory(), ct);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "monet_palette", primary_hex = "#A855F7" }).AsMemory(), ct);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "widget_frame", widget_id = 101, png = dummyB64 }).AsMemory(), ct);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "call_state", state = "RINGING", caller = "Dad", number = "+989120000000", bt_hfp = true }).AsMemory(), ct);
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new { type = "recent_photos", items = new[] { new { path = "/sdcard/DCIM/1.jpg", name = "1.jpg", size = 12000, thumb = dummyB64 } } }).AsMemory(), ct);
+
+        for (int i = 0; i < 40 && (gotMedia is null || gotApps is null || gotNotifs is null || gotMonet is null || gotWidgetId == 0 || gotCall is null || gotRecent is null); i++)
+            await Task.Delay(25, ct);
+
+        Assert.NotNull(gotMedia);
+        Assert.NotNull(gotMedia!.ArtBytes);
+        Assert.NotNull(gotApps);
+        Assert.Single(gotApps!);
+        Assert.NotNull(gotApps![0].IconPngBytes);
+        Assert.NotNull(gotNotifs);
+        Assert.Equal("Salam", gotNotifs![0].Body);
+        Assert.Equal("#A855F7", gotMonet);
+        Assert.Equal(101, gotWidgetId);
+        Assert.Equal("RINGING", gotCall!.State);
+        Assert.Single(gotRecent!);
+
+        var dragOut = new WindowsVirtualDragOutBridge();
+        Assert.True(dragOut.IsSupported);
     }
 }

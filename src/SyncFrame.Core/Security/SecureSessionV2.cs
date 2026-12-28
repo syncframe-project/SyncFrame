@@ -189,6 +189,37 @@ public sealed class SecureSessionV2 : IDisposable
         }
     }
 
+    public bool TryDecryptLegacyFrame(string base64Packet, out string plaintext)
+    {
+        plaintext = "";
+        if (string.IsNullOrWhiteSpace(base64Packet)) return false;
+        lock (_lock)
+        {
+            if (_legacyEncKey is null || _legacyMacKey is null) return false;
+            try
+            {
+                byte[] pkt = Convert.FromBase64String(base64Packet.Trim());
+                if (pkt.Length < 8 + 16 + 16 + 32) return false;
+                int bodyLen = pkt.Length - 32;
+                ReadOnlySpan<byte> body = pkt.AsSpan(0, bodyLen);
+                ReadOnlySpan<byte> recvTag = pkt.AsSpan(bodyLen, 32);
+                byte[] expectedTag = HMACSHA256.HashData(_legacyMacKey, body);
+                if (!CryptographicOperations.FixedTimeEquals(recvTag, expectedTag)) return false;
+                long seq = BinaryPrimitives.ReadInt64BigEndian(body[..8]);
+                if (seq <= _recvSeq) return false;
+                byte[] iv = body.Slice(8, 16).ToArray();
+                using var aes = Aes.Create();
+                aes.KeySize = 256;
+                aes.Key = _legacyEncKey;
+                byte[] plain = aes.DecryptCbc(body[24..], iv, PaddingMode.PKCS7);
+                _recvSeq = seq;
+                plaintext = Encoding.UTF8.GetString(plain);
+                return true;
+            }
+            catch { return false; }
+        }
+    }
+
     public byte[] ExportSessionKeyCopy()
     {
         lock (_lock)

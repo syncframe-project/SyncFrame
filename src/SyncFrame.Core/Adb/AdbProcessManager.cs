@@ -27,7 +27,7 @@ public sealed record CompanionWakeReport(
 /// </summary>
 public sealed class AdbProcessManager
 {
-    public const int ExpectedCompanionVersionCode = 41;
+    public const int ExpectedCompanionVersionCode = 42;
     public const string CompanionPackage = "com.syncframe.link";
     public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 
@@ -196,7 +196,7 @@ public sealed class AdbProcessManager
     {
         if (string.IsNullOrWhiteSpace(target) || !File.Exists(localPath)) return (false, "Invalid target or file.");
         string remoteDest = $"{remoteDir.TrimEnd('/')}/{Path.GetFileName(localPath)}";
-        var r = await RunAdbAsync($"-s {target} push "{localPath}" "{remoteDest}"", 60000, ct);
+        var r = await RunAdbAsync($"-s {target} push \"{localPath}\" \"{remoteDest}\"", 60000, ct);
         return (r.Success, r.Success ? $"Uploaded to {remoteDest}" : r.Error);
     }
 

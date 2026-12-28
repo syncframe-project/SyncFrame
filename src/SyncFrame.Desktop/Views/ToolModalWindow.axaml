@@ -12,6 +12,7 @@
         WindowDecorations="None"
         TransparencyLevelHint="AcrylicBlur, Mica, Blur, None"
         Background="Transparent"
+        DragDrop.AllowDrop="True"
         FlowDirection="{Binding UiFlowDirection}">
 
   <Border Background="{DynamicResource LuminaRootBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1.2" CornerRadius="{DynamicResource LuminaHeroRadius}" Padding="18" ClipToBounds="True" BoxShadow="0 18 46 0 #95000000">
@@ -60,6 +61,9 @@
                       </Button>
                       <Button Classes="lumina-icon" Command="{Binding PlayNextPhoneTrackCommand}"><ctrl:LuminaIcon IconKey="Next" Size="13" Tint="White" IsMaterialStyle="{Binding IsMaterialSkin}"/></Button>
                       <Button Classes="lumina-icon" Command="{Binding StopAudioPlayerCommand}"><ctrl:LuminaIcon IconKey="Stop" Size="12" Tint="#FB7185" IsMaterialStyle="{Binding IsMaterialSkin}"/></Button>
+                      <Button Classes="lumina-pill" Classes.active="{Binding IsShuffleEnabled}" Content="{Binding TAudShuffle}" FontSize="10.2" Padding="8,4" Command="{Binding ToggleShuffleCommand}"/>
+                      <Button Classes="lumina-pill" Content="{Binding TAudRepeat}" FontSize="10.2" Padding="8,4" Command="{Binding CycleRepeatModeCommand}"/>
+                      <Button Classes="lumina-pill" Content="{Binding TAudFetchLyrics}" FontSize="10.2" Padding="8,4" Command="{Binding FetchOnlineLyricsForCurrentTrackCommand}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                       <ctrl:LuminaIcon IconKey="Audio" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
@@ -87,8 +91,12 @@
                 </Button>
                 <Button Classes="lumina-pill" Margin="0,0,6,6" Content="{Binding TAudScanPhone}" Command="{Binding ScanPhoneMusicLibraryCommand}"/>
                 <Button Classes="lumina-pill" Margin="0,0,6,6" Content="{Binding TAudStreamBridge}" Command="{Binding LaunchAudioBridgeCommand}"/>
+                <Button Classes="lumina-pill" Margin="0,0,6,6" Content="{Binding TAudCoverModeBtn}" Command="{Binding OpenAudioCoverCommand}"/>
+                <Button Classes="lumina-pill" Margin="0,0,6,6" Content="{Binding TAudCapsuleModeBtn}" Command="{Binding OpenAudioCapsuleCommand}"/>
                 <CheckBox Content="{Binding TAudWasapiEx}" IsChecked="{Binding WasapiExclusiveBitPerfect}" Margin="6,0,0,6" VerticalAlignment="Center"/>
               </WrapPanel>
+
+              <TextBlock Text="{Binding TAudDropHint}" FontSize="10.4" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
 
               <!-- Scanned Phone Music List (Double-Click or Select + Play) -->
               <ListBox ItemsSource="{Binding PhoneTracks}" SelectedItem="{Binding SelectedPhoneTrack}" MaxHeight="120" Background="#16000000" CornerRadius="12" DoubleTapped="OnPhoneTrackDoubleTapped">
@@ -129,8 +137,8 @@
               </Border>
             </StackPanel>
 
-            <!-- 2. VISUAL FILE EXPLORER (Upload + Download + Quick Look + Direct Share to App!) -->
-            <StackPanel IsVisible="{Binding IsModalFiles}" Spacing="10">
+            <!-- 2. VISUAL FILE EXPLORER (Thumbnails + Recent Photos Strip + Drag-IN + Native COM Drag-OUT!) -->
+            <StackPanel IsVisible="{Binding IsModalFiles}" Spacing="9">
               <WrapPanel Orientation="Horizontal">
                 <Button Classes="lumina-pill" Content="SDCard" Margin="0,0,6,6" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard"/>
                 <Button Classes="lumina-pill" Content="Download" Margin="0,0,6,6" Command="{Binding BrowseRemoteFolderCommand}" CommandParameter="/sdcard/Download"/>
@@ -140,32 +148,80 @@
                 <Button Classes="lumina-pill" Content="{Binding TFileQuickLook}" Margin="0,0,6,6" Command="{Binding QuickLookSelectedImageCommand}"/>
                 <Button Classes="lumina-pill" Content="{Binding TFileShareApp}" Margin="0,0,6,6" Command="{Binding ShareSelectedFileToPhoneAppCommand}"/>
               </WrapPanel>
-              <Grid ColumnDefinitions="*,8,Auto,8,Auto">
+
+              <Border IsVisible="{Binding HasRecentPhotos}" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="14" Padding="10,8">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding TFileRecentPhotosHdr}" FontSize="10.8" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}"/>
+                  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding RecentPhotos}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8"/></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RecentPhotoDisplayItem">
+                          <Border Width="76" Height="76" CornerRadius="11" ClipToBounds="True" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" Background="#20000000" Cursor="Hand"
+                                  Tag="{Binding}" PointerPressed="OnRecentPhotoPointerPressed">
+                            <Grid>
+                              <Image Source="{Binding ThumbBitmap}" Stretch="UniformToFill"/>
+                              <Border VerticalAlignment="Bottom" Background="#99000000" Padding="4,1.5">
+                                <TextBlock Text="{Binding FileName}" FontSize="8.5" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                              </Border>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Border>
+
+              <Grid ColumnDefinitions="*,6,Auto,6,Auto,6,Auto">
                 <TextBox Grid.Column="0" Text="{Binding FileSearchQuery}" PlaceholderText="{Binding TFileSearchPh}"/>
                 <Button Grid.Column="2" Classes="lumina-primary" Content="{Binding TFileDownload}" Command="{Binding DownloadSelectedFileCommand}"/>
-                <Button Grid.Column="4" Classes="lumina-pill" Content="{Binding TFileOpenPcDl}" Command="{Binding OpenDownloadsFolderCommand}"/>
+                <Button Grid.Column="4" Classes="lumina-pill" Content="{Binding TFileDragOutBtn}" Command="{Binding DragOutSelectedFileToWindowsCommand}"/>
+                <Button Grid.Column="6" Classes="lumina-pill" Content="{Binding TFileOpenPcDl}" Command="{Binding OpenDownloadsFolderCommand}"/>
               </Grid>
-              <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}" Height="250" Background="#16000000" CornerRadius="12" DoubleTapped="OnFileDoubleTapped">
+
+              <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}" Height="236" Background="#18000000" CornerRadius="12" DoubleTapped="OnFileDoubleTapped">
                 <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="core:PhoneFileEntry">
-                    <Grid ColumnDefinitions="*,Auto" FlowDirection="LeftToRight">
-                      <TextBlock Text="{Binding Name}" Foreground="White" FontSize="12.5"/>
-                      <TextBlock Grid.Column="1" Text="{Binding SizeBytes, StringFormat='{}{0:N0} B'}" Foreground="#94A3B8" FontSize="11"/>
+                  <DataTemplate x:DataType="vm:PhoneFileDisplayItem">
+                    <Grid ColumnDefinitions="Auto,10,*,Auto,8,Auto" FlowDirection="LeftToRight">
+                      <Border Grid.Column="0" Width="30" Height="30" CornerRadius="7" Background="{DynamicResource LuminaCardBg}" ClipToBounds="True">
+                        <Grid>
+                          <Image Source="{Binding ThumbBitmap}" Stretch="UniformToFill"/>
+                          <ctrl:LuminaIcon IconKey="Folder" Size="15" Tint="{DynamicResource LuminaAccent}" IsVisible="{Binding IsDirectory}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                      </Border>
+                      <TextBlock Grid.Column="2" Text="{Binding Name}" Foreground="White" FontSize="12.2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="3" Text="{Binding SizeBytes, StringFormat='{}{0:N0} B'}" Foreground="#94A3B8" FontSize="10.5" VerticalAlignment="Center"/>
+                      <Button Grid.Column="5" IsVisible="{Binding !IsDirectory}" Classes="lumina-pill" Content="↗ Drag" FontSize="9.8" Padding="7,2.5" Tag="{Binding}" PointerPressed="OnFileRowDragOutPressed"/>
                     </Grid>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
+              <TextBlock Text="{Binding TFileDropHint}" FontSize="10.2" Foreground="{DynamicResource LuminaAccent}" TextWrapping="Wrap"/>
               <ProgressBar Minimum="0" Maximum="100" Value="{Binding TransferPercent}" Height="6" CornerRadius="3"/>
               <TextBlock Text="{Binding TransferStatus}" FontSize="11" Foreground="{DynamicResource LuminaTextMuted}" FlowDirection="LeftToRight"/>
             </StackPanel>
 
-            <!-- 3. MIRROR, WEBCAM & QUICK DIALER -->
+            <!-- 3. MIRROR, WEBCAM, PHONE NAVIGATION & QUICK DIALER -->
             <StackPanel IsVisible="{Binding IsModalMirrorWebcam}" Spacing="12">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Classes="lumina-primary" Content="{Binding TMirStart}" Command="{Binding LaunchMirrorCommand}"/>
                 <Button Classes="lumina-pill" Content="{Binding TCamStart}" Command="{Binding LaunchWebcamCommand}"/>
                 <Button Classes="lumina-pill" Content="{Binding TStopBtn}" Command="{Binding StopScrcpyCommand}"/>
               </StackPanel>
+              <Border Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="14" Padding="11,9">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="{Binding TMirNavHdr}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}"/>
+                  <WrapPanel Orientation="Horizontal">
+                    <Button Classes="lumina-pill" Content="{Binding TMirBack}" Margin="0,0,6,4" Command="{Binding SendPhoneKeyBackCommand}"/>
+                    <Button Classes="lumina-pill" Content="{Binding TMirHome}" Margin="0,0,6,4" Command="{Binding SendPhoneKeyHomeCommand}"/>
+                    <Button Classes="lumina-pill" Content="{Binding TMirRecents}" Margin="0,0,6,4" Command="{Binding SendPhoneKeyRecentsCommand}"/>
+                    <Button Classes="lumina-pill" Content="{Binding TMirScreenshot}" Margin="0,0,6,4" Command="{Binding CapturePhoneScreenshotToPcCommand}"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Button Classes="lumina-pill" Content="Front Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="front"/>
                 <Button Classes="lumina-pill" Content="Back Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="back"/>
@@ -220,7 +276,7 @@
                     <Button Classes="lumina-pill" Classes.active="{Binding IsMaterialSkin}" Content="{Binding TSetMatSkin}" Command="{Binding SelectSkinCommand}" CommandParameter="Material"/>
                   </StackPanel>
 
-                  <CheckBox Content="{Binding TSetLocalPureBlack}" IsChecked="{Binding PureBlackAmoled}"/>
+                  <CheckBox Content="{Binding TDexMusicSyncLbl}" IsChecked="{Binding GlobalMusicColorSync}"/>
 
                   <StackPanel IsVisible="{Binding IsGlassSkin}" Spacing="6">
                     <TextBlock Text="{Binding TSetOpacityLbl}" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
@@ -290,22 +346,64 @@
                 </StackPanel>
               </Border>
 
-              <Border IsVisible="{Binding IsSettingsTab1}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
-                <TextBlock Text="scrcpy v5.2 (--vd-desktop-mode + --push-target + DisplayPowerService HyperOS/Android 17 Lockscreen Guard)" FontSize="12" Foreground="#4ADE80" TextWrapping="Wrap"/>
+              <!-- Tab 1: Complete DeX, Mirror & scrcpy 5.2 Options -->
+              <Border IsVisible="{Binding IsSettingsTab1}" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding TDexDpiHdr}" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="lumina-pill" Content="120" Command="{Binding SetDexAppDpiCommand}" CommandParameter="120"/>
+                    <Button Classes="lumina-pill" Content="160" Command="{Binding SetDexAppDpiCommand}" CommandParameter="160"/>
+                    <Button Classes="lumina-pill" Content="200" Command="{Binding SetDexAppDpiCommand}" CommandParameter="200"/>
+                    <Button Classes="lumina-pill" Content="240" Command="{Binding SetDexAppDpiCommand}" CommandParameter="240"/>
+                  </StackPanel>
+                  <TextBlock Text="{Binding TDexKbHdr}" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsKbUhid}" Content="UHID (Hardware)" Command="{Binding SelectKeyboardModeCommand}" CommandParameter="UHID"/>
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsKbSdk}" Content="SDK (Fallback)" Command="{Binding SelectKeyboardModeCommand}" CommandParameter="SDK"/>
+                  </StackPanel>
+                  <CheckBox Content="Native Android Desktop Mode (--vd-desktop-mode)" IsChecked="{Binding DeskVdDesktopMode}"/>
+                  <CheckBox Content="H.265 / HEVC High-Efficiency Codec" IsChecked="{Binding UseH265}"/>
+                  <CheckBox Content="Turn Phone Screen Off During Session" IsChecked="{Binding ScreenOff}"/>
+                  <CheckBox Content="MediaTek / HyperOS Auto-Compatibility Fix" IsChecked="{Binding MtkAutoFix}"/>
+                  <CheckBox Content="Thermal Guard (Throttle on Overheat)" IsChecked="{Binding ThermalGuard}"/>
+                  <CheckBox Content="Borderless Window Mode" IsChecked="{Binding Borderless}"/>
+                  <CheckBox Content="Windows Notification Bridge" IsChecked="{Binding WinNotifBridge}"/>
+                  <CheckBox Content="Automatic 2-Way Clipboard Sync" IsChecked="{Binding AutoClipSync}"/>
+                  <CheckBox Content="Kill ADB Server Cleanly on Exit" IsChecked="{Binding KillAdbOnExit}"/>
+                </StackPanel>
               </Border>
 
-              <Border IsVisible="{Binding IsSettingsTab2}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
-                <StackPanel Spacing="8">
+              <!-- Tab 2: Complete Audio, Calls & EQ Options -->
+              <Border IsVisible="{Binding IsSettingsTab2}" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
+                <StackPanel Spacing="9">
+                  <TextBlock Text="{Binding TDexAudioRouteHdr}" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsAudioPc}" Content="PC" Command="{Binding SelectAudioRouteCommand}" CommandParameter="PC"/>
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsAudioPhone}" Content="Phone" Command="{Binding SelectAudioRouteCommand}" CommandParameter="Phone"/>
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsAudioBoth}" Content="Both" Command="{Binding SelectAudioRouteCommand}" CommandParameter="Both"/>
+                  </StackPanel>
+                  <TextBlock Text="{Binding TDexCallRouteHdr}" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsCallPhone}" Content="Phone" Command="{Binding SelectCallAnswerModeCommand}" CommandParameter="Phone"/>
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsCallPc}" Content="PC (Bluetooth HFP)" Command="{Binding SelectCallAnswerModeCommand}" CommandParameter="PC"/>
+                  </StackPanel>
                   <TextBlock Text="{Binding ActiveEqSummary}" FontSize="12.5" FontWeight="Bold" Foreground="White"/>
                   <CheckBox Content="{Binding TAudWasapiEx}" IsChecked="{Binding WasapiExclusiveBitPerfect}"/>
                 </StackPanel>
               </Border>
 
-              <Border IsVisible="{Binding IsSettingsTab3}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
-                <Button Classes="lumina-primary" Content="{Binding TMagCalBtn}" Command="{Binding StartFivePointCalibrationCommand}"/>
+              <!-- Tab 3: Complete Magic Mouse & Gaming Input Options -->
+              <Border IsVisible="{Binding IsSettingsTab3}" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
+                <StackPanel Spacing="9">
+                  <CheckBox Content="Enable Magic Mouse Inside DeX" IsChecked="{Binding MagicInputInDex}"/>
+                  <CheckBox Content="Volume Keys Switch Presentation Slides" IsChecked="{Binding MagicVolumeSlides}"/>
+                  <CheckBox Content="Gaming Gamepad UHID Passthrough" IsChecked="{Binding GamingGamepadUhid}"/>
+                  <Slider Minimum="0.4" Maximum="2.5" Value="{Binding MagicSensitivity}"/>
+                  <Button Classes="lumina-primary" Content="{Binding TMagCalBtn}" Command="{Binding StartFivePointCalibrationCommand}"/>
+                </StackPanel>
               </Border>
 
-              <!-- Tab 4: Drive C: Cache Cleaner + Security + License -->
+              <!-- Tab 4: Drive C: Cache Cleaner + Security Modes + License -->
               <Border IsVisible="{Binding IsSettingsTab4}" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
                 <StackPanel Spacing="10">
                   <TextBlock Text="{Binding TSetCacheHdr}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}"/>
@@ -315,6 +413,12 @@
                     <Button Classes="lumina-pill" Content="{Binding TSetRefreshCacheBtn}" Command="{Binding RefreshCacheSummaryCommand}"/>
                   </StackPanel>
                   <Border Height="1" Background="#22FFFFFF"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsEncStandard}" Content="Standard E2E" Command="{Binding SelectEncryptionModeCommand}" CommandParameter="Standard"/>
+                    <Button Classes="lumina-pill" Classes.active="{Binding IsEncVault}" Content="Strict Vault (15m Rekey)" Command="{Binding SelectEncryptionModeCommand}" CommandParameter="StrictVault"/>
+                  </StackPanel>
+                  <CheckBox Content="Sensitive Clipboard Filter (Block Passwords/Cards/Keys)" IsChecked="{Binding SensitiveClipboardFilter}"/>
+                  <CheckBox Content="Auto-Clear Copied OTP Codes After 60 Seconds" IsChecked="{Binding OtpAutoClearEnabled}"/>
                   <TextBlock Text="SyncFrame Secure v2: Hardware AES-256-GCM + AAD + 6-Digit SAS Trust Pinning" FontSize="12" FontWeight="Bold" Foreground="#4ADE80"/>
                   <TextBlock Text="Dual License: GNU AGPLv3 / Commercial (LICENSE, NOTICE, TRADEMARK.md)" FontSize="11" Foreground="{DynamicResource LuminaTextMuted}"/>
                 </StackPanel>

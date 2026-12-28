@@ -17,6 +17,8 @@ public interface IPlatformSystemService
     string PlatformName { get; }
     bool LockWorkstation();
     bool IsClipboardMarkedPrivate();
+    bool SetClipboardText(string text);
+    bool ClearClipboard();
     (bool Ok, int RamPct, double UsedGb, double TotalGb) GetMemoryStats();
     string GetDownloadsDirectory();
     string GetScansDirectory();
@@ -32,7 +34,7 @@ public interface IPlatformProcessGuard : IDisposable
 public interface IPlatformVirtualDragOut
 {
     bool IsSupported { get; }
-    bool BeginVirtualFileDrag(IntPtr windowHandle, IReadOnlyList<PhoneFileEntry> files, Func<PhoneFileEntry, CancellationToken, Task<string?>> materializeAsync);
+    bool DoNativeFileDragOut(IReadOnlyList<string> localFilePaths);
 }
 
 public interface IPlatformAudioPlayer : IDisposable

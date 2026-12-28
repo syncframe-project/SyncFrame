@@ -616,14 +616,7 @@ class SyncFrameLinkService : Service() {
                 SyncFrameNotificationListener.onChangedCallback = {
                     if (isConnected) ioPool.execute { pushActiveNotificationsSnapshot(force = false) }
                 }
-                ioPool.execute {
-                    pushPhoneMonetPalette()
-                    pushActiveNotificationsSnapshot(force = true)
-                    sendJson(JSONObject().put("type", "config_sync_hello").put("entries", ConfigSyncStore.buildEntriesJson(applicationContext)))
-                    flushPendingScanIfAny()
-                }
                 updateStatusNotification(true)
-                // Keep connection status quiet inside the low-priority foreground notification (zero popup spam on phone/PC!)
                 notifyUi()
 
                 val verCode = try {
@@ -751,9 +744,24 @@ class SyncFrameLinkService : Service() {
                     val peerPub = obj.optString("ecdh_pub", "")
                     val protoVer = obj.optInt("proto_ver", 1)
                     if (peerPub.isNotEmpty()) {
-                        cryptoSession.establishWithPeerBase64(peerPub, preferGcm = protoVer >= 2, salt = if (protoVer >= 2) "SyncFrame-Bridge-v5" else "SyncFrame-Bridge-v4")
+                        val established = cryptoSession.establishWithPeerBase64(peerPub, preferGcm = protoVer >= 2, salt = if (protoVer >= 2) "SyncFrame-Bridge-v5" else "SyncFrame-Bridge-v4")
                         notifyUi()
+                        if (established) {
+                            ioPool.execute {
+                                sendJson(JSONObject()
+                                    .put("type", "config_sync_hello")
+                                    .put("now_ms", System.currentTimeMillis())
+                                    .put("entries", ConfigSyncStore.buildEntriesJson(applicationContext)))
+                                pushPhoneMonetPalette()
+                                pushActiveNotificationsSnapshot(force = true)
+                                pushActiveMediaState(forceArt = true)
+                                flushPendingScanIfAny()
+                            }
+                        }
                     }
+                }
+                "pong" -> {
+                    lastHeartbeatMs = System.currentTimeMillis()
                 }
                 "ping" -> {
                     lastHeartbeatMs = System.currentTimeMillis()

@@ -143,12 +143,54 @@ public sealed class WindowsSystemService : IPlatformSystemService
     [DllImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool LockWorkStation();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormat(string lpszFormat);
     [DllImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+    [DllImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseClipboard();
+    [DllImport("user32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool EmptyClipboard();
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalLock(IntPtr hMem);
+    [DllImport("kernel32.dll", SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool GlobalUnlock(IntPtr hMem);
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)][return: MarshalAs(UnmanagedType.Bool)] private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
 
     private static readonly uint CfExcludeMonitor = OperatingSystem.IsWindows() ? RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing") : 0;
 
     public bool LockWorkstation() { try { return LockWorkStation(); } catch { return false; } }
     public bool IsClipboardMarkedPrivate() { try { return CfExcludeMonitor != 0 && IsClipboardFormatAvailable(CfExcludeMonitor); } catch { return false; } }
+
+    public bool SetClipboardText(string text)
+    {
+        if (!OperatingSystem.IsWindows() || text is null) return false;
+        try
+        {
+            if (!OpenClipboard(IntPtr.Zero)) return false;
+            try
+            {
+                EmptyClipboard();
+                byte[] bytes = System.Text.Encoding.Unicode.GetBytes(text + "\0");
+                IntPtr hMem = GlobalAlloc(0x0002u, (UIntPtr)bytes.Length);
+                if (hMem == IntPtr.Zero) return false;
+                IntPtr ptr = GlobalLock(hMem);
+                if (ptr == IntPtr.Zero) return false;
+                try { Marshal.Copy(bytes, 0, ptr, bytes.Length); }
+                finally { GlobalUnlock(hMem); }
+                return SetClipboardData(13u /* CF_UNICODETEXT */, hMem) != IntPtr.Zero;
+            }
+            finally { CloseClipboard(); }
+        }
+        catch { return false; }
+    }
+
+    public bool ClearClipboard()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            if (!OpenClipboard(IntPtr.Zero)) return false;
+            try { return EmptyClipboard(); }
+            finally { CloseClipboard(); }
+        }
+        catch { return false; }
+    }
 
     public (bool Ok, int RamPct, double UsedGb, double TotalGb) GetMemoryStats()
     {
@@ -249,13 +291,6 @@ public sealed class WindowsScrcpyHost : IDisposable
     }
 
     public void Dispose() => Stop();
-}
-
-public sealed class WindowsVirtualDragOutBridge : IPlatformVirtualDragOut
-{
-    public bool IsSupported => OperatingSystem.IsWindows();
-    public bool BeginVirtualFileDrag(IntPtr windowHandle, IReadOnlyList<PhoneFileEntry> files, Func<PhoneFileEntry, CancellationToken, Task<string?>> materializeAsync)
-        => IsSupported && windowHandle != IntPtr.Zero && files.Count > 0;
 }
 
 public sealed class WindowsWasapiMixer : IPlatformAudioMixer

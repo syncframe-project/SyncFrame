@@ -77,6 +77,21 @@
         </StackPanel>
       </Border>
 
+      <!-- LIVE INCOMING CALL BANNER -->
+      <Border IsVisible="{Binding IsCallRinging}" Background="#3610B981" BorderBrush="#AA4ADE80" BorderThickness="1.2" CornerRadius="16" Padding="12,9">
+        <Grid ColumnDefinitions="Auto,10,*,Auto">
+          <ctrl:LuminaIcon Grid.Column="0" IconKey="Phone" Size="18" Tint="#4ADE80" IsMaterialStyle="{Binding IsMaterialSkin}" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding TCallIncoming}" FontSize="10.2" FontWeight="Bold" Foreground="#4ADE80"/>
+            <TextBlock Text="{Binding IncomingCallerText}" FontSize="13" FontWeight="ExtraBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="lumina-primary" Background="#4ADE80" Content="{Binding TCallAnswer}" Padding="10,5" Command="{Binding AnswerIncomingCallCommand}"/>
+            <Button Classes="lumina-pill" Foreground="#FB7185" Content="{Binding TCallDecline}" Padding="10,5" Command="{Binding DeclineIncomingCallCommand}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
       <!-- 2. LUMINA CONNECTION DECK (Explicit Connect + Scan + QR + First-Time Guide!) -->
       <Border Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="{DynamicResource LuminaCardBorderThick}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="12,10">
         <StackPanel Spacing="8">

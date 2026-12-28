@@ -28,6 +28,52 @@ public static class JalaliCalendarHelper
 
     public static string FormatGregorianFull(DateTime dt)
         => dt.ToString("ddd, MMM dd, yyyy", CultureInfo.InvariantCulture);
+
+    public sealed record CalendarDayCell(string DayText, bool IsToday, bool IsWeekend, bool IsCurrentMonth);
+
+    public static (string MonthTitle, List<CalendarDayCell> Cells) BuildMonthGrid(int monthOffset, bool jalali)
+    {
+        var cells = new List<CalendarDayCell>(42);
+        var today = DateTime.Today;
+
+        if (jalali)
+        {
+            var pc = new PersianCalendar();
+            int y = pc.GetYear(today);
+            int m = pc.GetMonth(today) + monthOffset;
+            while (m > 12) { m -= 12; y++; }
+            while (m < 1) { m += 12; y--; }
+
+            DateTime firstDay = pc.ToDateTime(y, m, 1, 0, 0, 0, 0);
+            int daysInMonth = pc.GetDaysInMonth(y, m);
+            // Persian week starts Saturday (Sat=0, Sun=1, ..., Fri=6)
+            int startCol = ((int)firstDay.DayOfWeek + 1) % 7;
+            for (int i = 0; i < startCol; i++) cells.Add(new CalendarDayCell("", false, i == 6, false));
+            for (int d = 1; d <= daysInMonth; d++)
+            {
+                DateTime dt = pc.ToDateTime(y, m, d, 0, 0, 0, 0);
+                int col = (startCol + d - 1) % 7;
+                cells.Add(new CalendarDayCell(d.ToString(), dt.Date == today, col == 6, true));
+            }
+            while (cells.Count < 42) cells.Add(new CalendarDayCell("", false, false, false));
+            return ($"{PersianMonths[m - 1]} {y}", cells);
+        }
+        else
+        {
+            DateTime target = new DateTime(today.Year, today.Month, 1).AddMonths(monthOffset);
+            int daysInMonth = DateTime.DaysInMonth(target.Year, target.Month);
+            int startCol = (int)target.DayOfWeek; // Sun=0..Sat=6
+            for (int i = 0; i < startCol; i++) cells.Add(new CalendarDayCell("", false, i == 0 || i == 6, false));
+            for (int d = 1; d <= daysInMonth; d++)
+            {
+                DateTime dt = new DateTime(target.Year, target.Month, d);
+                int col = (startCol + d - 1) % 7;
+                cells.Add(new CalendarDayCell(d.ToString(), dt.Date == today, col == 0 || col == 6, true));
+            }
+            while (cells.Count < 42) cells.Add(new CalendarDayCell("", false, false, false));
+            return (target.ToString("MMMM yyyy", CultureInfo.InvariantCulture), cells);
+        }
+    }
 }
 
 /// <summary>
@@ -61,27 +107,36 @@ public sealed class DisplayPowerService
 
     public async Task<bool> ToggleScreenBlankAsync(string target, CancellationToken ct = default)
     {
-        var (okP, dump) = await _adb.ShellAsync(target, "dumpsys power 2>/dev/null | grep -E 'mWakefulness|Display Power|isStatusBarKeyguard|mShowingLockscreen' | head -n 12", ct);
-        var reading = DisplayPowerController.ParsePowerState(okP ? dump : "");
-        if (reading.IsKeyguardLocked)
+        // When user explicitly requests WAKE (panel currently blanked), always restore panel immediately!
+        if (_panelBlanked)
         {
-            AppLogger.Info("DisplayPower", "Phone is PIN-locked — skipping power toggle (zero lockscreen flash)");
+            await _adb.ShellAsync(target, "cmd display power-on 0 2>/dev/null; input keyevent 224 2>/dev/null || true", ct);
+            _panelBlanked = false;
+            AppLogger.Info("DisplayPower", "Main panel restored/woken on user request");
             return false;
         }
 
-        if (!_panelBlanked)
+        // Check real display state so manual phone screen-off is detected accurately
+        var (okP, dump) = await _adb.ShellAsync(target, "dumpsys power 2>/dev/null | grep -E 'mWakefulness|Display Power|isStatusBarKeyguard|mShowingLockscreen' | head -n 12", ct);
+        var reading = DisplayPowerController.ParsePowerState(okP ? dump : "");
+        if (reading.IsPanelOn == false)
         {
-            await _adb.ShellAsync(target, "cmd display power-off 0 2>/dev/null || input keyevent 223", ct);
-            _panelBlanked = true;
-            AppLogger.Info("DisplayPower", "Main panel powered off cleanly");
-        }
-        else
-        {
-            await _adb.ShellAsync(target, "cmd display power-on 0 2>/dev/null || input keyevent 224", ct);
+            await _adb.ShellAsync(target, "cmd display power-on 0 2>/dev/null; input keyevent 224 2>/dev/null || true", ct);
             _panelBlanked = false;
-            AppLogger.Info("DisplayPower", "Main panel restored");
+            AppLogger.Info("DisplayPower", "Detected off panel — woke phone screen on user Space press");
+            return false;
         }
-        return _panelBlanked;
+
+        if (reading.IsKeyguardLocked)
+        {
+            AppLogger.Info("DisplayPower", "Phone is PIN-locked — keeping lockscreen untouched");
+            return false;
+        }
+
+        await _adb.ShellAsync(target, "cmd display power-off 0 2>/dev/null || input keyevent 223", ct);
+        _panelBlanked = true;
+        AppLogger.Info("DisplayPower", "Main panel powered off cleanly via cmd display power-off 0");
+        return true;
     }
 
     public async Task RestoreDriftedOnDisconnectAsync(string target, CancellationToken ct = default)

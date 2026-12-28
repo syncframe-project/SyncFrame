@@ -188,6 +188,8 @@ class SyncFrameLinkService : Service() {
             return true
         }
 
+        fun exportActiveGcmKey(): ByteArray? = activeInstance?.cryptoSession?.exportGcmKeyCopy()
+
         fun sendPrivacyShield(active: Boolean) {
             val svc = activeInstance ?: return
             if (!isConnected) return
@@ -516,6 +518,7 @@ class SyncFrameLinkService : Service() {
                 connected = isConnected,
                 encrypted = cryptoSession.isEstablished,
                 peerFp = cryptoSession.peerFingerprint,
+                sasCode = cryptoSession.sixDigitSas,
                 widgetCount = activeWidgetCount,
                 pcRam = pcRamPct,
                 pcBat = pcBatPct,
@@ -596,7 +599,7 @@ class SyncFrameLinkService : Service() {
                 cryptoSession.regenerate()
                 sendJson(JSONObject().apply {
                     put("type", "hello")
-                    put("version", "0.5.0-p5")
+                    put("version", "0.5.1")
                     put("ecdh_pub", cryptoSession.getLocalPublicKeyBase64())
                     put("version_code", verCode)
                     put("media_perm", hasNotificationListenerPerm())
@@ -701,13 +704,21 @@ class SyncFrameLinkService : Service() {
         try {
             val obj = JSONObject(rawLine)
             when (obj.optString("type")) {
+                "enc_gcm" -> {
+                    val dec = cryptoSession.decryptGcmFrame(obj.optString("data", ""), "ctrl")
+                    if (!dec.isNullOrEmpty()) handleCommand(dec)
+                }
                 "enc_frame" -> {
                     val dec = cryptoSession.decryptFrame(obj.optString("data", ""))
                     if (!dec.isNullOrEmpty()) handleCommand(dec)
                 }
                 "sec_handshake" -> {
                     val peerPub = obj.optString("ecdh_pub", "")
-                    if (peerPub.isNotEmpty()) cryptoSession.establishWithPeerBase64(peerPub)
+                    val protoVer = obj.optInt("proto_ver", 1)
+                    if (peerPub.isNotEmpty()) {
+                        cryptoSession.establishWithPeerBase64(peerPub, preferGcm = protoVer >= 2, salt = if (protoVer >= 2) "SyncFrame-Bridge-v5" else "SyncFrame-Bridge-v4")
+                        notifyUi()
+                    }
                 }
                 "ping" -> {
                     lastHeartbeatMs = System.currentTimeMillis()
@@ -1049,8 +1060,13 @@ class SyncFrameLinkService : Service() {
                 sendExecutor.execute {
                     synchronized(writeLock) {
                         val wireText = if (cryptoSession.isEstablished && msgType != "hello" && msgType != "sec_handshake" && msgType != "ping" && msgType != "pong") {
-                            val enc = cryptoSession.encryptFrame(rawText)
-                            if (enc != null) JSONObject().put("type", "enc_frame").put("data", enc).toString() else rawText
+                            if (cryptoSession.useGcmMode) {
+                                val enc = cryptoSession.encryptGcmFrame(rawText, "ctrl")
+                                if (enc != null) JSONObject().put("type", "enc_gcm").put("data", enc).toString() else rawText
+                            } else {
+                                val enc = cryptoSession.encryptFrame(rawText)
+                                if (enc != null) JSONObject().put("type", "enc_frame").put("data", enc).toString() else rawText
+                            }
                         } else rawText
                         try { writer?.println(wireText) } catch (_: Throwable) {}
                     }

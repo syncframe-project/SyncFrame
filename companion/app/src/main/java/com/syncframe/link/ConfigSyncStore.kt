@@ -43,7 +43,7 @@ object ConfigSyncStore {
         val prefs = ctx.getSharedPreferences(PREF_SYNC, Context.MODE_PRIVATE)
         val out = JSONObject()
         val strKeys = listOf("AudioRoute", "CallAnswerMode", "KeyboardMode", "EncryptionMode", "ThemeSkin", "GlassBackdropStyle")
-        val boolKeys = listOf("ScreenOff", "UseH265", "DeskVdDesktopMode", "MagicInputInDex", "MagicVolumeSlides", "SensitiveClipboardFilter", "PureBlackAmoled")
+        val boolKeys = listOf("ScreenOff", "UseH265", "DeskVdDesktopMode", "MagicInputInDex", "MagicVolumeSlides", "SensitiveClipboardFilter", "PureBlackAmoled", "AutoAmoledNightOrLowBattery")
         val intKeys = listOf("DexAppDpi", "DexGlassBlurRadius")
 
         for (k in strKeys) {

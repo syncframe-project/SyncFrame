@@ -1,11 +1,11 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.1",
   "description": "Zero-install Android-to-Windows Lumina DeX Workspace, Mirror, Audio Studio & Companion Suite.",
   "homepage": "https://github.com/syncframe-project/SyncFrame",
   "license": "AGPL-3.0-only",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/syncframe-project/SyncFrame/releases/download/v0.4.0/SyncFrame_v0.4.0_Portable.zip",
+      "url": "https://github.com/syncframe-project/SyncFrame/releases/download/v0.5.1/SyncFrame_v0.5.1_Portable.zip",
       "hash": "REPLACE_WITH_SHA256_FROM_BUILD_PORTABLE_ZIP"
     }
   },

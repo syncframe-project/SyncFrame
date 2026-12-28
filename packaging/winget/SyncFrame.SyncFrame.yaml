@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: SyncFrame.SyncFrame
-PackageVersion: 0.4.0
+PackageVersion: 0.5.1
 PackageLocale: en-US
 Publisher: SyncFrame Project
 PublisherUrl: https://github.com/syncframe-project/SyncFrame
@@ -24,7 +24,7 @@ NestedInstallerFiles:
     PortableCommandAlias: syncframe
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/syncframe-project/SyncFrame/releases/download/v0.4.0/SyncFrame_v0.4.0_Portable.zip
+    InstallerUrl: https://github.com/syncframe-project/SyncFrame/releases/download/v0.5.1/SyncFrame_v0.5.1_Portable.zip
     InstallerSha256: REPLACE_WITH_SHA256_FROM_BUILD_PORTABLE_ZIP
 ManifestType: singleton
 ManifestVersion: 1.6.0

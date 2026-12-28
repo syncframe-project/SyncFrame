@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>SyncFrame.Desktop</RootNamespace>
+    <AssemblyName>SyncFrame</AssemblyName>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\app\assets\SyncFrame.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SyncFrame.Core\SyncFrame.Core.csproj" />
+    <ProjectReference Include="..\SyncFrame.Platform.Abstractions\SyncFrame.Platform.Abstractions.csproj" />
+    <ProjectReference Include="..\SyncFrame.Platform.Windows\SyncFrame.Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

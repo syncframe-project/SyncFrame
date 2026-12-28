@@ -125,7 +125,11 @@ class ShareToPcActivity : Activity() {
                 }
             }
 
-            // Unlimited-size streaming path (> 6 MB or unknown size — videos, ZIPs, APKs, PDFs, etc.)
+            // Unlimited-size streaming path (> 6 MB): try STP/2 Resumable Binary Data Plane (Port 27190) first, fallback to ADB pull!
+            val txId = "sh_${Math.abs(safeName.hashCode())}_${sizeHint.coerceAtLeast(0L)}"
+            if (Stp2TransferClient.sendUriResumable(contentResolver, uri, safeName, txId, SyncFrameLinkService.exportActiveGcmKey())) {
+                return true
+            }
             stageAndRequestAdbPull(uri, safeName)
         } catch (_: Throwable) {
             false

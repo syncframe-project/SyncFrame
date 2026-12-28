@@ -358,6 +358,12 @@ public class SyncFrameV051Tests
         // 1. Compact Floating Lumina Launcher
         var launcher = new MainWindow { DataContext = vm };
         launcher.Show();
+        // Verify PureBlackAmoled is strictly device-local (ignored by remote ConfigSync!)
+        vm.Core.ConfigSync.ApplyLocalChange("PureBlackAmoled", false);
+        var remotePureBlk = new Dictionary<string, (object Value, long TimestampMs)> { ["PureBlackAmoled"] = (true, 9999999999999L) };
+        Assert.Equal(0, vm.Core.ConfigSync.IngestRemoteSync(remotePureBlk, immediateLivePatch: true));
+        Assert.False(vm.Core.ConfigSync.Current.PureBlackAmoled);
+
         Assert.True(vm.IsFa);
         vm.ToggleLanguageCommand.Execute(null);
         Assert.False(vm.IsFa);
@@ -417,7 +423,7 @@ public class SyncFrameV051Tests
 
         Assert.Equal("192.168.1.42:5555", AdbProcessManager.NormalizeWifiTarget("192.168.1.42"));
         Assert.Equal("192.168.1.42:37891", AdbProcessManager.NormalizeWifiTarget("192.168.1.42:37891"));
-        Assert.Equal(39, AdbProcessManager.ParsePackageVersionCode("    versionCode=39 minSdk=24 targetSdk=36"));
+        Assert.Equal(40, AdbProcessManager.ParsePackageVersionCode("    versionCode=40 minSdk=24 targetSdk=36"));
         Assert.Equal("192.168.1.105", AdbProcessManager.ExtractPhoneWifiIpv4("192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.105"));
         Assert.False(string.IsNullOrWhiteSpace(AdbProcessManager.GetLocalLanIpv4Address()));
     }

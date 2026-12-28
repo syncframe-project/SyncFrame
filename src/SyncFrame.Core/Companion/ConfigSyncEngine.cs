@@ -44,6 +44,7 @@ public sealed record SyncSettingsState(
     bool PureBlackAmoled = false,
     bool AutoAmoledNightOrLowBattery = true,
     string ActiveWorkspaceProfile = "Work",
+    string DexWallpaper = "dex_wp_logo.png",
     string ActiveEqPresetId = "iem_harman",
     bool WasapiExclusiveBitPerfect = false,
     string SharedFilesSaveFolder = "");
@@ -120,7 +121,7 @@ public sealed class ConfigSyncEngine
             next = _state;
         }
         ConfigChanged?.Invoke(next, ["ActiveWorkspaceProfile", "AudioRoute", "GamingGamepadUhid", "PureBlackAmoled", "ActiveEqPresetId"]);
-        OutgoingPatchReady?.Invoke(new ConfigPatchEvent("PureBlackAmoled", preset.PureBlackAmoled, now, true, "PC"));
+        OutgoingPatchReady?.Invoke(new ConfigPatchEvent("DexWallpaper", preset.WallpaperFile, now, true, "PC"));
         return true;
     }
 
@@ -148,7 +149,12 @@ public sealed class ConfigSyncEngine
             _timestamps[key] = now;
         }
         ConfigChanged?.Invoke(next, [key]);
-        OutgoingPatchReady?.Invoke(new ConfigPatchEvent(key, value, now, Immediate: true, Origin: "PC"));
+        // PureBlackAmoled & AutoAmoled are strictly device-local (e.g. AMOLED Phone ON while IPS Laptop OFF)!
+        if (!string.Equals(key, "PureBlackAmoled", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(key, "AutoAmoledNightOrLowBattery", StringComparison.OrdinalIgnoreCase))
+        {
+            OutgoingPatchReady?.Invoke(new ConfigPatchEvent(key, value, now, Immediate: true, Origin: "PC"));
+        }
         return true;
     }
 
@@ -169,6 +175,10 @@ public sealed class ConfigSyncEngine
 
             foreach (var (key, entry) in incoming)
             {
+                // Device-local display panel settings MUST NEVER be overwritten by remote peer!
+                if (string.Equals(key, "PureBlackAmoled", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(key, "AutoAmoledNightOrLowBattery", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 long normalizedRemoteTs = entry.TimestampMs - _clockOffsetMs;
                 long localTs = _timestamps.GetValueOrDefault(key, 0L);
 
@@ -229,6 +239,7 @@ public sealed class ConfigSyncEngine
                 case "ThemeSkin":
                     updated = cur with { ThemeSkin = string.Equals(Convert.ToString(val), "Material", StringComparison.OrdinalIgnoreCase) ? "Material" : "Glass" }; return true;
                 case "PureBlackAmoled": updated = cur with { PureBlackAmoled = Convert.ToBoolean(val) }; return true;
+                case "DexWallpaper": updated = cur with { DexWallpaper = Convert.ToString(val) ?? "dex_wp_logo.png" }; return true;
                 case "AutoAmoledNightOrLowBattery": updated = cur with { AutoAmoledNightOrLowBattery = Convert.ToBoolean(val) }; return true;
                 case "ActiveEqPresetId": updated = cur with { ActiveEqPresetId = Convert.ToString(val) ?? "flat" }; return true;
                 case "WasapiExclusiveBitPerfect": updated = cur with { WasapiExclusiveBitPerfect = Convert.ToBoolean(val) }; return true;

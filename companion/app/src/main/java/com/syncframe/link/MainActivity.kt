@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.syncframe.link.ui.PermissionChecklistState
@@ -29,6 +30,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity(), SyncFrameComposeActions {
 
     private var refreshNonce by mutableIntStateOf(0)
+    private var isAppResumed by mutableStateOf(true)
     private var isFa: Boolean = false
     private var pendingInstallAfterPerm: Boolean = false
 
@@ -63,7 +65,7 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
             val _tick = refreshNonce
             val settings = readSettingsSnapshot()
             val perms = readPermissionsState()
-            SyncFrameComposeApp(settings = settings, perms = perms, actions = this)
+            SyncFrameComposeApp(settings = settings, perms = perms, isAppResumed = isAppResumed, actions = this)
         }
 
         handleIncomingUpdateIntent(intent)
@@ -77,11 +79,17 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
 
     override fun onResume() {
         super.onResume()
+        isAppResumed = true
         refreshNonce++
         if (pendingInstallAfterPerm && ApkUpdateHelper.canRequestPackageInstalls(this)) {
             pendingInstallAfterPerm = false
             triggerStagedInPlaceUpdate()
         }
+    }
+
+    override fun onPause() {
+        isAppResumed = false
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -110,8 +118,11 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
         return SyncSettingsSnapshot(
             isFa = isFa,
             themeSkin = ConfigSyncStore.getString(this, "ThemeSkin", "Glass"),
-            pureBlackAmoled = ConfigSyncStore.getBool(this, "PureBlackAmoled", false),
-            autoAmoled = ConfigSyncStore.getBool(this, "AutoAmoledNightOrLowBattery", true),
+            pureBlackAmoled = prefs.getBoolean("local_pure_black", false),
+            autoAmoled = prefs.getBoolean("local_auto_amoled", false),
+            dexWallpaper = ConfigSyncStore.getString(this, "DexWallpaper", "dex_wp_logo.png"),
+            dexLightMotion = prefs.getBoolean("local_dex_light_motion", true),
+            colorSourceMode = prefs.getString("local_color_source", "Cover") ?: "Cover",
             audioRoute = ConfigSyncStore.getString(this, "AudioRoute", "PC"),
             callAnswerMode = ConfigSyncStore.getString(this, "CallAnswerMode", "Phone"),
             magicInputInDex = ConfigSyncStore.getBool(this, "MagicInputInDex", false),
@@ -274,6 +285,18 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
     override fun onSetWidgetRate(sec: Int) {
         getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
             .edit().putInt(SyncFrameLinkService.PREF_WIDGET_REFRESH_SEC, sec).apply()
+        refreshNonce++
+    }
+
+    override fun onSetLocalBool(prefKey: String, value: Boolean) {
+        getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
+            .edit().putBoolean(prefKey, value).commit()
+        refreshNonce++
+    }
+
+    override fun onSetLocalString(prefKey: String, value: String) {
+        getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
+            .edit().putString(prefKey, value).commit()
         refreshNonce++
     }
 }

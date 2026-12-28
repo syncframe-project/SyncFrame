@@ -3,7 +3,7 @@ using SyncFrame.Core;
 
 namespace SyncFrame.Desktop;
 
-public static class Program
+public sealed class Program
 {
     [STAThread]
     public static int Main(string[] args)

@@ -109,6 +109,9 @@ data class SyncSettingsSnapshot(
     val themeSkin: String,
     val pureBlackAmoled: Boolean,
     val autoAmoled: Boolean,
+    val dexWallpaper: String,
+    val dexLightMotion: Boolean,
+    val colorSourceMode: String,
     val audioRoute: String,
     val callAnswerMode: String,
     val magicInputInDex: Boolean,
@@ -137,31 +140,40 @@ interface SyncFrameComposeActions {
     fun onSetLanguage(isFa: Boolean)
     fun onSetAutoSleep(sec: Int)
     fun onSetWidgetRate(sec: Int)
+    fun onSetLocalBool(prefKey: String, value: Boolean)
+    fun onSetLocalString(prefKey: String, value: String)
 }
 
 @Composable
 fun SyncFrameComposeApp(
     settings: SyncSettingsSnapshot,
     perms: PermissionChecklistState,
+    isAppResumed: Boolean,
     actions: SyncFrameComposeActions
 ) {
     val uiState by LinkStateBus.state.collectAsState()
     val isFa = settings.isFa
     fun tr(en: String, fa: String) = if (isFa) fa else en
 
-    // Smart Auto-AMOLED evaluation (Night 22:00..06:59 or Battery <= 20%)
+    // Smart Auto-AMOLED evaluation (Phone-local ONLY — independent from IPS PC!)
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val effectivePureBlack = settings.pureBlackAmoled ||
         (settings.autoAmoled && ((hour >= 22 || hour < 7) || (settings.phoneBatteryPct in 1..20)))
 
     val isMaterial = settings.themeSkin.equals("Material", ignoreCase = true)
-    val palette = rememberLuminaPalette(uiState.accentColor, isMaterial, effectivePureBlack)
+    val resolvedAccent = rememberResolvedAccentArgb(settings.colorSourceMode, uiState.accentColor)
+    val palette = rememberLuminaPalette(resolvedAccent, isMaterial, effectivePureBlack)
     var activeTab by remember { mutableIntStateOf(0) }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         LuminaComposeTheme(palette) {
             Box(modifier = Modifier.fillMaxSize()) {
-                LuminaAmbientStage(palette = palette)
+                DeXWallpaperAtmosphereStage(
+                    palette = palette,
+                    wallpaperKey = settings.dexWallpaper,
+                    dexWallpaperGlowEnabled = settings.dexLightMotion,
+                    isAppResumed = isAppResumed
+                )
 
                 Column(
                     modifier = Modifier
@@ -531,14 +543,31 @@ private fun SettingsTabContent(
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tr("Default DeX & PC Settings (2-Way Sync)", "تنظیمات پیش‌فرض DeX و اتصال (سینک دوطرفه)"), color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
 
-                Text(tr("Lumina Design Skin", "اسکین ظاهری لومینا"), color = palette.textMuted, fontSize = 11.5.sp)
+                Text(tr("Lumina Design Skin (2 Skins)", "اسکین ظاهری لومینا (۲ حالت اصلی)"), color = palette.textMuted, fontSize = 11.5.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SkinChip(palette, tr("Frosty Glass", "فراستی گلس"), !s.themeSkin.equals("Material", true), Modifier.weight(1f)) { actions.onSetSyncedString("ThemeSkin", "Glass") }
                     SkinChip(palette, tr("Material 3", "متریال ۳"), s.themeSkin.equals("Material", true), Modifier.weight(1f)) { actions.onSetSyncedString("ThemeSkin", "Material") }
                 }
 
-                ToggleSettingRow(palette, tr("Pure Black AMOLED (#000000)", "حالت مشکی خالص AMOLED (#000000)"), s.pureBlackAmoled) { actions.onSetSyncedBool("PureBlackAmoled", it) }
-                ToggleSettingRow(palette, tr("Auto-AMOLED (Night or <=20% Bat)", "AMOLED خودکار (شب یا زیر ۲۰٪ باتری)"), s.autoAmoled) { actions.onSetSyncedBool("AutoAmoledNightOrLowBattery", it) }
+                // Strictly Phone-Local AMOLED & Battery-Friendly Backdrop Controls!
+                ToggleSettingRow(palette, tr("Pure Black AMOLED (#000000 — Phone Only)", "مشکی خالص AMOLED (#000000 — فقط گوشی)"), s.pureBlackAmoled) { actions.onSetLocalBool("local_pure_black", it) }
+                ToggleSettingRow(palette, tr("Auto-AMOLED (Night or <=20% Bat)", "AMOLED خودکار (شب یا زیر ۲۰٪ باتری)"), s.autoAmoled) { actions.onSetLocalBool("local_auto_amoled", it) }
+                ToggleSettingRow(palette, tr("DeX Wallpaper & Optical Light (Screen-On Only)", "پس‌زمینه و جلوه نوری DeX (فقط هنگام باز بودن)"), s.dexLightMotion) { actions.onSetLocalBool("local_dex_light_motion", it) }
+
+                Text(tr("Accent Color Source (Battery-Smart)", "منبع رنگ منوها و نورپردازی"), color = palette.textMuted, fontSize = 11.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkinChip(palette, tr("Music Cover", "کاور موزیک"), s.colorSourceMode == "Cover", Modifier.weight(1f)) { actions.onSetLocalString("local_color_source", "Cover") }
+                    SkinChip(palette, tr("Phone Monet", "Monet گوشی"), s.colorSourceMode == "Monet", Modifier.weight(1f)) { actions.onSetLocalString("local_color_source", "Monet") }
+                    SkinChip(palette, tr("Static", "ثابت کم‌مصرف"), s.colorSourceMode == "Static", Modifier.weight(1f)) { actions.onSetLocalString("local_color_source", "Static") }
+                }
+
+                Text(tr("DeX Dark-Glass Wallpaper (Synced)", "پس‌زمینه شیشه‌ای DeX (همگام با سیستم)"), color = palette.textMuted, fontSize = 11.5.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkinChip(palette, "Logo", s.dexWallpaper.contains("logo", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_logo.png") }
+                    SkinChip(palette, "Rose", s.dexWallpaper.contains("rose", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_rose.jpg") }
+                    SkinChip(palette, "Wings", s.dexWallpaper.contains("feather", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_feather.jpg") }
+                    SkinChip(palette, "Owl", s.dexWallpaper.contains("owl", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_owl.jpg") }
+                }
 
                 Text(tr("Default Audio Route", "مسیر پیش‌فرض پخش صدا"), color = palette.textMuted, fontSize = 11.5.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

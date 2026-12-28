@@ -42,8 +42,8 @@ object ConfigSyncStore {
     fun buildEntriesJson(ctx: Context): JSONObject {
         val prefs = ctx.getSharedPreferences(PREF_SYNC, Context.MODE_PRIVATE)
         val out = JSONObject()
-        val strKeys = listOf("AudioRoute", "CallAnswerMode", "KeyboardMode", "EncryptionMode", "ThemeSkin", "GlassBackdropStyle")
-        val boolKeys = listOf("ScreenOff", "UseH265", "DeskVdDesktopMode", "MagicInputInDex", "MagicVolumeSlides", "SensitiveClipboardFilter", "PureBlackAmoled", "AutoAmoledNightOrLowBattery")
+        val strKeys = listOf("AudioRoute", "CallAnswerMode", "KeyboardMode", "EncryptionMode", "ThemeSkin", "GlassBackdropStyle", "DexWallpaper")
+        val boolKeys = listOf("ScreenOff", "UseH265", "DeskVdDesktopMode", "MagicInputInDex", "MagicVolumeSlides", "SensitiveClipboardFilter")
         val intKeys = listOf("DexAppDpi", "DexGlassBlurRadius")
 
         for (k in strKeys) {
@@ -69,6 +69,8 @@ object ConfigSyncStore {
         val it = entries.keys()
         while (it.hasNext()) {
             val k = it.next()
+            // PureBlackAmoled is strictly device-local (AMOLED phone independent from IPS PC!)
+            if (k == "PureBlackAmoled" || k == "AutoAmoledNightOrLowBattery") continue
             val rec = entries.optJSONObject(k) ?: continue
             val remoteTs = rec.optLong("ts", 0L)
             val localTs = prefs.getLong("ts_$k", 0L)

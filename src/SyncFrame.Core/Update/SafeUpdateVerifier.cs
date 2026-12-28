@@ -137,11 +137,13 @@ public static class SafeUpdateVerifier
                 if (File.Exists(sf)) CopyWithRetry(sf, Path.Combine(installRoot, rf));
             }
 
-            // Rebuild updated root SyncFrame.exe using clean .NET 10 SDK CLI (no PowerShell!)
+            // Rebuild updated root SyncFrame.exe into sibling dist/local-upd (avoids MSBuild DefaultItemExcludes CS5001!)
+            string outStage = Path.Combine(installRoot, "dist", "local-upd");
+            Directory.CreateDirectory(outStage);
             var psi = new ProcessStartInfo
             {
                 FileName = "dotnet",
-                Arguments = $"publish \"{Path.Combine(installRoot, "src", "SyncFrame.Desktop", "SyncFrame.Desktop.csproj")}\" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:DebugType=None -p:DebugSymbols=false -o \"{installRoot}\"",
+                Arguments = $"publish \"{Path.Combine(installRoot, "src", "SyncFrame.Desktop", "SyncFrame.Desktop.csproj")}\" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false -o \"{outStage}\"",
                 WorkingDirectory = installRoot,
                 UseShellExecute = false,
                 CreateNoWindow = true
@@ -149,6 +151,13 @@ public static class SafeUpdateVerifier
             using var buildProc = Process.Start(psi);
             buildProc?.WaitForExit();
             if (buildProc is null || buildProc.ExitCode != 0) return buildProc?.ExitCode ?? 1;
+            foreach (string outFile in Directory.GetFiles(outStage))
+            {
+                string fn = Path.GetFileName(outFile);
+                if (fn.Equals("SyncFrame.exe", StringComparison.OrdinalIgnoreCase) || fn.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    CopyWithRetry(outFile, Path.Combine(installRoot, fn));
+            }
+            try { Directory.Delete(outStage, recursive: true); } catch { }
         }
 
         // 3. Relaunch updated SyncFrame.exe from install root!

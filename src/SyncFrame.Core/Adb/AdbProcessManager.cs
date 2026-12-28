@@ -27,7 +27,7 @@ public sealed record CompanionWakeReport(
 /// </summary>
 public sealed class AdbProcessManager
 {
-    public const int ExpectedCompanionVersionCode = 39;
+    public const int ExpectedCompanionVersionCode = 40;
     public const string CompanionPackage = "com.syncframe.link";
     public const string NotificationListenerComponent = "com.syncframe.link/com.syncframe.link.SyncFrameNotificationListener";
 

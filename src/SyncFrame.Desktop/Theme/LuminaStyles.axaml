@@ -1,17 +1,17 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!-- Full Persian & English Glyph Coverage (Eliminates Inter font missing glyph squares!) -->
+  <!-- Full Persian & English Glyph Coverage (Zero missing glyph boxes!) -->
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="Segoe UI, Tahoma, Vazirmatn, Arial"/>
   </Style>
 
-  <!-- Animated Lumina Mode Card (Hover Lift + Glowing Rim + Press Spring!) -->
+  <!-- Animated Lumina Mode Card (100% DynamicResource Dual-Skin + Hover Lift + Spring Press!) -->
   <Style Selector="Button.lumina-card">
-    <Setter Property="Background" Value="#1CFFFFFF"/>
-    <Setter Property="BorderBrush" Value="#36FFFFFF"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="18"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaCardBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
+    <Setter Property="BorderThickness" Value="{DynamicResource LuminaCardBorderThick}"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource LuminaCardRadius}"/>
     <Setter Property="Padding" Value="14,12"/>
     <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -27,8 +27,8 @@
     </Setter>
   </Style>
   <Style Selector="Button.lumina-card:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#2DFFFFFF"/>
-    <Setter Property="BorderBrush" Value="#AA38BDF8"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaCardHoverBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardHoverBorder}"/>
   </Style>
   <Style Selector="Button.lumina-card:pointerover">
     <Setter Property="RenderTransform" Value="translateY(-2px) scale(1.012)"/>
@@ -37,18 +37,12 @@
     <Setter Property="RenderTransform" Value="translateY(0px) scale(0.975)"/>
   </Style>
 
-  <!-- Hero DeX Card (Prominent Accent Halo + Elevated Lift) -->
+  <!-- Hero DeX Card -->
   <Style Selector="Button.lumina-hero">
-    <Setter Property="Background">
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-        <GradientStop Color="#3838BDF8" Offset="0"/>
-        <GradientStop Color="#228B5CF6" Offset="0.55"/>
-        <GradientStop Color="#1EFFFFFF" Offset="1"/>
-      </LinearGradientBrush>
-    </Setter>
-    <Setter Property="BorderBrush" Value="#9938BDF8"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaHeroBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardHoverBorder}"/>
     <Setter Property="BorderThickness" Value="1.4"/>
-    <Setter Property="CornerRadius" Value="20"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource LuminaHeroRadius}"/>
     <Setter Property="Padding" Value="16,14"/>
     <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -64,20 +58,17 @@
   <Style Selector="Button.lumina-hero:pointerover">
     <Setter Property="RenderTransform" Value="translateY(-3px) scale(1.015)"/>
   </Style>
-  <Style Selector="Button.lumina-hero:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BorderBrush" Value="#FF38BDF8"/>
-  </Style>
   <Style Selector="Button.lumina-hero:pressed">
     <Setter Property="RenderTransform" Value="scale(0.98)"/>
   </Style>
 
   <!-- Sleek Lumina Pill Action Button -->
   <Style Selector="Button.lumina-pill">
-    <Setter Property="Background" Value="#20FFFFFF"/>
-    <Setter Property="BorderBrush" Value="#34FFFFFF"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaPillBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Foreground" Value="#F8FAFC"/>
-    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Foreground" Value="{DynamicResource LuminaTextPrimary}"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource LuminaPillRadius}"/>
     <Setter Property="Padding" Value="12,7"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
@@ -91,8 +82,8 @@
     </Setter>
   </Style>
   <Style Selector="Button.lumina-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#36FFFFFF"/>
-    <Setter Property="BorderBrush" Value="#8838BDF8"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaPillHoverBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardHoverBorder}"/>
   </Style>
   <Style Selector="Button.lumina-pill:pressed">
     <Setter Property="RenderTransform" Value="scale(0.95)"/>
@@ -100,10 +91,10 @@
 
   <!-- Primary Accent Pill Button -->
   <Style Selector="Button.lumina-primary">
-    <Setter Property="Background" Value="#FF38BDF8"/>
-    <Setter Property="Foreground" Value="#040710"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource LuminaOnAccent}"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource LuminaPillRadius}"/>
     <Setter Property="Padding" Value="14,8"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="FontWeight" Value="Bold"/>
@@ -127,8 +118,8 @@
     <Setter Property="Width" Value="34"/>
     <Setter Property="Height" Value="34"/>
     <Setter Property="CornerRadius" Value="17"/>
-    <Setter Property="Background" Value="#1AFFFFFF"/>
-    <Setter Property="BorderBrush" Value="#2AFFFFFF"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaPillBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -143,8 +134,8 @@
     </Setter>
   </Style>
   <Style Selector="Button.lumina-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#34FFFFFF"/>
-    <Setter Property="BorderBrush" Value="#8838BDF8"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaPillHoverBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardHoverBorder}"/>
   </Style>
   <Style Selector="Button.lumina-icon:pointerover">
     <Setter Property="RenderTransform" Value="scale(1.08)"/>
@@ -153,8 +144,10 @@
     <Setter Property="RenderTransform" Value="scale(0.92)"/>
   </Style>
 
-  <!-- Floating Glass Capsule (DeX Dock & Launcher Deck) -->
+  <!-- Floating Glass Capsule -->
   <Style Selector="Border.lumina-capsule">
+    <Setter Property="Background" Value="{DynamicResource LuminaCapsuleBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
     <Setter Property="CornerRadius" Value="26"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="BoxShadow" Value="0 12 36 0 #70000000"/>
@@ -184,8 +177,8 @@
     </Setter>
   </Style>
   <Style Selector="Button.dex-icon-tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="#24FFFFFF"/>
-    <Setter Property="BorderBrush" Value="#44FFFFFF"/>
+    <Setter Property="Background" Value="{DynamicResource LuminaCardHoverBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LuminaCardBorder}"/>
   </Style>
   <Style Selector="Button.dex-icon-tile:pointerover">
     <Setter Property="RenderTransform" Value="translateY(-3px) scale(1.05)"/>

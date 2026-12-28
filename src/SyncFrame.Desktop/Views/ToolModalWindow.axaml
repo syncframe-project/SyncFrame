@@ -2,10 +2,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SyncFrame.Desktop.ViewModels"
         xmlns:core="using:SyncFrame.Core"
+        xmlns:ctrl="using:SyncFrame.Desktop.Controls"
         x:Class="SyncFrame.Desktop.Views.ToolModalWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="SyncFrame Studio"
-        Width="700" MaxHeight="660" SizeToContent="Height"
+        Width="710" MaxHeight="680" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         WindowDecorations="None"
@@ -13,15 +14,16 @@
         Background="Transparent"
         FlowDirection="{Binding UiFlowDirection}">
 
-  <Border Background="{Binding RootSurfaceBrush}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1.2" CornerRadius="22" Padding="18" BoxShadow="0 18 46 0 #95000000">
+  <Border Background="{DynamicResource LuminaRootBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1.2" CornerRadius="{DynamicResource LuminaHeroRadius}" Padding="18" BoxShadow="0 18 46 0 #95000000">
     <StackPanel Spacing="12">
-      <!-- Draggable Modal Header -->
       <Grid x:Name="ModalDragBar" ColumnDefinitions="*,Auto" Background="Transparent">
         <TextBlock Text="{Binding ActiveToolModal, StringFormat='SyncFrame Lumina • {0}'}" FontSize="15.5" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
-        <Button Grid.Column="1" Classes="lumina-icon" Content="✕" Foreground="#FB7185" Click="OnCloseClick"/>
+        <Button Grid.Column="1" Classes="lumina-icon" Click="OnCloseClick">
+          <ctrl:LuminaIcon IconKey="Close" Size="13" Tint="#FB7185" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+        </Button>
       </Grid>
 
-      <ScrollViewer MaxHeight="560">
+      <ScrollViewer MaxHeight="580">
         <StackPanel Spacing="12">
 
           <!-- AUDIO STUDIO 2.0 -->
@@ -29,10 +31,15 @@
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel>
                 <TextBlock Text="{Binding NowPlayingTitle}" FontSize="15" FontWeight="Bold" Foreground="White"/>
-                <TextBlock Text="{Binding ActiveEqSummary}" FontSize="11.5" Foreground="#38BDF8"/>
+                <TextBlock Text="{Binding ActiveEqSummary}" FontSize="11.5" Foreground="{DynamicResource LuminaAccent}"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                <Button Classes="lumina-primary" Content="🎵 Start Audio Bridge" Command="{Binding LaunchAudioBridgeCommand}"/>
+                <Button Classes="lumina-primary" Command="{Binding LaunchAudioBridgeCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <ctrl:LuminaIcon IconKey="Play" Size="13" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                    <TextBlock Text="Start Audio Bridge" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
                 <Button Classes="lumina-pill" Content="WASAPI Exclusive" Command="{Binding ToggleWasapiExclusiveCommand}"/>
               </StackPanel>
             </Grid>
@@ -57,7 +64,7 @@
             </Grid>
             <Border Background="#26050812" CornerRadius="14" Padding="14,10">
               <StackPanel Spacing="3">
-                <TextBlock Text="{Binding ActiveLyricPrimary}" FontSize="13.5" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding ActiveLyricPrimary}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource LuminaAccent}" HorizontalAlignment="Center"/>
                 <TextBlock Text="{Binding ActiveLyricSecondary}" FontSize="11.5" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
               </StackPanel>
             </Border>
@@ -73,8 +80,18 @@
             </StackPanel>
             <Grid ColumnDefinitions="*,8,Auto,8,Auto">
               <TextBox Grid.Column="0" Text="{Binding FileSearchQuery}" PlaceholderText="جستجو در پوشه فعلی..."/>
-              <Button Grid.Column="2" Classes="lumina-primary" Content="⬇ Download" Command="{Binding DownloadSelectedFileCommand}"/>
-              <Button Grid.Column="4" Classes="lumina-pill" Content="📂 Downloads" Command="{Binding OpenDownloadsFolderCommand}"/>
+              <Button Grid.Column="2" Classes="lumina-primary" Command="{Binding DownloadSelectedFileCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LuminaIcon IconKey="Download" Size="14" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Download" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="4" Classes="lumina-pill" Command="{Binding OpenDownloadsFolderCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LuminaIcon IconKey="Folder" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Downloads" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
             </Grid>
             <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}" Height="250" Background="#16000000" CornerRadius="12">
               <ListBox.ItemTemplate>
@@ -87,15 +104,30 @@
               </ListBox.ItemTemplate>
             </ListBox>
             <ProgressBar Minimum="0" Maximum="100" Value="{Binding TransferPercent}" Height="6" CornerRadius="3"/>
-            <TextBlock Text="{Binding TransferStatus}" FontSize="11" Foreground="#94A3B8"/>
+            <TextBlock Text="{Binding TransferStatus}" FontSize="11" Foreground="{DynamicResource LuminaTextMuted}"/>
           </StackPanel>
 
           <!-- MIRROR, WEBCAM & QUICK DIALER -->
           <StackPanel IsVisible="{Binding IsModalMirrorWebcam}" Spacing="12">
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="lumina-primary" Content="📱 Start Mirror (Screen-Off)" Command="{Binding LaunchMirrorCommand}"/>
-              <Button Classes="lumina-pill" Content="📷 Start Pro Webcam" Command="{Binding LaunchWebcamCommand}"/>
-              <Button Classes="lumina-pill" Content="⏹ Stop" Command="{Binding StopScrcpyCommand}"/>
+              <Button Classes="lumina-primary" Command="{Binding LaunchMirrorCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LuminaIcon IconKey="Mirror" Size="14" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Start Mirror (Screen-Off)" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="lumina-pill" Command="{Binding LaunchWebcamCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LuminaIcon IconKey="Camera" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Start Pro Webcam" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="lumina-pill" Command="{Binding StopScrcpyCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LuminaIcon IconKey="Stop" Size="12" Tint="#FB7185" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button Classes="lumina-pill" Content="Front Cam" Command="{Binding SetCameraFacingCommand}" CommandParameter="front"/>
@@ -106,8 +138,13 @@
             </StackPanel>
             <Grid ColumnDefinitions="*,8,Auto,8,Auto">
               <TextBox Grid.Column="0" Text="{Binding DialerNumber}" PlaceholderText="شماره‌گیری سریع روی گوشی..."/>
-              <Button Grid.Column="2" Classes="lumina-pill" Content="📞 Dial" Command="{Binding DialPhoneNumberCommand}"/>
-              <Button Grid.Column="4" Classes="lumina-pill" Content="📄 Scans Folder" Command="{Binding OpenScansFolderCommand}"/>
+              <Button Grid.Column="2" Classes="lumina-pill" Command="{Binding DialPhoneNumberCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LuminaIcon IconKey="Phone" Size="13" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Dial" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="4" Classes="lumina-pill" Content="Scans Folder" Command="{Binding OpenScansFolderCommand}"/>
             </Grid>
           </StackPanel>
 
@@ -115,15 +152,30 @@
           <StackPanel IsVisible="{Binding IsModalMagic}" Spacing="10">
             <TextBlock Text="موتور جدید +Y قفل‌شده به جاذبه • پروفایل ماندگار هر مانیتور • Click-Freeze 30ms • فیلتر One-Euro 0.42Hz" FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="lumina-primary" Content="🎯 کالیبره ۵ نقطه‌ای صفحه" Command="{Binding StartFivePointCalibrationCommand}"/>
-              <Button Classes="lumina-pill" Content="✏ Live Screen Ink" Command="{Binding ToggleLiveInkCommand}"/>
-              <Button Classes="lumina-pill" Content="🔦 Spotlight Dimmer" Command="{Binding ToggleSpotlightDimmerCommand}"/>
+              <Button Classes="lumina-primary" Command="{Binding StartFivePointCalibrationCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LuminaIcon IconKey="Target" Size="15" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="کالیبره ۵ نقطه‌ای صفحه" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="lumina-pill" Command="{Binding ToggleLiveInkCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LuminaIcon IconKey="Pen" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Live Screen Ink" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="lumina-pill" Command="{Binding ToggleSpotlightDimmerCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LuminaIcon IconKey="Spotlight" Size="14" Tint="{DynamicResource LuminaAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="Spotlight Dimmer" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
             </StackPanel>
-            <TextBlock Text="{Binding MagicSensitivity, StringFormat='حساسیت تاچ‌پد نسبی: {0:F1}x'}" FontSize="11.5" Foreground="#94A3B8"/>
+            <TextBlock Text="{Binding MagicSensitivity, StringFormat='حساسیت تاچ‌پد نسبی: {0:F1}x'}" FontSize="11.5" Foreground="{DynamicResource LuminaTextMuted}"/>
             <Slider Minimum="0.4" Maximum="2.5" Value="{Binding MagicSensitivity}"/>
           </StackPanel>
 
-          <!-- 5-TAB SETTINGS -->
+          <!-- 5-TAB SETTINGS (Full Dual-Skin Customization + Independent Local PC Pure Black!) -->
           <StackPanel IsVisible="{Binding IsModalSettings}" Spacing="10">
             <WrapPanel Orientation="Horizontal">
               <Button Classes="lumina-pill" Content="عمومی و اسکین" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0"/>
@@ -132,34 +184,59 @@
               <Button Classes="lumina-pill" Content="موس جادویی" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="3"/>
               <Button Classes="lumina-pill" Content="امنیت و لایسنس" Margin="0,0,6,6" Command="{Binding SelectSettingsTabCommand}" CommandParameter="4"/>
             </WrapPanel>
-            <Border IsVisible="{Binding IsSettingsTab0}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
-              <StackPanel Spacing="9">
+
+            <Border IsVisible="{Binding IsSettingsTab0}" Background="{DynamicResource LuminaCardBg}" BorderBrush="{DynamicResource LuminaCardBorder}" BorderThickness="1" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
+              <StackPanel Spacing="10">
+                <TextBlock Text="انتخاب اسکین اصلی (۲ اسکین رسمی همگام با گوشی):" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource LuminaTextMuted}"/>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Button Classes="lumina-pill" Content="Frosty Liquid Glass" Command="{Binding SelectSkinCommand}" CommandParameter="Glass"/>
-                  <Button Classes="lumina-pill" Content="Material 3" Command="{Binding SelectSkinCommand}" CommandParameter="Material"/>
-                  <Button Classes="lumina-pill" Content="Pure Black AMOLED" Command="{Binding TogglePureBlackAmoledCommand}"/>
+                  <Button Classes="lumina-pill" Content="Material 3 Expressive" Command="{Binding SelectSkinCommand}" CommandParameter="Material"/>
                 </StackPanel>
-                <CheckBox Content="AMOLED خودکار در شب (۲۲ تا ۷) یا زیر ۲۰٪ باتری گوشی" IsChecked="{Binding AutoAmoledEnabled}"/>
-                <TextBlock Text="{Binding SharedFilesSaveFolder, StringFormat='پوشه ذخیره فایل‌های گوشی: {0}'}" FontSize="11" Foreground="#94A3B8"/>
+
+                <!-- Independent Local Pure Black Toggle (PC IPS independent from Phone AMOLED!) -->
+                <CheckBox Content="حالت Pure Black (#000000) — فقط روی همین ویندوز (مستقل از گوشی AMOLED)" IsChecked="{Binding PureBlackAmoled}"/>
+
+                <!-- Frosty Glass Opacity & Material Controls -->
+                <StackPanel IsVisible="{Binding IsGlassSkin}" Spacing="6">
+                  <TextBlock Text="{Binding GlassOpacity, StringFormat='شفافیت شیشه مات (Frosty Glass Opacity): {0:P0}'}" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+                  <Slider Minimum="0.15" Maximum="1.0" Value="{Binding GlassOpacity}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="lumina-pill" Content="Acrylic" Command="{Binding SelectGlassBackdropStyleCommand}" CommandParameter="Acrylic"/>
+                    <Button Classes="lumina-pill" Content="Mica" Command="{Binding SelectGlassBackdropStyleCommand}" CommandParameter="Mica"/>
+                    <Button Classes="lumina-pill" Content="Blur" Command="{Binding SelectGlassBackdropStyleCommand}" CommandParameter="Blur"/>
+                    <Button Classes="lumina-pill" Content="Crystal" Command="{Binding SelectGlassBackdropStyleCommand}" CommandParameter="Crystal"/>
+                  </StackPanel>
+                </StackPanel>
+
+                <TextBlock Text="رنگ تاکیدی (یا همگام خودکار با کاور موزیک):" FontSize="11.2" Foreground="{DynamicResource LuminaTextMuted}"/>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Classes="lumina-pill" Content="Cyan" Command="{Binding SelectSeedColorCommand}" CommandParameter="#38BDF8"/>
+                  <Button Classes="lumina-pill" Content="Violet" Command="{Binding SelectSeedColorCommand}" CommandParameter="#A855F7"/>
+                  <Button Classes="lumina-pill" Content="Emerald" Command="{Binding SelectSeedColorCommand}" CommandParameter="#10B981"/>
+                  <Button Classes="lumina-pill" Content="Amber" Command="{Binding SelectSeedColorCommand}" CommandParameter="#F59E0B"/>
+                  <Button Classes="lumina-pill" Content="Rose" Command="{Binding SelectSeedColorCommand}" CommandParameter="#F43F5E"/>
+                </StackPanel>
+                <TextBlock Text="{Binding SharedFilesSaveFolder, StringFormat='پوشه ذخیره فایل‌های گوشی: {0}'}" FontSize="11" Foreground="{DynamicResource LuminaTextMuted}"/>
               </StackPanel>
             </Border>
-            <Border IsVisible="{Binding IsSettingsTab1}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+
+            <Border IsVisible="{Binding IsSettingsTab1}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
               <TextBlock Text="موتور استریم فعال: scrcpy v5.2 (--vd-desktop-mode + --push-target + محافظ قفل صفحه اندروید ۱۶/۱۷)" FontSize="12" Foreground="#4ADE80" TextWrapping="Wrap"/>
             </Border>
-            <Border IsVisible="{Binding IsSettingsTab2}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+            <Border IsVisible="{Binding IsSettingsTab2}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
               <StackPanel Spacing="8">
                 <TextBlock Text="{Binding ActiveEqSummary}" FontSize="12.5" FontWeight="Bold" Foreground="White"/>
                 <CheckBox Content="WASAPI Exclusive Bit-Perfect Output (External DAC)" IsChecked="{Binding WasapiExclusiveBitPerfect}"/>
               </StackPanel>
             </Border>
-            <Border IsVisible="{Binding IsSettingsTab3}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
-              <Button Classes="lumina-primary" Content="🎯 اجرای ویزارد کالیبراسیون ۵ نقطه‌ای" Command="{Binding StartFivePointCalibrationCommand}"/>
+            <Border IsVisible="{Binding IsSettingsTab3}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
+              <Button Classes="lumina-primary" Content="اجرای ویزارد کالیبراسیون ۵ نقطه‌ای" Command="{Binding StartFivePointCalibrationCommand}"/>
             </Border>
-            <Border IsVisible="{Binding IsSettingsTab4}" Background="{Binding CardSurfaceBrush}" CornerRadius="16" Padding="14">
+            <Border IsVisible="{Binding IsSettingsTab4}" Background="{DynamicResource LuminaCardBg}" CornerRadius="{DynamicResource LuminaCardRadius}" Padding="14">
               <StackPanel Spacing="6">
                 <TextBlock Text="SyncFrame Secure v2: Hardware AES-256-GCM + AAD + 6-Digit SAS Trust Pinning" FontSize="12.5" FontWeight="Bold" Foreground="#4ADE80"/>
                 <TextBlock Text="ضدآنتی‌ویروس: بدون کپی در %TEMP%، بدون PowerShell مخفی، دارای app.manifest رسمی asInvoker و تایید SHA-256." FontSize="11.5" Foreground="#CBD5E1" TextWrapping="Wrap"/>
-                <TextBlock Text="Dual License: GNU AGPLv3 / Commercial (LICENSE, NOTICE, TRADEMARK.md)" FontSize="11" Foreground="#94A3B8"/>
+                <TextBlock Text="Dual License: GNU AGPLv3 / Commercial (LICENSE, NOTICE, TRADEMARK.md)" FontSize="11" Foreground="{DynamicResource LuminaTextMuted}"/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -170,17 +247,22 @@
             <TextBox Text="{Binding BugReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" Height="220" FlowDirection="LeftToRight" FontFamily="Consolas, Segoe UI" FontSize="11.5"/>
           </StackPanel>
 
-          <!-- SAFE UPDATE HUB (Online GitHub SyncFrame_vX.Y.Z.zip + Local ZIP Drag-Drop!) -->
+          <!-- SAFE UPDATE HUB -->
           <StackPanel IsVisible="{Binding IsModalUpdater}" Spacing="10">
             <TextBlock Text="مرکز آپدیت خودکار و ایمن SyncFrame (گیت‌هاب + ZIP محلی)" FontSize="14.5" FontWeight="Bold" Foreground="White"/>
-            <TextBlock Text="{Binding UpdateDetailStatus}" FontSize="11.5" Foreground="#38BDF8" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding UpdateDetailStatus}" FontSize="11.5" Foreground="{DynamicResource LuminaAccent}" TextWrapping="Wrap"/>
             <ProgressBar IsVisible="{Binding IsApplyingUpdate}" Minimum="0" Maximum="100" Value="{Binding UpdateDownloadPercent}" Height="6" CornerRadius="3"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="lumina-primary" Content="⬇ بررسی و نصب خودکار از گیت‌هاب" Command="{Binding ApplyOnlineGitHubUpdateCommand}"/>
-              <Button Classes="lumina-pill" Content="↻ بررسی مجدد" Command="{Binding CheckGitHubUpdatesCommand}"/>
-              <Button Classes="lumina-pill" Content="صفحه GitHub ↗" Command="{Binding OpenGitHubRepoCommand}"/>
+              <Button Classes="lumina-primary" Command="{Binding ApplyOnlineGitHubUpdateCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LuminaIcon IconKey="Download" Size="14" Tint="{DynamicResource LuminaOnAccent}" IsMaterialStyle="{Binding IsMaterialSkin}"/>
+                  <TextBlock Text="بررسی و نصب خودکار از گیت‌هاب" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="lumina-pill" Content="بررسی مجدد" Command="{Binding CheckGitHubUpdatesCommand}"/>
+              <Button Classes="lumina-pill" Content="GitHub" Command="{Binding OpenGitHubRepoCommand}"/>
             </StackPanel>
-            <TextBlock Text="نکته: هر بسته SyncFrame_vX.Y.Z.zip که در گیت‌هاب منتشر شود به‌طور خودکار شناسایی و بدون هشدار آنتی‌ویروس (در مسیر %LocalAppData%\SyncFrame\updates) نصب می‌شود. همچنین می‌توانی فایل ZIP را مستقیم روی پنجره لانچر رها کنی." FontSize="10.8" Foreground="#94A3B8" TextWrapping="Wrap"/>
+            <TextBlock Text="هر بسته SyncFrame_vX.Y.Z.zip در گیت‌هاب خودکار شناسایی و نصب می‌شود. همچنین می‌توانی فایل ZIP را روی لانچر رها کنی." FontSize="10.8" Foreground="{DynamicResource LuminaTextMuted}" TextWrapping="Wrap"/>
           </StackPanel>
 
         </StackPanel>

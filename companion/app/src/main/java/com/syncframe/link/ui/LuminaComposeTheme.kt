@@ -2,13 +2,9 @@ package com.syncframe.link.ui
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -17,17 +13,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.syncframe.link.R
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -52,9 +61,24 @@ data class LuminaPalette(
 )
 
 @Composable
+fun rememberResolvedAccentArgb(colorSourceMode: String, coverAccentArgb: Int): Int {
+    val ctx = LocalContext.current
+    return when (colorSourceMode) {
+        "Monet" -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(ctx).primary.toArgb()
+            } else {
+                android.graphics.Color.parseColor("#38BDF8")
+            }
+        }
+        "Static" -> android.graphics.Color.parseColor("#38BDF8")
+        else -> coverAccentArgb
+    }
+}
+
+@Composable
 fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boolean): LuminaPalette {
-    val rawAccent = Color(accentArgb)
-    val accent by animateColorAsState(targetValue = rawAccent, animationSpec = tween(420), label = "accent")
+    val accent by animateColorAsState(targetValue = Color(accentArgb), animationSpec = tween(420), label = "accent")
 
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(accentArgb, hsv)
@@ -69,11 +93,11 @@ fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boo
             secondaryAccent = secondary,
             onAccent = Color(0xFF040710),
             bgRoot = if (isPureBlack) Color.Black else Color(0xFF10131C),
-            cardTop = if (isPureBlack) Color(0xFF0B0C11) else Color(0xFF1A1E2B),
-            cardBottom = if (isPureBlack) Color(0xFF0B0C11) else Color(0xFF1A1E2B),
-            tileFill = if (isPureBlack) Color(0xFF141620) else Color(0xFF23283A),
-            dockFill = if (isPureBlack) Color(0xF508090D) else Color(0xF51A1E2C),
-            borderColor = accent.copy(alpha = if (isPureBlack) 0.28f else 0.18f),
+            cardTop = if (isPureBlack) Color(0xFF0A0B0F) else Color(0xFF1B1F2E),
+            cardBottom = if (isPureBlack) Color(0xFF0A0B0F) else Color(0xFF1B1F2E),
+            tileFill = if (isPureBlack) Color(0xFF13151E) else Color(0xFF24293D),
+            dockFill = if (isPureBlack) Color(0xF806070A) else Color(0xF81A1E2D),
+            borderColor = accent.copy(alpha = if (isPureBlack) 0.30f else 0.22f),
             specularRim = Color.Transparent,
             textPrimary = Color(0xFFF8FAFC),
             textMuted = Color(0xFFAAB4CA),
@@ -81,21 +105,22 @@ fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boo
             tileRadius = 22.dp
         )
     } else {
+        // Light, airy Translucent Frosted Glass so the DeX wallpaper & optical lighting shine cleanly underneath!
         LuminaPalette(
             isMaterial = false,
             isPureBlack = isPureBlack,
             accent = accent,
             secondaryAccent = secondary,
             onAccent = Color(0xFF040710),
-            bgRoot = if (isPureBlack) Color.Black else Color(0xFF04060B),
-            cardTop = if (isPureBlack) Color.White.copy(alpha = 0.08f) else accent.copy(alpha = 0.20f),
-            cardBottom = if (isPureBlack) Color(0x8804060A) else Color(0x520B101E),
+            bgRoot = if (isPureBlack) Color.Black else Color(0xFF040508),
+            cardTop = if (isPureBlack) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f),
+            cardBottom = if (isPureBlack) Color(0x66040508) else Color(0x36080C18),
             tileFill = Color.White.copy(alpha = if (isPureBlack) 0.09f else 0.14f),
-            dockFill = if (isPureBlack) Color(0xE8050609) else Color(0xB80E1424),
-            borderColor = Color.White.copy(alpha = if (isPureBlack) 0.28f else 0.42f),
-            specularRim = Color.White.copy(alpha = if (isPureBlack) 0.34f else 0.56f),
+            dockFill = if (isPureBlack) Color(0xDC040508) else Color(0x8E0A0F1D),
+            borderColor = Color.White.copy(alpha = if (isPureBlack) 0.26f else 0.36f),
+            specularRim = Color.White.copy(alpha = if (isPureBlack) 0.36f else 0.62f),
             textPrimary = Color.White,
-            textMuted = Color(0xFFB7C6DF),
+            textMuted = Color(0xFFC2D0E6),
             cardRadius = 24.dp,
             tileRadius = 18.dp
         )
@@ -103,10 +128,7 @@ fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boo
 }
 
 @Composable
-fun LuminaComposeTheme(
-    palette: LuminaPalette,
-    content: @Composable () -> Unit
-) {
+fun LuminaComposeTheme(palette: LuminaPalette, content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
         primary = palette.accent,
         onPrimary = palette.onAccent,
@@ -120,51 +142,93 @@ fun LuminaComposeTheme(
 }
 
 /**
- * Full-Screen GPU-Blurred Ambient Chromatic Orbs (Frosty Liquid Glass)
- * OR Pitch-Black #000000 OLED / Clean Tonal Surface (Pure Black / Material 3).
+ * DeX Dark-Glass Wallpaper + Optical Contour-Emission Light Engine for Android Compose:
+ * - Renders the exact bespoke DeX dark-glass sculpture behind the frosted glass cards!
+ * - Drives a silky orbiting chromatic light aura + contour-emission glow ONLY when:
+ *   (1) `dexWallpaperGlowEnabled == true`, (2) `isAppResumed == true` (stops 100% when screen off or backgrounded!),
+ *   and (3) `!palette.isPureBlack` (keeps AMOLED pixels 100% off in Pure Black mode!).
  */
 @Composable
-fun LuminaAmbientStage(palette: LuminaPalette, modifier: Modifier = Modifier) {
-    if (palette.isMaterial || palette.isPureBlack) {
+fun DeXWallpaperAtmosphereStage(
+    palette: LuminaPalette,
+    wallpaperKey: String,
+    dexWallpaperGlowEnabled: Boolean,
+    isAppResumed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    // Pure Black AMOLED or Wallpaper disabled -> pitch-black / clean tonal canvas (0% GPU!)
+    if (palette.isPureBlack || !dexWallpaperGlowEnabled) {
         Box(modifier = modifier.fillMaxSize().background(palette.bgRoot))
         return
     }
-    val inf = rememberInfiniteTransition(label = "orbs")
-    val phase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbPhase"
-    )
-    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(42.dp) else Modifier
-    Canvas(modifier = modifier.fillMaxSize().background(palette.bgRoot).then(blurMod)) {
-        val w = size.width
-        val h = size.height
-        val c1 = Offset(w * (0.22f + 0.10f * sin(phase)), h * (0.15f + 0.04f * cos(phase)))
-        drawCircle(
-            brush = Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.52f), Color.Transparent), center = c1, radius = w * 0.72f),
-            radius = w * 0.72f,
-            center = c1
+
+    val wpRes = when {
+        wallpaperKey.contains("rose", ignoreCase = true) -> R.drawable.dex_wp_rose
+        wallpaperKey.contains("feather", ignoreCase = true) -> R.drawable.dex_wp_feather
+        wallpaperKey.contains("owl", ignoreCase = true) -> R.drawable.dex_wp_owl
+        else -> R.drawable.dex_wp_logo
+    }
+    val maskRes = when {
+        wallpaperKey.contains("rose", ignoreCase = true) -> R.drawable.dex_wp_rose_mask
+        wallpaperKey.contains("feather", ignoreCase = true) -> R.drawable.dex_wp_feather_mask
+        wallpaperKey.contains("owl", ignoreCase = true) -> R.drawable.dex_wp_owl_mask
+        else -> R.drawable.dex_wp_logo_mask
+    }
+
+    // Battery-Safe Lifecycle-Gated Orbiting Phase: runs ONLY while app is foreground & screen ON!
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isAppResumed, dexWallpaperGlowEnabled, palette.isPureBlack) {
+        while (isAppResumed && dexWallpaperGlowEnabled && !palette.isPureBlack) {
+            phase = (phase + 0.024f) % 6.283185f
+            delay(36L)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(Color(0xFF040508))) {
+        // Layer 0: Bespoke DeX Dark-Glass Sculpture Wallpaper
+        Image(
+            painter = painterResource(id = wpRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().alpha(if (palette.isMaterial) 0.42f else 0.92f)
         )
-        val c2 = Offset(w * (0.82f + 0.08f * cos(phase)), h * (0.46f + 0.05f * sin(phase)))
-        drawCircle(
-            brush = Brush.radialGradient(listOf(palette.secondaryAccent.copy(alpha = 0.44f), Color.Transparent), center = c2, radius = w * 0.65f),
-            radius = w * 0.65f,
-            center = c2
+
+        // Layer 1: Optical Contour-Emission Light Mask synced live to Music Cover / Monet color!
+        val pulseAlpha = 0.56f + 0.24f * sin(phase)
+        Image(
+            painter = painterResource(id = maskRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = ColorFilter.tint(palette.accent, BlendMode.SrcIn),
+            modifier = Modifier.fillMaxSize().alpha(if (palette.isMaterial) 0.30f else pulseAlpha)
         )
-        val c3 = Offset(w * (0.46f + 0.09f * sin(phase + 1.4f)), h * 0.86f)
-        drawCircle(
-            brush = Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.36f), Color.Transparent), center = c3, radius = w * 0.60f),
-            radius = w * 0.60f,
-            center = c3
-        )
+
+        // Layer 2: Soft Orbiting Chromatic Caustic Bloom behind the light frosted glass cards!
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val c1 = Offset(w * (0.28f + 0.16f * sin(phase)), h * (0.28f + 0.08f * cos(phase)))
+            drawCircle(
+                brush = Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.38f), Color.Transparent), center = c1, radius = w * 0.72f),
+                radius = w * 0.72f,
+                center = c1,
+                blendMode = BlendMode.Screen
+            )
+            val c2 = Offset(w * (0.76f + 0.14f * cos(phase * 0.8f)), h * (0.64f + 0.08f * sin(phase * 0.9f)))
+            drawCircle(
+                brush = Brush.radialGradient(listOf(palette.secondaryAccent.copy(alpha = 0.32f), Color.Transparent), center = c2, radius = w * 0.66f),
+                radius = w * 0.66f,
+                center = c2,
+                blendMode = BlendMode.Screen
+            )
+        }
     }
 }
 
 /**
- * Dual-Skin Surface Container:
- * - Glass: Genuine translucent refraction gradient + crisp specular top-rim highlight!
- * - Material 3: Opaque expressive 28dp tonal container!
+ * Light Translucent Frosted Glass Card vs Material 3 Expressive Opaque Card:
+ * In Glass mode, keeps alpha intentionally airy (12%-20%) + crisp specular top-rim highlight
+ * so the glowing DeX sculpture and orbiting light beneath shine gracefully through!
  */
 @Composable
 fun LuminaSurfaceCard(
@@ -177,12 +241,18 @@ fun LuminaSurfaceCard(
     val bgBrush = if (palette.isMaterial) {
         Brush.verticalGradient(listOf(palette.cardTop, palette.cardBottom))
     } else {
-        Brush.linearGradient(listOf(palette.cardTop, Color.White.copy(alpha = 0.12f), palette.cardBottom))
+        Brush.linearGradient(
+            listOf(
+                palette.accent.copy(alpha = if (palette.isPureBlack) 0.06f else 0.13f),
+                palette.cardTop,
+                palette.cardBottom
+            )
+        )
     }
     val rimBrush = if (palette.isMaterial) {
         Brush.verticalGradient(listOf(palette.borderColor, palette.borderColor))
     } else {
-        Brush.verticalGradient(listOf(palette.specularRim, palette.borderColor, palette.borderColor.copy(alpha = 0.45f)))
+        Brush.verticalGradient(listOf(palette.specularRim, palette.borderColor, palette.borderColor.copy(alpha = 0.35f)))
     }
     Box(
         modifier = modifier

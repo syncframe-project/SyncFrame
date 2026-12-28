@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>SyncFrame.Desktop</RootNamespace>
     <AssemblyName>SyncFrame</AssemblyName>
+    <StartupObject>SyncFrame.Desktop.Program</StartupObject>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\app\assets\SyncFrame.ico</ApplicationIcon>

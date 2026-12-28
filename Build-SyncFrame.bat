@@ -23,12 +23,21 @@ if errorlevel 1 (
 )
 
 echo === [3/3] Publishing Clean Root SyncFrame.exe (.NET 10 + Avalonia 12.2) ===
-dotnet publish "%~dp0src\SyncFrame.Desktop\SyncFrame.Desktop.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:DebugType=None -p:DebugSymbols=false -o "%~dp0." --no-restore
+set "STAGE_OUT=%~dp0dist\local-win-x64"
+if exist "%STAGE_OUT%" rmdir /s /q "%STAGE_OUT%"
+dotnet publish "%~dp0src\SyncFrame.Desktop\SyncFrame.Desktop.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false -o "%STAGE_OUT%"
 if errorlevel 1 (
-  echo [ERROR] SyncFrame Desktop build failed.
+  echo [ERROR] SyncFrame Desktop publish failed.
   pause
   exit /b 1
 )
+
+copy /Y "%STAGE_OUT%\SyncFrame.exe" "%~dp0SyncFrame.exe" >NUL
+if exist "%STAGE_OUT%\av_libglesv2.dll" copy /Y "%STAGE_OUT%\av_libglesv2.dll" "%~dp0av_libglesv2.dll" >NUL
+if exist "%STAGE_OUT%\libHarfBuzzSharp.dll" copy /Y "%STAGE_OUT%\libHarfBuzzSharp.dll" "%~dp0libHarfBuzzSharp.dll" >NUL
+if exist "%STAGE_OUT%\libSkiaSharp.dll" copy /Y "%STAGE_OUT%\libSkiaSharp.dll" "%~dp0libSkiaSharp.dll" >NUL
+rmdir /s /q "%STAGE_OUT%" 2>NUL
+
 echo.
 echo [SUCCESS] SyncFrame.exe is ready right in the root folder (0 errors, 0 warnings)!
 echo Executable: %~dp0SyncFrame.exe

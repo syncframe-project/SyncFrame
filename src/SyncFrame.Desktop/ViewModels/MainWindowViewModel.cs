@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SyncFrame.Core;
 using SyncFrame.Platform.Abstractions;
+using SyncFrame.Desktop.Theme;
 using SyncFrame.Platform.Windows;
 
 namespace SyncFrame.Desktop.ViewModels;
@@ -61,6 +62,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // Real Asset Bitmaps (Logo + 4 Bespoke Dark-Glass Wallpapers!)
     [ObservableProperty] private Bitmap? _logoBitmap;
     [ObservableProperty] private Bitmap? _activeWallpaperBitmap;
+    [ObservableProperty] private Bitmap? _activeWallpaperMaskBitmap;
     [ObservableProperty] private string _activeWallpaperFile = "dex_wp_logo.png";
     [ObservableProperty] private string _activeWallpaperName = "SyncFrame Glass";
     [ObservableProperty] private bool _dockAtTop;
@@ -81,6 +83,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     // Theme & Dual-Skin + Pure Black AMOLED + Auto-AMOLED
     [ObservableProperty] private string _themeSkin = "Glass";
+    [ObservableProperty] private string _activeSeedHex = "#38BDF8";
+    public bool IsMaterialSkin => string.Equals(ThemeSkin, "Material", StringComparison.OrdinalIgnoreCase);
+    public bool IsGlassSkin => !IsMaterialSkin;
     [ObservableProperty] private bool _pureBlackAmoled;
     [ObservableProperty] private bool _autoAmoledEnabled = true;
     [ObservableProperty] private string _glassBackdropStyle = "Acrylic";
@@ -155,7 +160,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string LblSubtitle => IsFa ? "میزکار هوشمند و استودیوی اتصال محلی اندروید ↔ ویندوز" : "Local-First Android ↔ Windows Workspace & Studio";
     public string LblLangToggle => IsFa ? "EN" : "فا";
     public string LblIpPlaceholder => IsFa ? "آدرس IP گوشی (مثال 192.168.1.5:5555) یا خالی برای USB..." : "Phone IP (e.g. 192.168.1.5:5555) or empty for USB...";
-    public string LblFirstTimeGuide => IsFa ? "✨ اولین بار است؟ راهنمای گام‌به‌گام اتصال گوشی و QR کد" : "✨ First time here? Step-by-Step Connection Guide & QR";
+    public string LblFirstTimeGuide => IsFa ? "اولین بار است؟ راهنمای گام‌به‌گام اتصال گوشی و QR کد" : "First time here? Step-by-Step Connection Guide & QR";
     public string LblDexTitle => IsFa ? "میزکار حرفه‌ای Lumina DeX" : "Lumina DeX Workspace";
     public string LblDexSub => IsFa ? "میزکار تمام‌صفحه شیشه‌ای با داینامیک آیلند، ویجت‌ها و چندپنجره scrcpy 5.2" : "Fullscreen glass desktop with Dynamic Island, widgets & scrcpy 5.2";
     public string LblMirrorTitle => IsFa ? "آینه هوشمند (Mirror)" : "Interactive Mirror";
@@ -242,6 +247,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     partial void OnFileSearchQueryChanged(string value) => ApplyFileFilter();
+    partial void OnThemeSkinChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsMaterialSkin));
+        OnPropertyChanged(nameof(IsGlassSkin));
+    }
+    partial void OnGlassOpacityChanged(double value)
+    {
+        Core?.ConfigSync.ApplyLocalChange("DexGlassOpacity", Math.Round(value, 2));
+        ApplyThemeBrushes();
+    }
+    partial void OnPureBlackAmoledChanged(bool value) => ApplyThemeBrushes();
 
     public MainWindowViewModel(bool startNetworkListeners = true)
     {
@@ -325,6 +341,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             string p = Path.Combine(_assetsDir, fileName);
             if (!File.Exists(p)) p = Path.Combine(_assetsDir, "dex_wallpaper.jpg");
             if (File.Exists(p)) ActiveWallpaperBitmap = new Bitmap(p);
+            string maskName = Path.GetFileNameWithoutExtension(fileName) + "_mask.png";
+            string mp = Path.Combine(_assetsDir, maskName);
+            ActiveWallpaperMaskBitmap = File.Exists(mp) ? new Bitmap(mp) : null;
         }
         catch { }
     }
@@ -385,11 +404,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand] public void ToggleLanguage() => IsFa = !IsFa;
-    [RelayCommand] public void CycleSkinQuick()
+    [RelayCommand]
+    public void CycleSkinQuick()
     {
-        if (!PureBlackAmoled && ThemeSkin == "Glass") SelectSkin("Material");
-        else if (!PureBlackAmoled && ThemeSkin == "Material") { SelectSkin("Glass"); Core.ConfigSync.ApplyLocalChange("PureBlackAmoled", true); ApplyThemeBrushes(); }
-        else { Core.ConfigSync.ApplyLocalChange("PureBlackAmoled", false); SelectSkin("Glass"); }
+        // Strictly 2 visual skins: Frosty Glass <-> Material 3 (Pure Black is an independent local checkbox!)
+        SelectSkin(IsMaterialSkin ? "Glass" : "Material");
+    }
+
+    [RelayCommand]
+    public void SelectGlassBackdropStyle(string style)
+    {
+        GlassBackdropStyle = style;
+        Core.ConfigSync.ApplyLocalChange("GlassBackdropStyle", style);
+        StatusBanner = IsFa ? $"متریال شیشه: {style}" : $"Glass Material: {style}";
+        ApplyThemeBrushes();
+    }
+
+    [RelayCommand]
+    public void SelectSeedColor(string hex)
+    {
+        ActiveSeedHex = hex;
+        Core.ApplyCoverSeed(hex);
+        ApplyThemeBrushes();
     }
     [RelayCommand] public void SelectWizardTab(string idxStr) { if (int.TryParse(idxStr, out int i)) WizardTabIndex = Math.Clamp(i, 0, 2); }
     [RelayCommand] public void SelectSettingsTab(string idxStr) { if (int.TryParse(idxStr, out int i)) ActiveSettingsTab = Math.Clamp(i, 0, 4); }
@@ -771,6 +807,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             "dex_wp_owl.jpg" => "Crystal Owl",
             _ => "SyncFrame Glass"
         };
+        Core.ConfigSync.ApplyLocalChange("DexWallpaper", fileName);
         LoadWallpaperBitmap(fileName);
     }
 
@@ -891,28 +928,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void ApplyThemeBrushes()
     {
-        bool isMat = string.Equals(ThemeSkin, "Material", StringComparison.OrdinalIgnoreCase);
+        LuminaThemeManager.ApplyLiveResources(ThemeSkin, PureBlackAmoled, GlassOpacity, ActiveSeedHex);
+        var pal = DynamicGlassPalette.FromSeedHex(ActiveSeedHex);
+        AccentBrush = new SolidColorBrush(Color.Parse(pal.PrimaryHex));
+        bool isMat = IsMaterialSkin;
         if (PureBlackAmoled)
         {
-            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#F2000000"));
-            CardSurfaceBrush = new SolidColorBrush(Color.Parse(isMat ? "#FF0B0C10" : "#1AFFFFFF"));
-            CardBorderBrush = new SolidColorBrush(Color.Parse(isMat ? "#4838BDF8" : "#48FFFFFF"));
-            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#EB050609"));
+            RootSurfaceBrush = new SolidColorBrush(Color.Parse(isMat ? "#FF000000" : "#F0000000"));
+            CardSurfaceBrush = new SolidColorBrush(Color.Parse(isMat ? "#FF0B0D13" : "#18FFFFFF"));
+            CardBorderBrush = new SolidColorBrush(Color.Parse(isMat ? "#4838BDF8" : "#4EFFFFFF"));
+            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#E6040508"));
         }
         else if (isMat)
         {
-            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#F512141E"));
-            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#FF1C2030"));
-            CardBorderBrush = new SolidColorBrush(Color.Parse("#4438BDF8"));
-            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#F51A1E2E"));
+            RootSurfaceBrush = new SolidColorBrush(Color.Parse("#FF10131C"));
+            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#FF1A1F2E"));
+            CardBorderBrush = new SolidColorBrush(Color.Parse("#3838BDF8"));
+            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#F8171B28"));
         }
         else
         {
-            byte aRoot = (byte)Math.Clamp((int)Math.Round(64 + GlassOpacity * 105), 54, 185);
-            RootSurfaceBrush = new SolidColorBrush(Color.FromArgb(aRoot, 8, 12, 22));
-            CardSurfaceBrush = new SolidColorBrush(Color.Parse("#22FFFFFF"));
-            CardBorderBrush = new SolidColorBrush(Color.Parse("#54FFFFFF"));
-            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#B80A0F1D"));
+            byte aRoot = (byte)Math.Clamp((int)Math.Round(38 + GlassOpacity * 112), 34, 175);
+            RootSurfaceBrush = new SolidColorBrush(Color.FromArgb(aRoot, 7, 11, 20));
+            CardSurfaceBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp((int)Math.Round(18 + GlassOpacity * 36), 18, 64), 255, 255, 255));
+            CardBorderBrush = new SolidColorBrush(Color.Parse("#5CFFFFFF"));
+            CapsuleSurfaceBrush = new SolidColorBrush(Color.Parse("#A50A0F1C"));
         }
     }
 

@@ -209,8 +209,8 @@ namespace SyncFrame.UI.Windows
                 Button gb = UiFactory.CreatePillButton(gsLbls[gi], isSel ? _t.Primary : _t.SurfaceHigh, isSel ? _t.OnPrimary : _t.OnSurface, 26, 9, 8.8);
                 gb.Padding = new Thickness(4, 0, 4, 0);
                 string[] gsTips = _fa
-                    ? new string[] { "آکریلیک: شیشه مات مدرن با بلور نرم (پیشنهادی)", "بلور: محوشدگی کلاسیک ویندوز", "کریستال: شیشه شفاف‌تر با بلور خوانا", "میکا: رنگ‌گیری ملایم از والپیپر ویندوز ۱۱" }
-                    : new string[] { "Acrylic: Frosted glass blur + tint (Recommended)", "Blur: Classic Windows blur-behind", "Crystal: Clearer frosted glass with readable blur", "Mica: Native Windows 11 desktop-wallpaper tint" };
+                    ? new string[] { "آکریلیک: شیشه مات مدرن با بلور نرم (پیشنهادی)", "بلور: محوشدگی کلاسیک ویندوز", "کریستال: شیشه شفاف‌تر با بلور خوانا", "میکا: شیشه مات مدرن هم‌رنگ تم ویندوز ۱۱" }
+                    : new string[] { "Acrylic: Frosted glass blur + tint (Recommended)", "Blur: Classic Windows blur-behind", "Crystal: Clearer frosted glass with readable blur", "Mica: Frosted matte glass tinted with Windows 11 accent" };
                 gb.ToolTip = gsTips[gi];
                 gb.Click += delegate
                 {

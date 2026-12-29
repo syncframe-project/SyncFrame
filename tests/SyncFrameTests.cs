@@ -314,12 +314,12 @@ namespace SyncFrame.Tests
             // 9. Jetpack Compose Android v0.5.1 (versionCode=43, compileSdk 37.1, Custom Wallpaper, 10dp Card Blur, UDP Magic, 1MB STP/2)
             AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=43, compileSdk 37.1, Custom DeX Wallpaper, 10dp Card Blur, UDP Magic & STP/2)", delegate
             {
-                if (CompanionBridgeService.ExpectedCompanionVersionCode != 44) return false;
+                if (CompanionBridgeService.ExpectedCompanionVersionCode != 45) return false;
                 string gr = File.ReadAllText(Path.Combine(root, "companion", "app", "build.gradle.kts"));
                 string th = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "LuminaComposeTheme.kt"));
                 string sv = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
                 string st = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "Stp2TransferClient.kt"));
-                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 44") && gr.Contains("compose = true")
+                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 45") && gr.Contains("compose = true")
                     && th.Contains("CUSTOM_WALLPAPER_FILE") && th.Contains("Modifier.blur(10.dp)") && th.Contains("Color(0x9E000000)")
                     && sv.Contains("dex_wallpaper_sync") && sv.Contains("trySendUdpMagic") && sv.Contains("PREF_PC_LAN_HOST")
                     && st.Contains("SOCKET_BUF = 1024 * 1024");
@@ -338,13 +338,19 @@ namespace SyncFrame.Tests
                            && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_owl.jpg"));
                 string extractedUrl = OtpDetector.ExtractFirstUrl("سلام لینک شما: https://syncframe.dev/test?a=1. لطفا چک کنید");
                 AppConfig defCfg = new AppConfig();
-                bool kbSdk = (defCfg.KeyboardMode == "SDK") && defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys;
+                bool kbUhid = (defCfg.KeyboardMode == "UHID") && defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && defCfg.WorkspaceProfiles.Count >= 3 && defCfg.WorkspaceProfiles[1].Theme == "Material";
                 string miKt = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MagicInputActivity.kt"));
                 string svKt = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
                 string thKt = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "LuminaComposeTheme.kt"));
                 bool composeMagicAndPower = miKt.Contains("setContent") && miKt.Contains("LuminaSurfaceCard") && svKt.Contains("\"pc_clipboard\"") && thKt.Contains("isPowerSaving");
                 bool gradOk = ThemeTokens.GradientOf("#CC0A0F1A", "#EE060912") != null;
-                return winCount >= 20 && gradOk && blk && otp == "739120" && extractedUrl == "https://syncframe.dev/test?a=1" && kbSdk && composeMagicAndPower && hasWps;
+                string dwTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Windows", "DexWorkspaceWindow.cs"));
+                string stpTxt = File.ReadAllText(Path.Combine(root, "src", "Services", "Stp2TransferServer.cs"));
+                string cbTxt = File.ReadAllText(Path.Combine(root, "src", "Services", "CompanionBridgeService.cs"));
+                string caTxt = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "SyncFrameComposeApp.kt"));
+                bool finalChecks = dwTxt.Contains("RebuildUnifiedDeXFrostSnapshot") && dwTxt.Contains("ApplyWorkspaceProfileToConfig")
+                    && stpTxt.Contains("HandlePcToPhoneDownload") && cbTxt.Contains("pc_list_dir") && caTxt.Contains("FilesTransferTabContent");
+                return winCount >= 20 && gradOk && blk && otp == "739120" && extractedUrl == "https://syncframe.dev/test?a=1" && kbUhid && composeMagicAndPower && finalChecks && hasWps;
             });
 
             Console.WriteLine();

@@ -31,6 +31,19 @@ fun SyncFrameIcon(
         fun pt(x: Float, y: Float) = Offset(ox + x * u, oy + y * u)
 
         when (name) {
+            "folder_files" -> {
+                val fp = Path().apply {
+                    moveTo(ox + 3.0f * u, oy + 6.8f * u)
+                    lineTo(ox + 9.2f * u, oy + 6.8f * u)
+                    lineTo(ox + 11.2f * u, oy + 9.2f * u)
+                    lineTo(ox + 21.0f * u, oy + 9.2f * u)
+                    lineTo(ox + 21.0f * u, oy + 18.8f * u)
+                    lineTo(ox + 3.0f * u, oy + 18.8f * u)
+                    close()
+                }
+                drawPath(fp, duotone)
+                drawPath(fp, tint, style = stroke)
+            }
             "bridge_home" -> {
                 drawRoundRect(duotone, pt(3.2f, 5.5f), Size(12f * u, 11f * u), CornerRadius(3.2f * u))
                 drawRoundRect(tint, pt(3.2f, 5.5f), Size(12f * u, 11f * u), CornerRadius(3.2f * u), style = stroke)

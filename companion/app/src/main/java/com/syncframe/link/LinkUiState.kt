@@ -6,6 +6,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+data class PcFileItem(
+    val name: String,
+    val fullPath: String,
+    val isDir: Boolean,
+    val sizeBytes: Long
+)
+
 data class LinkUiState(
     val isConnected: Boolean = false,
     val isEncrypted: Boolean = false,
@@ -25,14 +32,17 @@ data class LinkUiState(
     val accentColor: Int = Color.parseColor("#38BDF8"),
     val configRevision: Int = 0,
     val customWallpaperRev: Int = 0,
-    val syncedDexWallpaper: String = "DEFAULT"
+    val syncedDexWallpaper: String = "DEFAULT",
+    val pcCurrentDir: String = "",
+    val pcParentDir: String = "",
+    val pcDirItems: List<PcFileItem> = emptyList(),
+    val pcDirLoading: Boolean = false,
+    val transferActive: Boolean = false,
+    val transferLabel: String = "",
+    val transferPct: Int = 0,
+    val transferMbps: Double = 0.0
 )
 
-/**
- * Central Reactive StateFlow Bus for SyncFrame Link v0.5.0-p3:
- * Bridges background socket events (`SyncFrameLinkService`) into `MainActivity` &amp; `MagicInputActivity`
- * with zero full-page rebuilds and instant 0ms PC &lt;-&gt; Phone UI synchronization!
- */
 object LinkStateBus {
     private val _state = MutableStateFlow(LinkUiState())
     val state: StateFlow<LinkUiState> = _state.asStateFlow()
@@ -58,8 +68,8 @@ object LinkStateBus {
         wpRev: Int = _state.value.customWallpaperRev,
         wpKey: String = _state.value.syncedDexWallpaper
     ) {
-        _state.update {
-            LinkUiState(
+        _state.update { cur ->
+            cur.copy(
                 isConnected = connected,
                 isEncrypted = encrypted,
                 peerFingerprint = peerFp,
@@ -81,5 +91,17 @@ object LinkStateBus {
                 syncedDexWallpaper = wpKey
             )
         }
+    }
+
+    fun publishPcDirLoading(loading: Boolean) {
+        _state.update { it.copy(pcDirLoading = loading) }
+    }
+
+    fun publishPcDirList(path: String, parent: String, items: List<PcFileItem>) {
+        _state.update { it.copy(pcCurrentDir = path, pcParentDir = parent, pcDirItems = items, pcDirLoading = false) }
+    }
+
+    fun publishTransferProgress(active: Boolean, label: String, pct: Int, mbps: Double) {
+        _state.update { it.copy(transferActive = active, transferLabel = label, transferPct = pct, transferMbps = mbps) }
     }
 }

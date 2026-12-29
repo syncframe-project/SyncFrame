@@ -85,6 +85,7 @@ namespace SyncFrame.UI.Windows
         private Action<string> _compScrcpyDropHandler;
         private Action _compHandshakeWpHandler;
         private Action _dexGlassChangedHandler;
+        private BitmapSource _dexBlurredWpBmp;
         private HwndSource _mediaHotkeySrc;
         private bool _mediaHotkeysRegistered;
         private Action<string> _liveConfigSyncHandler;
@@ -570,6 +571,7 @@ namespace SyncFrame.UI.Windows
             {
                 RegisterDexMediaHotkeys();
                 LoadDexMonitorCalibration();
+                if (_widgetHost != null) _widgetHost.SetUnifiedBackdropProvider(delegate(Border wb) { return CreateUnifiedFrostedBrush(_t.GlassWidgetBg, 0.72); });
                 _dexGlassChangedHandler = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ApplySkinToWorkspace(); })); };
                 GlassWindowHelper.GlassAppearanceChanged += _dexGlassChangedHandler;
                 try
@@ -2336,9 +2338,22 @@ namespace SyncFrame.UI.Windows
                     new Point(0, 0), new Point(1, 1));
                 capRim.Freeze();
                 Brush effRim = isGlassNow ? (Brush)capRim : (Brush)ThemeTokens.BrushOf(_t.WinBorder);
-                _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
-                _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
-                _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
+                if (isGlassNow && _cfg.DexGlassBlurRadius > 0 && _dexBlurredWpBmp != null)
+                {
+                    Brush capFrost = CreateUnifiedFrostedBrush(_t.GlassCapsuleBg, 0.80);
+                    Brush sheetFrost = CreateUnifiedFrostedBrush(_t.GlassSheetBg, 0.86);
+                    _leftCapsule.Background = capFrost;
+                    _rightCapsule.Background = capFrost;
+                    _morphSheet.Background = sheetFrost;
+                    if (_dynamicCenter != null) _dynamicCenter.ApplyUnifiedFrostedBackdrop(capFrost);
+                    if (_widgetHost != null) _widgetHost.RefreshUnifiedFrostedBackdrops();
+                }
+                else
+                {
+                    _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
+                    _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
+                    _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
+                }
                 _leftCapsule.BorderBrush = effRim;
                 _rightCapsule.BorderBrush = effRim;
                 _morphSheet.BorderBrush = effRim;
@@ -2399,6 +2414,7 @@ namespace SyncFrame.UI.Windows
             _leftCapsule.CornerRadius = new CornerRadius(isGlass ? 23 : 24);
             _rightCapsule.CornerRadius = new CornerRadius(isGlass ? 23 : 24);
             _morphSheet.CornerRadius = new CornerRadius(isGlass ? 22 : 26);
+            RebuildUnifiedDeXFrostSnapshot();
             if (_dynamicCenter != null) _dynamicCenter.ApplySkinTokens(_t);
             if (_widgetHost != null) _widgetHost.ApplySkinTokens(_t);
             ApplyLiveChromaticMood(
@@ -2703,14 +2719,15 @@ namespace SyncFrame.UI.Windows
                 {
                     SaveActiveWorkspaceProfileSetup(false);
                     _cfg.ActiveWorkspaceProfile = pr.Id;
-                    if (!string.IsNullOrWhiteSpace(pr.Wallpaper)) _cfg.DexWallpaper = pr.Wallpaper;
-                    if (!string.IsNullOrWhiteSpace(pr.AudioRoute)) _cfg.AudioRoute = pr.AudioRoute;
-                    if (pr.DexAppDpi >= 120) _cfg.DexAppDpi = pr.DexAppDpi;
-                    _cfg.GamingGamepadUhid = pr.GamingGamepadUhid;
-                    _cfg.ScreenOff = pr.ScreenOff;
+                    ApplyWorkspaceProfileToConfig(pr);
                     ConfigStore.SaveAtomic(_cfgPath, _cfg);
                     ApplyWallpaper();
-                    if (_companion != null && _companion.IsConnected) _companion.SendConfigPatch("DexWallpaper", _cfg.DexWallpaper);
+                    ApplySkinToWorkspace();
+                    if (_companion != null && _companion.IsConnected)
+                    {
+                        _companion.SendConfigPatch("ThemeSkin", _cfg.Theme);
+                        _companion.SendConfigPatch("DexWallpaper", _cfg.DexWallpaper);
+                    }
                     ShowToast((fa ? "✓ پروفایل فعال شد: " : "✓ Profile applied: ") + pr.Name, 2.0);
                     _morphSheet.Child = BuildQuickSettingsSheet();
                 };
@@ -3044,6 +3061,7 @@ namespace SyncFrame.UI.Windows
                         _cfg.DexGlassBlurRadius = (int)Math.Round(sBl.Value);
                         blPx.Text = _cfg.DexGlassBlurRadius + "px";
                         UpdateAtmosphereBusyState();
+                        ApplySkinToWorkspace();
                     };
                     sBl.PreviewMouseLeftButtonUp += delegate
                     {
@@ -3694,6 +3712,7 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(logoWp) && TryApplyImageWallpaper(logoWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_logo_mask.png"));
+                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -4436,17 +4455,121 @@ namespace SyncFrame.UI.Windows
             _cfg.EnsureWorkspaceProfiles();
             for (int i = 0; i < _cfg.WorkspaceProfiles.Count; i++)
             {
-                if (string.Equals(_cfg.WorkspaceProfiles[i].Id, _cfg.ActiveWorkspaceProfile, StringComparison.OrdinalIgnoreCase))
+                WorkspaceProfileConfig p = _cfg.WorkspaceProfiles[i];
+                if (string.Equals(p.Id, _cfg.ActiveWorkspaceProfile, StringComparison.OrdinalIgnoreCase))
                 {
-                    _cfg.WorkspaceProfiles[i].Wallpaper = _cfg.DexWallpaper;
-                    _cfg.WorkspaceProfiles[i].AudioRoute = _cfg.AudioRoute;
-                    _cfg.WorkspaceProfiles[i].DexAppDpi = _cfg.DexAppDpi;
-                    _cfg.WorkspaceProfiles[i].GamingGamepadUhid = _cfg.GamingGamepadUhid;
-                    _cfg.WorkspaceProfiles[i].ScreenOff = _cfg.ScreenOff;
+                    p.Theme = _cfg.Theme;
+                    p.SeedHex = _cfg.SeedHex;
+                    p.GlassBackdropStyle = _cfg.GlassBackdropStyle;
+                    p.DexGlassOpacity = _cfg.DexGlassOpacity;
+                    p.DexGlassBlurRadius = _cfg.DexGlassBlurRadius;
+                    p.Wallpaper = _cfg.DexWallpaper;
+                    p.DexWallpaperDim = _cfg.DexWallpaperDim;
+                    p.DexGlassLightIntensity = _cfg.DexGlassLightIntensity;
+                    p.DexGlassLightMotion = _cfg.DexGlassLightMotion;
+                    p.DexGlassFloorReflection = _cfg.DexGlassFloorReflection;
+                    p.GlobalMusicColorSync = _cfg.GlobalMusicColorSync;
+                    p.AudioRoute = _cfg.AudioRoute;
+                    p.CallAnswerMode = _cfg.CallAnswerMode;
+                    p.KeyboardMode = _cfg.KeyboardMode;
+                    p.DexAppDpi = _cfg.DexAppDpi;
+                    p.GamingGamepadUhid = _cfg.GamingGamepadUhid;
+                    p.ScreenOff = _cfg.ScreenOff;
+                    p.MagicInputInDex = _cfg.MagicInputInDex;
+                    p.DexTaskbarAutoHide = _cfg.DexTaskbarAutoHide;
                     if (persistNow) ConfigStore.SaveAtomic(_cfgPath, _cfg);
                     return;
                 }
             }
+        }
+
+        private void ApplyWorkspaceProfileToConfig(WorkspaceProfileConfig pr)
+        {
+            if (pr == null || _cfg == null) return;
+            if (!string.IsNullOrWhiteSpace(pr.Theme)) _cfg.Theme = pr.Theme;
+            if (!string.IsNullOrWhiteSpace(pr.SeedHex)) _cfg.SeedHex = pr.SeedHex;
+            if (!string.IsNullOrWhiteSpace(pr.GlassBackdropStyle)) _cfg.GlassBackdropStyle = pr.GlassBackdropStyle;
+            if (pr.DexGlassOpacity >= 0.15 && pr.DexGlassOpacity <= 1.0) _cfg.DexGlassOpacity = pr.DexGlassOpacity;
+            if (pr.DexGlassBlurRadius >= 0 && pr.DexGlassBlurRadius <= 36) _cfg.DexGlassBlurRadius = pr.DexGlassBlurRadius;
+            if (!string.IsNullOrWhiteSpace(pr.Wallpaper)) _cfg.DexWallpaper = pr.Wallpaper;
+            _cfg.DexWallpaperDim = Math.Max(0.0, Math.Min(0.70, pr.DexWallpaperDim));
+            if (pr.DexGlassLightIntensity >= 0.0) _cfg.DexGlassLightIntensity = pr.DexGlassLightIntensity;
+            _cfg.DexGlassLightMotion = pr.DexGlassLightMotion;
+            _cfg.DexGlassFloorReflection = pr.DexGlassFloorReflection;
+            _cfg.GlobalMusicColorSync = pr.GlobalMusicColorSync;
+            if (!string.IsNullOrWhiteSpace(pr.AudioRoute)) _cfg.AudioRoute = pr.AudioRoute;
+            if (!string.IsNullOrWhiteSpace(pr.CallAnswerMode)) _cfg.CallAnswerMode = pr.CallAnswerMode;
+            if (!string.IsNullOrWhiteSpace(pr.KeyboardMode)) _cfg.KeyboardMode = pr.KeyboardMode;
+            if (pr.DexAppDpi >= 120) _cfg.DexAppDpi = pr.DexAppDpi;
+            _cfg.GamingGamepadUhid = pr.GamingGamepadUhid;
+            _cfg.ScreenOff = pr.ScreenOff;
+            _cfg.MagicInputInDex = pr.MagicInputInDex;
+            _cfg.DexTaskbarAutoHide = pr.DexTaskbarAutoHide;
+            if (!_cfg.DexTaskbarAutoHide && _dockOverlay != null) _dockOverlay.Visibility = Visibility.Visible;
+            if (_glassAtmosphere != null)
+            {
+                _glassAtmosphere.SetMotionEnabled(_cfg.DexGlassLightMotion);
+                _glassAtmosphere.SetFloorReflectionEnabled(_cfg.DexGlassFloorReflection);
+                _glassAtmosphere.SetIntensity(_cfg.DexGlassLightIntensity);
+            }
+        }
+
+        private void RebuildUnifiedDeXFrostSnapshot()
+        {
+            try
+            {
+                if (_wallpaperLayer == null || _wallpaperLayer.Background == null || _cfg == null || _cfg.Theme == "Material" || _cfg.DexGlassBlurRadius <= 0)
+                {
+                    _dexBlurredWpBmp = null;
+                    return;
+                }
+                int w = 480;
+                int h = 270;
+                Border sample = new Border
+                {
+                    Width = w,
+                    Height = h,
+                    Background = _wallpaperLayer.Background,
+                    Effect = new BlurEffect { Radius = Math.Max(4.0, _cfg.DexGlassBlurRadius * 0.65), RenderingBias = RenderingBias.Performance }
+                };
+                sample.Measure(new Size(w, h));
+                sample.Arrange(new Rect(0, 0, w, h));
+                RenderTargetBitmap rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(sample);
+                rtb.Freeze();
+                _dexBlurredWpBmp = rtb;
+            }
+            catch { _dexBlurredWpBmp = null; }
+        }
+
+        private Brush CreateUnifiedFrostedBrush(string tintHex, double frostWeight)
+        {
+            if (_dexBlurredWpBmp == null) return ThemeTokens.BrushOf(tintHex);
+            try
+            {
+                DrawingGroup dg = new DrawingGroup();
+                dg.Children.Add(new ImageDrawing(_dexBlurredWpBmp, new Rect(0, 0, 1, 1)));
+                Color tint = (Color)ColorConverter.ConvertFromString(tintHex);
+                double op = (_cfg != null) ? Math.Max(0.22, Math.Min(0.95, _cfg.DexGlassOpacity * frostWeight + 0.16)) : 0.62;
+                byte a = (byte)Math.Max(48, Math.Min(235, (int)Math.Round(op * 255.0)));
+                SolidColorBrush tintBrush = new SolidColorBrush(Color.FromArgb(a, tint.R, tint.G, tint.B));
+                tintBrush.Freeze();
+                dg.Children.Add(new GeometryDrawing(tintBrush, null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
+
+                // Subtle top specular frosted glass sheen matching Launcher/Settings/Audio Studio!
+                LinearGradientBrush sheen = new LinearGradientBrush(
+                    Color.FromArgb(34, 255, 255, 255),
+                    Color.FromArgb(0, 255, 255, 255),
+                    new Point(0, 0), new Point(0, 0.42));
+                sheen.Freeze();
+                dg.Children.Add(new GeometryDrawing(sheen, null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
+                dg.Freeze();
+
+                DrawingBrush db = new DrawingBrush(dg) { Stretch = Stretch.UniformToFill };
+                db.Freeze();
+                return db;
+            }
+            catch { return ThemeTokens.BrushOf(tintHex); }
         }
 
         private void LoadDexMonitorCalibration()

@@ -15,7 +15,10 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -36,6 +39,10 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
     private var isFa: Boolean = false
     private var pendingInstallAfterPerm: Boolean = false
     private var powerSaveReceiverRegistered: Boolean = false
+    private val pickFilesToSendLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+        sendPickedUrisToPc(uris)
+    }
     private val powerSaveReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             runOnUiThread { refreshNonce++ }
@@ -311,6 +318,96 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
         getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
             .edit().putBoolean(prefKey, value).commit()
         refreshNonce++
+    }
+
+    override fun onPickSendFileToPc() {
+        try {
+            pickFilesToSendLauncher.launch(arrayOf("*/*"))
+        } catch (_: Throwable) {}
+    }
+
+    override fun onBrowsePcFolder(path: String) {
+        SyncFrameLinkService.requestPcDirectoryList(path)
+    }
+
+    override fun onDownloadPcFile(item: PcFileItem) {
+        if (!SyncFrameLinkService.isConnected) {
+            Toast.makeText(this, if (isFa) "ابتدا به SyncFrame کامپیوتر وصل شو" else "Connect to SyncFrame PC first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Thread {
+            val lanHost = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
+                .getString(SyncFrameLinkService.PREF_PC_LAN_HOST, "")?.trim() ?: ""
+            LinkStateBus.publishTransferProgress(true, "↓ ${item.name}", 0, 0.0)
+            val hosts = ArrayList<String>().apply {
+                if (lanHost.isNotEmpty() && lanHost != "127.0.0.1") add(lanHost)
+                add("127.0.0.1")
+            }
+            var saved: java.io.File? = null
+            for (h in hosts) {
+                saved = Stp2TransferClient.downloadPcFileToPhone(item.fullPath, item.name, h, 27190) { pct, mbps ->
+                    LinkStateBus.publishTransferProgress(true, "↓ ${item.name}", pct, mbps)
+                }
+                if (saved != null) break
+            }
+            LinkStateBus.publishTransferProgress(false, "", 0, 0.0)
+            runOnUiThread {
+                val msg = if (saved != null) {
+                    if (isFa) "✓ ذخیره شد در Downloads/SyncFrame/${saved.name}" else "✓ Saved to Downloads/SyncFrame/${saved.name}"
+                } else {
+                    if (isFa) "خطا در دانلود فایل از کامپیوتر" else "Could not download file from PC"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun sendPickedUrisToPc(uris: List<Uri>) {
+        if (!SyncFrameLinkService.isConnected) {
+            Toast.makeText(this, if (isFa) "ابتدا به SyncFrame کامپیوتر وصل شو" else "Connect to SyncFrame PC first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Thread {
+            val lanHost = getSharedPreferences(SyncFrameLinkService.PREFS_NAME, MODE_PRIVATE)
+                .getString(SyncFrameLinkService.PREF_PC_LAN_HOST, "")?.trim() ?: ""
+            var sentCount = 0
+            for (u in uris) {
+                var name = "SyncFrame_File_${System.currentTimeMillis() % 10000}.bin"
+                var sz = -1L
+                try {
+                    contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
+                            if (!c.isNull(1)) sz = c.getLong(1)
+                        }
+                    }
+                } catch (_: Throwable) {}
+                val safeName = name.replace(Regex("[\\\\/:*?\"<>|']"), "_")
+                val txId = "pk_${Math.abs(safeName.hashCode())}_${sz.coerceAtLeast(0L)}"
+                LinkStateBus.publishTransferProgress(true, "↑ $safeName", 0, 0.0)
+                val hosts = ArrayList<String>().apply {
+                    if (lanHost.isNotEmpty() && lanHost != "127.0.0.1") add(lanHost)
+                    add("127.0.0.1")
+                }
+                var ok = false
+                for (h in hosts) {
+                    ok = Stp2TransferClient.sendUriResumable(contentResolver, u, safeName, txId, null, h, 27190, sz) { pct, mbps ->
+                        LinkStateBus.publishTransferProgress(true, "↑ $safeName", pct, mbps)
+                    }
+                    if (ok) break
+                }
+                if (ok) sentCount++
+            }
+            LinkStateBus.publishTransferProgress(false, "", 0, 0.0)
+            runOnUiThread {
+                val msg = if (sentCount > 0) {
+                    if (isFa) "✓ $sentCount فایل با STP/2 به کامپیوتر ارسال شد!" else "✓ Sent $sentCount file(s) to PC via STP/2!"
+                } else {
+                    if (isFa) "خطا در ارسال فایل به کامپیوتر" else "Could not send file to PC"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }.start()
     }
 
     override fun onSetLocalString(prefKey: String, value: String) {

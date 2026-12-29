@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Threading;
 using SyncFrame.Core.Adb;
 using SyncFrame.Core.Events;
 using SyncFrame.Core.Logging;
@@ -199,6 +200,38 @@ namespace SyncFrame.Services
                     delegate { return childSc.IsRunning; },
                     icoPath,
                     accentHex);
+
+                // Bug #4 Fix: Gentle 2px resize nudge once SDL window appears so Android --flex-display
+                // forces a fresh onConfigurationChanged relayout (eliminates stale fullscreen giant scaling!)
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        IntPtr hwnd = IntPtr.Zero;
+                        for (int attempt = 0; attempt < 25 && childSc.IsRunning; attempt++)
+                        {
+                            hwnd = childSc.MainWindowHandle;
+                            if (hwnd != IntPtr.Zero) break;
+                            Thread.Sleep(100);
+                        }
+                        if (hwnd == IntPtr.Zero || !childSc.IsRunning) return;
+                        Thread.Sleep(420);
+                        SyncFrame.Core.Native.Win32Native.RECT rc;
+                        if (SyncFrame.Core.Native.Win32Native.GetWindowRect(hwnd, out rc))
+                        {
+                            int w = rc.Right - rc.Left;
+                            int h = rc.Bottom - rc.Top;
+                            if (w >= 200 && h >= 200)
+                            {
+                                SyncFrame.Core.Native.Win32Native.MoveWindow(hwnd, rc.Left, rc.Top, w + 2, h, true);
+                                Thread.Sleep(90);
+                                if (childSc.IsRunning)
+                                    SyncFrame.Core.Native.Win32Native.MoveWindow(hwnd, rc.Left, rc.Top, w, h, true);
+                            }
+                        }
+                    }
+                    catch { }
+                });
                 return true;
             }
             return false;

@@ -291,20 +291,28 @@ namespace SyncFrame.Core.Native
                 int corner = 2;
                 DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
 
-                if (string.Equals(mode, "Mica", StringComparison.OrdinalIgnoreCase) && IsWindows11OrGreater())
+                if (string.Equals(mode, "Mica", StringComparison.OrdinalIgnoreCase))
                 {
-                    int backdrop = 2;
-                    DwmSetWindowAttribute(hwnd, 38, ref backdrop, sizeof(int));
-                    AccentPolicy clearAcc = new AccentPolicy { AccentState = 0 };
-                    int cSz = Marshal.SizeOf(clearAcc);
-                    IntPtr cPtr = Marshal.AllocHGlobal(cSz);
+                    // Layered WPF windows cannot display DWMWA_SYSTEMBACKDROP_TYPE=2 without going clear;
+                    // synthesize true Windows 11 Mica Tint via high-matte Acrylic blended with the live Windows accent!
+                    byte ar, ag, ab;
+                    ColorMath.ParseRgb(ColorMath.GetWindowsAccentHex(), out ar, out ag, out ab);
+                    byte mr = (byte)((18 * 82 + ar * 18) / 100);
+                    byte mg = (byte)((22 * 82 + ag * 18) / 100);
+                    byte mb = (byte)((32 * 82 + ab * 18) / 100);
+                    double clMica = Math.Max(0.15, Math.Min(1.0, opacity));
+                    int mAlpha = Math.Max(148, Math.Min(232, (int)Math.Round(148 + clMica * 82)));
+                    int mAbgr = (mAlpha << 24) | (mb << 16) | (mg << 8) | mr;
+                    AccentPolicy micaAcc = new AccentPolicy { AccentState = 4, AccentFlags = 2, GradientColor = mAbgr, AnimationId = 0 };
+                    int mSz = Marshal.SizeOf(micaAcc);
+                    IntPtr mPtr = Marshal.AllocHGlobal(mSz);
                     try
                     {
-                        Marshal.StructureToPtr(clearAcc, cPtr, false);
-                        WindowCompositionAttributeData cData = new WindowCompositionAttributeData { Attribute = 19, SizeOfData = cSz, Data = cPtr };
-                        SetWindowCompositionAttribute(hwnd, ref cData);
+                        Marshal.StructureToPtr(micaAcc, mPtr, false);
+                        WindowCompositionAttributeData mData = new WindowCompositionAttributeData { Attribute = 19, SizeOfData = mSz, Data = mPtr };
+                        SetWindowCompositionAttribute(hwnd, ref mData);
                     }
-                    finally { Marshal.FreeHGlobal(cPtr); }
+                    finally { Marshal.FreeHGlobal(mPtr); }
                     return;
                 }
 

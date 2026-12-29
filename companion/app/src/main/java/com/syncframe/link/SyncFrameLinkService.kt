@@ -170,6 +170,13 @@ class SyncFrameLinkService : Service() {
             svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "laser").put("active", active))
         }
 
+        fun requestPcDirectoryList(path: String) {
+            val svc = activeInstance ?: return
+            if (!isConnected) return
+            LinkStateBus.publishPcDirLoading(true)
+            svc.sendJson(JSONObject().put("type", "pc_list_dir").put("path", path))
+        }
+
         fun sendLockPc() {
             val svc = activeInstance ?: return
             if (!isConnected) return
@@ -763,6 +770,26 @@ class SyncFrameLinkService : Service() {
                 "enc_frame" -> {
                     val dec = cryptoSession.decryptFrame(obj.optString("data", ""))
                     if (!dec.isNullOrEmpty()) handleCommand(dec)
+                }
+                "pc_dir_list" -> {
+                    val path = obj.optString("path", "")
+                    val parent = obj.optString("parent", "")
+                    val arr = obj.optJSONArray("items")
+                    val list = ArrayList<PcFileItem>()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val it = arr.optJSONObject(i) ?: continue
+                            list.add(
+                                PcFileItem(
+                                    name = it.optString("name", ""),
+                                    fullPath = it.optString("path", ""),
+                                    isDir = it.optBoolean("is_dir", false),
+                                    sizeBytes = it.optLong("size", 0L)
+                                )
+                            )
+                        }
+                    }
+                    LinkStateBus.publishPcDirList(path, parent, list)
                 }
                 "pc_clipboard" -> {
                     val clipTxt = obj.optString("text", "")

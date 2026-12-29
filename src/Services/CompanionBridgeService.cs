@@ -67,7 +67,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 44;
+        public const int ExpectedCompanionVersionCode = 45;
         public const int UdpMagicPort = 27191;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
@@ -1035,6 +1035,12 @@ namespace SyncFrame.Services
                     }
                     return;
                 }
+                if (type == "pc_list_dir")
+                {
+                    string reqPath = obj.ContainsKey("path") ? (Convert.ToString(obj["path"]) ?? "").Trim() : "";
+                    ThreadPool.QueueUserWorkItem(delegate { HandlePcListDirectoryRequest(reqPath); });
+                    return;
+                }
                 if (type == "lock_pc")
                 {
                     AppLogger.Info("Security", "Remote Lock PC requested from Android Companion");
@@ -1605,6 +1611,96 @@ namespace SyncFrame.Services
                 }
             }
             catch { return null; }
+        }
+
+        private void HandlePcListDirectoryRequest(string reqPath)
+        {
+            try
+            {
+                List<Dictionary<string, object>> items = new List<Dictionary<string, object>>();
+                string resolvedPath = reqPath ?? "";
+                string parentPath = "";
+
+                if (string.IsNullOrWhiteSpace(resolvedPath))
+                {
+                    // Root view: Quick Folders + All Ready Windows Drives (C:\, D:\, E:\...)
+                    string[,] quick = new string[,]
+                    {
+                        { "Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) },
+                        { "Downloads", SyncFrame.Core.Native.Win32Native.GetDownloadsPath() },
+                        { "SyncFrameData", UserDataPaths.GetActiveDataRoot() }
+                    };
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(quick[i, 1]) && Directory.Exists(quick[i, 1]))
+                        {
+                            items.Add(new Dictionary<string, object>
+                            {
+                                { "name", quick[i, 0] },
+                                { "path", quick[i, 1] },
+                                { "is_dir", true },
+                                { "size", 0L }
+                            });
+                        }
+                    }
+                    foreach (DriveInfo di in DriveInfo.GetDrives())
+                    {
+                        if (!di.IsReady) continue;
+                        string lbl = string.IsNullOrWhiteSpace(di.VolumeLabel) ? di.Name : (di.Name + " (" + di.VolumeLabel + ")");
+                        items.Add(new Dictionary<string, object>
+                        {
+                            { "name", lbl },
+                            { "path", di.RootDirectory.FullName },
+                            { "is_dir", true },
+                            { "size", di.AvailableFreeSpace }
+                        });
+                    }
+                }
+                else if (Directory.Exists(resolvedPath))
+                {
+                    DirectoryInfo cur = new DirectoryInfo(resolvedPath);
+                    parentPath = (cur.Parent != null) ? cur.Parent.FullName : "";
+                    DirectoryInfo[] dirs = new DirectoryInfo[0];
+                    FileInfo[] files = new FileInfo[0];
+                    try { dirs = cur.GetDirectories(); } catch { }
+                    try { files = cur.GetFiles(); } catch { }
+                    Array.Sort(dirs, delegate(DirectoryInfo a, DirectoryInfo b) { return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); });
+                    Array.Sort(files, delegate(FileInfo a, FileInfo b) { return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); });
+
+                    int count = 0;
+                    for (int i = 0; i < dirs.Length && count < 180; i++)
+                    {
+                        if ((dirs[i].Attributes & FileAttributes.Hidden) != 0 || (dirs[i].Attributes & FileAttributes.System) != 0) continue;
+                        items.Add(new Dictionary<string, object>
+                        {
+                            { "name", dirs[i].Name },
+                            { "path", dirs[i].FullName },
+                            { "is_dir", true },
+                            { "size", 0L }
+                        });
+                        count++;
+                    }
+                    for (int i = 0; i < files.Length && count < 260; i++)
+                    {
+                        if ((files[i].Attributes & FileAttributes.Hidden) != 0 || (files[i].Attributes & FileAttributes.System) != 0) continue;
+                        items.Add(new Dictionary<string, object>
+                        {
+                            { "name", files[i].Name },
+                            { "path", files[i].FullName },
+                            { "is_dir", false },
+                            { "size", files[i].Length }
+                        });
+                        count++;
+                    }
+                }
+
+                Dictionary<string, object> resp = new Dictionary<string, object>();
+                resp["path"] = resolvedPath;
+                resp["parent"] = parentPath;
+                resp["items"] = items;
+                SendCommand("pc_dir_list", resp);
+            }
+            catch (Exception ex) { AppLogger.Warn("PcExplorer", ex.Message); }
         }
 
         private static string BuildTargetArgs(string target)

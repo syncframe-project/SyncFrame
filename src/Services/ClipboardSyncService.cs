@@ -170,6 +170,7 @@ namespace SyncFrame.Services
         private volatile bool _tunnelConnected = false;
         private long _seqCounter = 1;
         private string _lastSyncedText = "";
+        private volatile string _pendingTextToPush = "";
         private string _latestPhoneText = "";
         private DateTime _ignoreWinEventUntil = DateTime.MinValue;
         private static readonly object _histLock = new object();
@@ -329,6 +330,13 @@ namespace SyncFrame.Services
                 }
                 catch { _tunnelConnected = false; }
             }
+            if (!ok)
+            {
+                // Queue for instant flush the moment scrcpy-server control tunnel connects (works even with screen OFF!)
+                _pendingTextToPush = text;
+                _fallbackSvc.WritePhoneClipboard(_target, text);
+            }
+            // Mirror to Companion as secondary channel (never mark `ok = true` from this alone because Android 10+ restricts background ClipboardManager when screen is off!)
             try
             {
                 CompanionBridgeService bridge = CompanionBridgeService.Current;
@@ -336,14 +344,10 @@ namespace SyncFrame.Services
                 {
                     Dictionary<string, object> cp = new Dictionary<string, object>();
                     cp["text"] = text;
-                    if (bridge.SendCommand("pc_clipboard", cp)) ok = true;
+                    bridge.SendCommand("pc_clipboard", cp);
                 }
             }
             catch { }
-            if (!ok)
-            {
-                ok = _fallbackSvc.WritePhoneClipboard(_target, text);
-            }
             if (ok)
             {
                 RecordClipHistory(text);
@@ -504,6 +508,30 @@ namespace SyncFrame.Services
                 _readThread = new Thread(new ThreadStart(ReaderLoop));
                 _readThread.IsBackground = true;
                 _readThread.Start();
+
+                // Flush any PC clipboard copied before/during DeX startup (works even when phone screen is off!)
+                string queued = _pendingTextToPush;
+                _pendingTextToPush = "";
+                if (!string.IsNullOrEmpty(queued))
+                {
+                    PushTextToPhone(queued);
+                }
+                else if (_cfg != null && _cfg.AutoClipSync && _dispatcher != null && !_dispatcher.HasShutdownStarted)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        try
+                        {
+                            if (!_running || !Clipboard.ContainsText()) return;
+                            if (_cfg.SensitiveClipboardFilter && SensitiveClipboardGuard.IsWindowsClipboardMarkedPrivate()) return;
+                            string curWin = Clipboard.GetText();
+                            string blk;
+                            if (!string.IsNullOrEmpty(curWin) && (!_cfg.SensitiveClipboardFilter || !SensitiveClipboardGuard.IsSensitiveText(curWin, out blk)))
+                                ThreadPool.QueueUserWorkItem(delegate { PushTextToPhone(curWin); });
+                        }
+                        catch { }
+                    }));
+                }
 
                 // Request initial phone clipboard immediately so Sync Mode has it ready!
                 try

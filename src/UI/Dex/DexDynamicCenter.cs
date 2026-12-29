@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
@@ -602,6 +602,13 @@ namespace SyncFrame.UI.Dex
                 };
                 _appIconsRow.Children.Add(icoCircle);
             }
+        }
+
+        public void ApplyUnifiedFrostedBackdrop(Brush blurredBackdrop)
+        {
+            if (blurredBackdrop == null || _t == null || !_t.IsGlass) return;
+            _pill.Background = blurredBackdrop;
+            _appMorphCapsule.Background = blurredBackdrop;
         }
 
         public void ApplySkinTokens(ThemeTokens tokens)

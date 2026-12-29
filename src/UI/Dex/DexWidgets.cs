@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -109,6 +109,7 @@ namespace SyncFrame.UI.Dex
         }
 
         private readonly List<Border> _liveWidgetBorders = new List<Border>();
+        private Func<Border, Brush> _unifiedBackdropProvider;
         private readonly List<TextBlock> _liveAccentHeaders = new List<TextBlock>();
         private readonly List<Button> _liveAccentPrimaryBtns = new List<Button>();
         private readonly List<LiveAccentIconSlot> _liveAccentIcons = new List<LiveAccentIconSlot>();
@@ -516,7 +517,31 @@ namespace SyncFrame.UI.Dex
             };
             LuminaMotion.EnableGpuCache(bd);
             _liveWidgetBorders.Add(bd);
+            if (_t != null && _t.IsGlass && _unifiedBackdropProvider != null)
+            {
+                Brush ub = _unifiedBackdropProvider(bd);
+                if (ub != null) bd.Background = ub;
+            }
             return bd;
+        }
+
+        public void SetUnifiedBackdropProvider(Func<Border, Brush> provider)
+        {
+            _unifiedBackdropProvider = provider;
+            RefreshUnifiedFrostedBackdrops();
+        }
+
+        public void RefreshUnifiedFrostedBackdrops()
+        {
+            if (_t == null || !_t.IsGlass || _unifiedBackdropProvider == null) return;
+            for (int i = 0; i < _liveWidgetBorders.Count; i++)
+            {
+                if (_liveWidgetBorders[i] != null)
+                {
+                    Brush ub = _unifiedBackdropProvider(_liveWidgetBorders[i]);
+                    if (ub != null) _liveWidgetBorders[i].Background = ub;
+                }
+            }
         }
 
         public void ApplySkinTokens(ThemeTokens tokens)

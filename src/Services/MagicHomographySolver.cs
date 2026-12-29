@@ -44,7 +44,7 @@ namespace SyncFrame.Services
         private long _clickFreezeUntilMs;
         public const long ClickFreezeDurationMs = 30;
 
-        public const double SoftDeadzoneRadius = 0.0020;
+        public const double SoftDeadzoneRadius = 0.0010;
 
         public bool IsCalibrated { get; private set; }
         public bool Enabled { get; set; }
@@ -136,10 +136,11 @@ namespace SyncFrame.Services
             double hFb = Math.Max(minSpan, 0.5 * (Math.Abs(leftMean) + Math.Abs(rightMean)));
             double vFb = Math.Max(minSpan, 0.5 * (Math.Abs(topMean) + Math.Abs(botMean)));
 
-            _leftSpan = (leftMean < -minSpan ? Math.Abs(leftMean) : hFb) * 1.06;
-            _rightSpan = (rightMean > minSpan ? Math.Abs(rightMean) : hFb) * 1.06;
-            _topSpan = (topMean < -minSpan ? Math.Abs(topMean) : vFb) * 1.06;
-            _bottomSpan = (botMean > minSpan ? Math.Abs(botMean) : vFb) * 1.06;
+            // Exact 1:1 angular span mapping so pointing at any spot on the monitor lands the cursor right there!
+            _leftSpan = leftMean < -minSpan ? Math.Abs(leftMean) : hFb;
+            _rightSpan = rightMean > minSpan ? Math.Abs(rightMean) : hFb;
+            _topSpan = topMean < -minSpan ? Math.Abs(topMean) : vFb;
+            _bottomSpan = botMean > minSpan ? Math.Abs(botMean) : vFb;
 
             ResetFilters();
             IsCalibrated = true;
@@ -248,9 +249,10 @@ namespace SyncFrame.Services
             double dt = Math.Max(0.004, Math.Min(0.12, dtSec));
             if (!init) { init = true; prev = val; prevD = 0.0; return val; }
             double d = (val - prev) / dt;
-            double aD = 1.0 / (1.0 + (1.0 / (2.0 * Math.PI * 0.75)) / dt);
+            // Snappy 1:1 One-Euro response: steady at rest, zero rubber-band lag when moving across screen!
+            double aD = 1.0 / (1.0 + (1.0 / (2.0 * Math.PI * 1.25)) / dt);
             double ed = aD * d + (1.0 - aD) * prevD;
-            double cutoff = 0.28 + 0.012 * Math.Abs(ed);
+            double cutoff = 1.25 + 0.14 * Math.Abs(ed);
             double a = 1.0 / (1.0 + (1.0 / (2.0 * Math.PI * cutoff)) / dt);
             double f = a * val + (1.0 - a) * prev;
             prev = f; prevD = ed;

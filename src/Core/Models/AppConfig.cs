@@ -10,11 +10,25 @@ namespace SyncFrame.Core.Models
     {
         public string Id { get; set; }
         public string Name { get; set; }
+        public string Theme { get; set; }
+        public string SeedHex { get; set; }
+        public string GlassBackdropStyle { get; set; }
+        public double DexGlassOpacity { get; set; }
+        public int DexGlassBlurRadius { get; set; }
         public string Wallpaper { get; set; }
+        public double DexWallpaperDim { get; set; }
+        public double DexGlassLightIntensity { get; set; }
+        public bool DexGlassLightMotion { get; set; }
+        public bool DexGlassFloorReflection { get; set; }
+        public bool GlobalMusicColorSync { get; set; }
         public string AudioRoute { get; set; }
+        public string CallAnswerMode { get; set; }
+        public string KeyboardMode { get; set; }
         public int DexAppDpi { get; set; }
         public bool GamingGamepadUhid { get; set; }
         public bool ScreenOff { get; set; }
+        public bool MagicInputInDex { get; set; }
+        public bool DexTaskbarAutoHide { get; set; }
         public bool EnableDnd { get; set; }
     }
 
@@ -302,7 +316,7 @@ namespace SyncFrame.Core.Models
             SensitiveClipboardFilter = true;
             OtpAutoClearSec = 60;
             PinnedDeviceFingerprints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            KeyboardMode = "SDK";
+            KeyboardMode = "UHID";
             DexWorkspaceDockPos = "Bottom";
             DexCalendarMode = "";
             DexAppDpi = 160;
@@ -344,9 +358,9 @@ namespace SyncFrame.Core.Models
         {
             return new List<WorkspaceProfileConfig>
             {
-                new WorkspaceProfileConfig { Id = "Work", Name = "Work & Focus", Wallpaper = "DEFAULT", AudioRoute = "PC", DexAppDpi = 160, GamingGamepadUhid = false, ScreenOff = true, EnableDnd = true },
-                new WorkspaceProfileConfig { Id = "Gaming", Name = "Gaming Low-Latency", Wallpaper = "GLASS_OWL", AudioRoute = "PC", DexAppDpi = 160, GamingGamepadUhid = true, ScreenOff = true, EnableDnd = true },
-                new WorkspaceProfileConfig { Id = "Media", Name = "Audiophile & Media", Wallpaper = "GLASS_ROSE", AudioRoute = "PC", DexAppDpi = 180, GamingGamepadUhid = false, ScreenOff = true, EnableDnd = false }
+                new WorkspaceProfileConfig { Id = "Work", Name = "Work & Focus", Theme = "Glass", SeedHex = "#38BDF8", GlassBackdropStyle = "Acrylic", DexGlassOpacity = 0.50, DexGlassBlurRadius = 18, Wallpaper = "DEFAULT", DexWallpaperDim = 0.14, DexGlassLightIntensity = 0.85, DexGlassLightMotion = true, DexGlassFloorReflection = true, GlobalMusicColorSync = true, AudioRoute = "PC", CallAnswerMode = "Phone", KeyboardMode = "UHID", DexAppDpi = 160, GamingGamepadUhid = false, ScreenOff = true, MagicInputInDex = false, DexTaskbarAutoHide = false, EnableDnd = true },
+                new WorkspaceProfileConfig { Id = "Gaming", Name = "Gaming Low-Latency", Theme = "Material", SeedHex = "#A855F7", GlassBackdropStyle = "Acrylic", DexGlassOpacity = 0.72, DexGlassBlurRadius = 12, Wallpaper = "GLASS_OWL", DexWallpaperDim = 0.24, DexGlassLightIntensity = 0.65, DexGlassLightMotion = false, DexGlassFloorReflection = false, GlobalMusicColorSync = false, AudioRoute = "PC", CallAnswerMode = "Phone", KeyboardMode = "UHID", DexAppDpi = 160, GamingGamepadUhid = true, ScreenOff = true, MagicInputInDex = false, DexTaskbarAutoHide = true, EnableDnd = true },
+                new WorkspaceProfileConfig { Id = "Media", Name = "Audiophile & Media", Theme = "Glass", SeedHex = "#F43F5E", GlassBackdropStyle = "Acrylic", DexGlassOpacity = 0.44, DexGlassBlurRadius = 24, Wallpaper = "GLASS_ROSE", DexWallpaperDim = 0.10, DexGlassLightIntensity = 1.0, DexGlassLightMotion = true, DexGlassFloorReflection = true, GlobalMusicColorSync = true, AudioRoute = "PC", CallAnswerMode = "Phone", KeyboardMode = "UHID", DexAppDpi = 180, GamingGamepadUhid = false, ScreenOff = true, MagicInputInDex = true, DexTaskbarAutoHide = false, EnableDnd = false }
             };
         }
 

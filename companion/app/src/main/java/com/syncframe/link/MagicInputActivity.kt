@@ -66,7 +66,7 @@ import com.syncframe.link.ui.DeXWallpaperAtmosphereStage
 import com.syncframe.link.ui.LuminaComposeTheme
 import com.syncframe.link.ui.LuminaPalette
 import com.syncframe.link.ui.LuminaSurfaceCard
-import com.syncframe.link.ui.LuminaVectorIcon
+import com.syncframe.link.ui.SyncFrameIcon
 import com.syncframe.link.ui.rememberLuminaPalette
 import com.syncframe.link.ui.rememberResolvedAccentArgb
 import java.util.Locale
@@ -344,7 +344,7 @@ class MagicInputActivity : ComponentActivity(), SensorEventListener {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        LuminaVectorIcon("magic_aim", palette.accent, 28.dp)
+                                        SyncFrameIcon("magic_aim", palette.accent, palette.isMaterial, Modifier.size(28.dp))
                                         Text(tr("Lumina Precision Trackpad", "تاچ‌پد دقیق لومینا"), color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                         Text(tr("Drag = Move • Tap = Left Click • Hold = Right Click", "کشیدن = حرکت • ضربه = کلیک چپ • نگه داشتن = راست‌کلیک"), color = palette.textMuted, fontSize = 10.5.sp, textAlign = TextAlign.Center)
                                     }

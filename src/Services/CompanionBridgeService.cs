@@ -67,7 +67,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 45;
+        public const int ExpectedCompanionVersionCode = 46;
         public const int UdpMagicPort = 27191;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";

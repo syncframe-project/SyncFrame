@@ -571,7 +571,7 @@ namespace SyncFrame.UI.Windows
             {
                 RegisterDexMediaHotkeys();
                 LoadDexMonitorCalibration();
-                if (_widgetHost != null) _widgetHost.SetUnifiedBackdropProvider(delegate(Border wb) { return CreateUnifiedFrostedBrush(_t.GlassWidgetBg, 0.72); });
+                if (_widgetHost != null) _widgetHost.SetUnifiedBackdropProvider(delegate(Border wb) { return CreateAlignedFrostedBrush(wb, _t.GlassWidgetBg, 0.76); });
                 _dexGlassChangedHandler = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ApplySkinToWorkspace(); })); };
                 GlassWindowHelper.GlassAppearanceChanged += _dexGlassChangedHandler;
                 try
@@ -643,6 +643,7 @@ namespace SyncFrame.UI.Windows
             {
                 if (_glassAtmosphere != null) _glassAtmosphere.SetPaused(WindowState == WindowState.Minimized);
             };
+            SizeChanged += delegate { Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { if (!_isClosed && _t != null && _t.IsGlass) RefreshAllAlignedFrostedBackdrops(); })); };
             SizeChanged += delegate { RebuildDesktopCanvas(false); };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -1604,6 +1605,8 @@ namespace SyncFrame.UI.Windows
             }
 
             if (content == null) return;
+            if (_t != null && _t.IsGlass && _cfg.DexGlassBlurRadius > 0)
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { if (!_isClosed && _morphSheet.Visibility == Visibility.Visible) _morphSheet.Background = CreateAlignedFrostedBrush(_morphSheet, _t.GlassSheetBg, 0.86); }));
 
             _openSheetTag = tag;
             _openSheetOrigin = origin;
@@ -2340,13 +2343,8 @@ namespace SyncFrame.UI.Windows
                 Brush effRim = isGlassNow ? (Brush)capRim : (Brush)ThemeTokens.BrushOf(_t.WinBorder);
                 if (isGlassNow && _cfg.DexGlassBlurRadius > 0 && _dexBlurredWpBmp != null)
                 {
-                    Brush capFrost = CreateUnifiedFrostedBrush(_t.GlassCapsuleBg, 0.80);
-                    Brush sheetFrost = CreateUnifiedFrostedBrush(_t.GlassSheetBg, 0.86);
-                    _leftCapsule.Background = capFrost;
-                    _rightCapsule.Background = capFrost;
-                    _morphSheet.Background = sheetFrost;
-                    if (_dynamicCenter != null) _dynamicCenter.ApplyUnifiedFrostedBackdrop(capFrost);
-                    if (_widgetHost != null) _widgetHost.RefreshUnifiedFrostedBackdrops();
+                    RefreshAllAlignedFrostedBackdrops();
+                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { if (!_isClosed && _t != null && _t.IsGlass) RefreshAllAlignedFrostedBackdrops(); }));
                 }
                 else
                 {
@@ -2981,9 +2979,9 @@ namespace SyncFrame.UI.Windows
                 kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
                 kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 bool isUhid = !string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase);
-                Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (خودکار)" : "UHID (Auto)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
+                Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (فارسی + EN)" : "UHID (FA + EN)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.4);
                 bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "KeyboardMode"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("KeyboardMode", "UHID"); ShowToast(fa ? "حالت کیبورد: UHID" : "Keyboard: UHID", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
-                Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (مستقیم)" : "SDK (Direct)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
+                Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (فقط EN)" : "SDK (EN Only)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.4);
                 bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "KeyboardMode"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("KeyboardMode", "SDK"); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
                 Button bKbFlip = UiFactory.CreatePillButton(fa ? "⇄ هم‌تراز" : "⇄ Align", _t.SurfaceHigh, _t.Primary, 26, isGlass ? 9 : 13, 8.4);
                 bKbFlip.Padding = new Thickness(7, 0, 7, 0); bKbFlip.Margin = new Thickness(0, 0, 4, 0);
@@ -3722,6 +3720,7 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(roseWp) && TryApplyImageWallpaper(roseWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_rose_mask.png"));
+                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3731,6 +3730,7 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(feathWp) && TryApplyImageWallpaper(feathWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_feather_mask.png"));
+                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3740,6 +3740,7 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(owlWp) && TryApplyImageWallpaper(owlWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_owl_mask.png"));
+                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3763,7 +3764,7 @@ namespace SyncFrame.UI.Windows
                 _wallpaperLayer.Background = MakePresetBrush("#FF040710", ColorMath.SetAlpha(pHex, "CC"), ColorMath.SetAlpha(sHex, "AA"));
                 return;
             }
-            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMaskFromCustomImage(wp); return; }
+            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMaskFromCustomImage(wp); RebuildUnifiedDeXFrostSnapshot(); return; }
             _wallpaperLayer.Background = MakePresetBrush("#FF03050B", "#FF0F172A", "#FF1E293B");
         }
 
@@ -4458,6 +4459,7 @@ namespace SyncFrame.UI.Windows
                 WorkspaceProfileConfig p = _cfg.WorkspaceProfiles[i];
                 if (string.Equals(p.Id, _cfg.ActiveWorkspaceProfile, StringComparison.OrdinalIgnoreCase))
                 {
+                    p.ProfileSchemaVer = 2;
                     p.Theme = _cfg.Theme;
                     p.SeedHex = _cfg.SeedHex;
                     p.GlassBackdropStyle = _cfg.GlassBackdropStyle;
@@ -4497,6 +4499,7 @@ namespace SyncFrame.UI.Windows
             _cfg.DexGlassLightMotion = pr.DexGlassLightMotion;
             _cfg.DexGlassFloorReflection = pr.DexGlassFloorReflection;
             _cfg.GlobalMusicColorSync = pr.GlobalMusicColorSync;
+            if (!_cfg.GlobalMusicColorSync) GlobalChromaticSyncService.ResetToThemeSeed(_cfg);
             if (!string.IsNullOrWhiteSpace(pr.AudioRoute)) _cfg.AudioRoute = pr.AudioRoute;
             if (!string.IsNullOrWhiteSpace(pr.CallAnswerMode)) _cfg.CallAnswerMode = pr.CallAnswerMode;
             if (!string.IsNullOrWhiteSpace(pr.KeyboardMode)) _cfg.KeyboardMode = pr.KeyboardMode;
@@ -4523,14 +4526,14 @@ namespace SyncFrame.UI.Windows
                     _dexBlurredWpBmp = null;
                     return;
                 }
-                int w = 480;
-                int h = 270;
+                int w = Math.Max(320, (int)Math.Round((_rootGrid != null && _rootGrid.ActualWidth > 320 ? _rootGrid.ActualWidth : 1920.0) / 4.0));
+                int h = Math.Max(180, (int)Math.Round((_rootGrid != null && _rootGrid.ActualHeight > 180 ? _rootGrid.ActualHeight : 1080.0) / 4.0));
                 Border sample = new Border
                 {
                     Width = w,
                     Height = h,
                     Background = _wallpaperLayer.Background,
-                    Effect = new BlurEffect { Radius = Math.Max(4.0, _cfg.DexGlassBlurRadius * 0.65), RenderingBias = RenderingBias.Performance }
+                    Effect = new BlurEffect { Radius = Math.Max(12.0, _cfg.DexGlassBlurRadius * 0.85), RenderingBias = RenderingBias.Performance }
                 };
                 sample.Measure(new Size(w, h));
                 sample.Arrange(new Rect(0, 0, w, h));
@@ -4542,30 +4545,61 @@ namespace SyncFrame.UI.Windows
             catch { _dexBlurredWpBmp = null; }
         }
 
-        private Brush CreateUnifiedFrostedBrush(string tintHex, double frostWeight)
+        private void RefreshAllAlignedFrostedBackdrops()
         {
-            if (_dexBlurredWpBmp == null) return ThemeTokens.BrushOf(tintHex);
+            if (_t == null || !_t.IsGlass || _cfg == null) return;
+            if (_leftCapsule != null) _leftCapsule.Background = CreateAlignedFrostedBrush(_leftCapsule, _t.GlassCapsuleBg, 0.80);
+            if (_rightCapsule != null) _rightCapsule.Background = CreateAlignedFrostedBrush(_rightCapsule, _t.GlassCapsuleBg, 0.80);
+            if (_morphSheet != null && _morphSheet.Visibility == Visibility.Visible)
+                _morphSheet.Background = CreateAlignedFrostedBrush(_morphSheet, _t.GlassSheetBg, 0.86);
+            if (_dynamicCenter != null)
+                _dynamicCenter.ApplyUnifiedFrostedBackdrop(delegate(Border b) { return CreateAlignedFrostedBrush(b, _t.GlassCapsuleBg, 0.80); });
+            if (_widgetHost != null)
+                _widgetHost.RefreshUnifiedFrostedBackdrops();
+        }
+
+        private Brush CreateAlignedFrostedBrush(Border target, string tintHex, double frostWeight)
+        {
+            if (_dexBlurredWpBmp == null || target == null || _rootGrid == null) return ThemeTokens.BrushOf(tintHex);
             try
             {
+                double rootW = _rootGrid.ActualWidth;
+                double rootH = _rootGrid.ActualHeight;
+                double elW = target.ActualWidth;
+                double elH = target.ActualHeight;
+                if (rootW < 100.0 || rootH < 100.0 || elW < 8.0 || elH < 8.0 || !target.IsLoaded)
+                    return ThemeTokens.BrushOf(tintHex);
+
+                Point pt = target.TranslatePoint(new Point(0, 0), _rootGrid);
+                double vx = Math.Max(0.0, Math.Min(0.99, pt.X / rootW));
+                double vy = Math.Max(0.0, Math.Min(0.99, pt.Y / rootH));
+                double vw = Math.Max(0.005, Math.Min(1.0 - vx, elW / rootW));
+                double vh = Math.Max(0.005, Math.Min(1.0 - vy, elH / rootH));
+
                 DrawingGroup dg = new DrawingGroup();
                 dg.Children.Add(new ImageDrawing(_dexBlurredWpBmp, new Rect(0, 0, 1, 1)));
+
                 Color tint = (Color)ColorConverter.ConvertFromString(tintHex);
-                double op = (_cfg != null) ? Math.Max(0.22, Math.Min(0.95, _cfg.DexGlassOpacity * frostWeight + 0.16)) : 0.62;
-                byte a = (byte)Math.Max(48, Math.Min(235, (int)Math.Round(op * 255.0)));
+                double op = (_cfg != null) ? Math.Max(0.28, Math.Min(0.95, _cfg.DexGlassOpacity * frostWeight + 0.22)) : 0.68;
+                byte a = (byte)Math.Max(72, Math.Min(238, (int)Math.Round(op * 255.0)));
                 SolidColorBrush tintBrush = new SolidColorBrush(Color.FromArgb(a, tint.R, tint.G, tint.B));
                 tintBrush.Freeze();
                 dg.Children.Add(new GeometryDrawing(tintBrush, null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
 
-                // Subtle top specular frosted glass sheen matching Launcher/Settings/Audio Studio!
                 LinearGradientBrush sheen = new LinearGradientBrush(
-                    Color.FromArgb(34, 255, 255, 255),
+                    Color.FromArgb(30, 255, 255, 255),
                     Color.FromArgb(0, 255, 255, 255),
-                    new Point(0, 0), new Point(0, 0.42));
+                    new Point(0, 0), new Point(0, 0.45));
                 sheen.Freeze();
-                dg.Children.Add(new GeometryDrawing(sheen, null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
+                dg.Children.Add(new GeometryDrawing(sheen, null, new RectangleGeometry(new Rect(vx, vy, vw, vh))));
                 dg.Freeze();
 
-                DrawingBrush db = new DrawingBrush(dg) { Stretch = Stretch.UniformToFill };
+                DrawingBrush db = new DrawingBrush(dg)
+                {
+                    ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                    Viewbox = new Rect(vx, vy, vw, vh),
+                    Stretch = Stretch.Fill
+                };
                 db.Freeze();
                 return db;
             }

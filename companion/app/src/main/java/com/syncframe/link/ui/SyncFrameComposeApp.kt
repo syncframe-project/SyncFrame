@@ -2,6 +2,8 @@ package com.syncframe.link.ui
 
 import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -176,6 +178,13 @@ fun SyncFrameComposeApp(
     val resolvedAccent = rememberResolvedAccentArgb(settings.colorSourceMode, uiState.accentColor, effectivePowerSaving)
     val palette = rememberLuminaPalette(resolvedAccent, isMaterial, effectivePureBlack, effectivePowerSaving)
     var activeTab by remember { mutableIntStateOf(0) }
+
+    BackHandler(enabled = activeTab == 1 && uiState.pcCurrentDir.isNotBlank()) {
+        actions.onBrowsePcFolder(uiState.pcParentDir)
+    }
+    BackHandler(enabled = activeTab != 0 && (activeTab != 1 || uiState.pcCurrentDir.isBlank())) {
+        activeTab = 0
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         LuminaComposeTheme(palette) {
@@ -666,11 +675,15 @@ private fun FilesTransferTabContent(
     tr: (String, String) -> String
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Live STP/2 Active Transfer Progress Card (both Send & Receive!)
+    val innerListScroll = rememberScrollState()
+    LaunchedEffect(st.pcCurrentDir) {
+        innerListScroll.scrollTo(0)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (st.transferActive) {
             LuminaSurfaceCard(palette = palette) {
-                Column(modifier = Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(st.transferLabel, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(
@@ -688,33 +701,23 @@ private fun FilesTransferTabContent(
             }
         }
 
-        // Send Any File from Phone -> PC Card
-        LuminaSurfaceCard(palette = palette) {
-            Column(modifier = Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Send Files to PC (STP/2 Full Speed)", "ارسال فایل به کامپیوتر (سرعت کامل STP/2)"), color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                Text(tr("Pick any photo, video, ZIP, FLAC, or document from your phone with live speed & progress.", "هر فایل، ویدیو، موزیک یا سندی را از گوشی انتخاب کن و با نوار پیشرفت و سرعت لحظه‌ای بفرست."), color = palette.textMuted, fontSize = 11.2.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(palette.tileRadius))
-                            .background(palette.accent)
-                            .clickable { actions.onPickSendFileToPc() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(tr("↑ Send File to PC", "↑ انتخاب و ارسال فایل به سیستم"), color = palette.onAccent, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                    }
-                }
-            }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(palette.tileRadius))
+                .background(palette.accent)
+                .clickable { actions.onPickSendFileToPc() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(tr("↑ Send File(s) from Phone to PC (STP/2)", "↑ انتخاب و ارسال فایل به کامپیوتر (STP/2)"), color = palette.onAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
 
-        // Receive Files — Full PC File Explorer Right on Your Phone!
         LuminaSurfaceCard(palette = palette) {
-            Column(modifier = Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(tr("PC File Explorer (Download to Phone)", "مرورگر فایل کامپیوتر (دانلود روی گوشی)"), color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        Text(tr("PC File Explorer (Download)", "مرورگر فایل کامپیوتر (دانلود)"), color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                         Text(
                             if (st.pcCurrentDir.isBlank()) tr("Windows Drives & Quick Folders", "درایوها و پوشه‌های سریع ویندوز") else st.pcCurrentDir,
                             color = palette.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -744,6 +747,14 @@ private fun FilesTransferTabContent(
                     }
                 }
 
+                if (st.pcDirLoading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(99.dp)),
+                        color = palette.accent,
+                        trackColor = palette.tileFill
+                    )
+                }
+
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -758,47 +769,53 @@ private fun FilesTransferTabContent(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (!st.isConnected) {
-                    Text(tr("Connect to SyncFrame PC to browse Windows drives & download files.", "برای مشاهده فایل‌های کامپیوتر ابتدا متصل شو."), color = palette.textMuted, fontSize = 11.5.sp)
-                } else if (st.pcDirLoading) {
-                    Text(tr("Loading folder from PC...", "در حال خواندن پوشه از کامپیوتر..."), color = palette.accent, fontSize = 12.sp)
-                } else {
-                    val q = searchQuery.trim()
-                    val shown = if (q.isEmpty()) st.pcDirItems else st.pcDirItems.filter { it.name.contains(q, ignoreCase = true) }
-                    if (shown.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.tileFill).clickable { actions.onBrowsePcFolder("") }.padding(12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(tr("Tap to load PC Drives & Folders", "ضربه بزن تا درایوهای کامپیوتر نمایش داده شوند"), color = palette.textPrimary, fontSize = 12.sp)
-                        }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 340.dp, max = 480.dp)
+                        .verticalScroll(innerListScroll),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    if (!st.isConnected) {
+                        Text(tr("Connect to SyncFrame PC to browse Windows drives & download files.", "برای مشاهده فایل‌های کامپیوتر ابتدا متصل شو."), color = palette.textMuted, fontSize = 11.5.sp)
                     } else {
-                        for (item in shown.take(80)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(palette.tileFill.copy(alpha = 0.72f))
-                                    .clickable {
-                                        if (item.isDir) { searchQuery = ""; actions.onBrowsePcFolder(item.fullPath) }
-                                        else actions.onDownloadPcFile(item)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        val q = searchQuery.trim()
+                        val shown = if (q.isEmpty()) st.pcDirItems else st.pcDirItems.filter { it.name.contains(q, ignoreCase = true) }
+                        if (shown.isEmpty() && !st.pcDirLoading) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.tileFill).clickable { actions.onBrowsePcFolder("") }.padding(12.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(if (item.isDir) "📁" else "📄", fontSize = 16.sp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.name, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val sub = if (item.isDir) {
-                                        if (item.sizeBytes > 0L) String.format(Locale.US, "%.1f GB free", item.sizeBytes / 1073741824.0) else tr("Folder", "پوشه")
-                                    } else {
-                                        if (item.sizeBytes >= 1048576L) String.format(Locale.US, "%.1f MB • Tap to Download", item.sizeBytes / 1048576.0)
-                                        else String.format(Locale.US, "%.0f KB • Tap to Download", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
+                                Text(tr("Tap to load PC Drives & Folders", "ضربه بزن تا درایوهای کامپیوتر نمایش داده شوند"), color = palette.textPrimary, fontSize = 12.sp)
+                            }
+                        } else {
+                            for (item in shown.take(120)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.tileFill.copy(alpha = 0.72f))
+                                        .clickable {
+                                            if (item.isDir) { searchQuery = ""; actions.onBrowsePcFolder(item.fullPath) }
+                                            else actions.onDownloadPcFile(item)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(if (item.isDir) "📁" else "📄", fontSize = 16.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.name, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val sub = if (item.isDir) {
+                                            if (item.sizeBytes > 0L) String.format(Locale.US, "%.1f GB free", item.sizeBytes / 1073741824.0) else tr("Folder", "پوشه")
+                                        } else {
+                                            if (item.sizeBytes >= 1048576L) String.format(Locale.US, "%.1f MB • Tap to Download", item.sizeBytes / 1048576.0)
+                                            else String.format(Locale.US, "%.0f KB • Tap to Download", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
+                                        }
+                                        Text(sub, color = palette.textMuted, fontSize = 10.2.sp)
                                     }
-                                    Text(sub, color = palette.textMuted, fontSize = 10.2.sp)
+                                    Text(if (item.isDir) "›" else "↓", color = palette.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Text(if (item.isDir) "›" else "↓", color = palette.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

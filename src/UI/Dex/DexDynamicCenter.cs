@@ -604,11 +604,13 @@ namespace SyncFrame.UI.Dex
             }
         }
 
-        public void ApplyUnifiedFrostedBackdrop(Brush blurredBackdrop)
+        public void ApplyUnifiedFrostedBackdrop(Func<Border, Brush> backdropFactory)
         {
-            if (blurredBackdrop == null || _t == null || !_t.IsGlass) return;
-            _pill.Background = blurredBackdrop;
-            _appMorphCapsule.Background = blurredBackdrop;
+            if (backdropFactory == null || _t == null || !_t.IsGlass) return;
+            Brush b1 = backdropFactory(_pill);
+            if (b1 != null) _pill.Background = b1;
+            Brush b2 = backdropFactory(_appMorphCapsule);
+            if (b2 != null) _appMorphCapsule.Background = b2;
         }
 
         public void ApplySkinTokens(ThemeTokens tokens)

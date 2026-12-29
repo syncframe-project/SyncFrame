@@ -110,6 +110,8 @@ data class SyncSettingsSnapshot(
     val themeSkin: String,
     val pureBlackAmoled: Boolean,
     val autoAmoled: Boolean,
+    val powerSavingMode: Boolean,
+    val systemPowerSaveActive: Boolean,
     val dexWallpaper: String,
     val dexLightMotion: Boolean,
     val colorSourceMode: String,
@@ -159,12 +161,13 @@ fun SyncFrameComposeApp(
 
     // Smart Auto-AMOLED evaluation (Phone-local ONLY — independent from IPS PC!)
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val effectivePureBlack = settings.pureBlackAmoled ||
+    val effectivePowerSaving = settings.powerSavingMode || settings.systemPowerSaveActive
+    val effectivePureBlack = effectivePowerSaving || settings.pureBlackAmoled ||
         (settings.autoAmoled && ((hour >= 22 || hour < 7) || (settings.phoneBatteryPct in 1..20)))
 
     val isMaterial = settings.themeSkin.equals("Material", ignoreCase = true)
-    val resolvedAccent = rememberResolvedAccentArgb(settings.colorSourceMode, uiState.accentColor)
-    val palette = rememberLuminaPalette(resolvedAccent, isMaterial, effectivePureBlack)
+    val resolvedAccent = rememberResolvedAccentArgb(settings.colorSourceMode, uiState.accentColor, effectivePowerSaving)
+    val palette = rememberLuminaPalette(resolvedAccent, isMaterial, effectivePureBlack, effectivePowerSaving)
     var activeTab by remember { mutableIntStateOf(0) }
 
     CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -553,6 +556,12 @@ private fun SettingsTabContent(
                 }
 
                 // Strictly Phone-Local AMOLED & Battery-Friendly Backdrop Controls!
+                ToggleSettingRow(
+                    palette,
+                    if (s.systemPowerSaveActive) tr("Power Saving Mode (Auto-Active via Battery Saver)", "حالت صرفه‌جویی باتری (فعال خودکار توسط سیستم)")
+                    else tr("Power Saving Mode (Pitch-Black, Zero Blur/Cover Tint)", "حالت صرفه‌جویی باتری (پس‌زمینه مشکی، بدون بلور و رنگ کاور)"),
+                    s.powerSavingMode || s.systemPowerSaveActive
+                ) { actions.onSetLocalBool("local_power_saving", it) }
                 ToggleSettingRow(palette, tr("Pure Black AMOLED (#000000 — Phone Only)", "مشکی خالص AMOLED (#000000 — فقط گوشی)"), s.pureBlackAmoled) { actions.onSetLocalBool("local_pure_black", it) }
                 ToggleSettingRow(palette, tr("Auto-AMOLED (Night or <=20% Bat)", "AMOLED خودکار (شب یا زیر ۲۰٪ باتری)"), s.autoAmoled) { actions.onSetLocalBool("local_auto_amoled", it) }
                 ToggleSettingRow(palette, tr("DeX Wallpaper & Optical Light (Screen-On Only)", "پس‌زمینه و جلوه نوری DeX (فقط هنگام باز بودن)"), s.dexLightMotion) { actions.onSetLocalBool("local_dex_light_motion", it) }

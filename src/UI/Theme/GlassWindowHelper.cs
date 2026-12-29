@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -15,6 +15,13 @@ namespace SyncFrame.UI.Theme
         private static volatile bool _isAnyWindowDragging = false;
         public static bool IsAnyWindowDragging { get { return _isAnyWindowDragging; } }
         public static event Action<bool> WindowDragStateChanged;
+        public static event Action GlassAppearanceChanged;
+
+        public static void NotifyGlassAppearanceChanged()
+        {
+            Action h = GlassAppearanceChanged;
+            if (h != null) { try { h(); } catch { } }
+        }
 
         private static void RaiseDragState(bool dragging)
         {
@@ -22,6 +29,7 @@ namespace SyncFrame.UI.Theme
             Action<bool> h = WindowDragStateChanged;
             if (h != null) { try { h(dragging); } catch { } }
         }
+
         public static void AttachGlass(Window win, AppConfig cfg, double cornerRadius)
         {
             if (win == null) return;
@@ -34,10 +42,7 @@ namespace SyncFrame.UI.Theme
                 {
                     IntPtr h = new WindowInteropHelper(win).Handle;
                     Win32Native.ApplyWindowIcon(h, UiFactory.AppIconPath);
-                    string style = (cfg != null && !string.IsNullOrEmpty(cfg.GlassBackdropStyle)) ? cfg.GlassBackdropStyle : "Acrylic";
-                    double op = (cfg != null) ? cfg.DexGlassOpacity : 0.50;
-                    ThemeTokens tok = ThemeTokens.FromConfig(cfg);
-                    Win32Native.SetDwmGlassStyle(h, isGlass, style, op, tok.WinBg);
+                    ApplyGlassBackdrop(win, cfg);
                     Win32Native.EnableDragDropFilter(h);
                     if (isGlass) RefreshClip(win, cornerRadius);
                 }
@@ -67,7 +72,6 @@ namespace SyncFrame.UI.Theme
                 {
                     try
                     {
-                        // Keep DWM frosted glass blur VISIBLE during drag while pausing background timers & atmosphere for 60fps smoothness!
                         RaiseDragState(true);
                         win.DragMove();
                     }
@@ -92,6 +96,14 @@ namespace SyncFrame.UI.Theme
                 double op = (cfg != null) ? cfg.DexGlassOpacity : 0.50;
                 ThemeTokens tok = ThemeTokens.FromConfig(cfg);
                 Win32Native.SetDwmGlassStyle(h, isGlass, style, op, tok.WinBg);
+
+                Border shell = win.Content as Border;
+                if (shell != null)
+                {
+                    shell.Background = isGlass
+                        ? (Brush)ThemeTokens.GradientOf(tok.WinBg, tok.WinBg2)
+                        : (Brush)ThemeTokens.BrushOf(tok.WinBg);
+                }
             }
             catch { }
         }
@@ -105,8 +117,14 @@ namespace SyncFrame.UI.Theme
                 IntPtr h = new WindowInteropHelper(win).Handle;
                 if (h == IntPtr.Zero) return;
                 PresentationSource src = PresentationSource.FromVisual(win);
-                double sx = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformToDevice.M11 : 1.0;
-                double sy = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformToDevice.M22 : 1.0;
+                double sx = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformFromDevice.M11 : 1.0;
+                double sy = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformFromDevice.M22 : 1.0;
+                // Guard: use TransformToDevice (device pixels per DIP)
+                if (src != null && src.CompositionTarget != null)
+                {
+                    sx = src.CompositionTarget.TransformToDevice.M11;
+                    sy = src.CompositionTarget.TransformToDevice.M22;
+                }
                 int wPx = (int)Math.Round(win.ActualWidth * sx);
                 int hPx = (int)Math.Round(win.ActualHeight * sy);
                 int rPx = (int)Math.Round(cornerRadius * sx);
@@ -124,9 +142,7 @@ namespace SyncFrame.UI.Theme
             while (cur != null)
             {
                 if (cur is ButtonBase || cur is TextBoxBase || cur is Slider || cur is Selector || cur is ScrollBar || cur is PasswordBox)
-                {
                     return true;
-                }
                 cur = (cur is Visual) ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur);
             }
             return false;

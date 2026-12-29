@@ -3,7 +3,9 @@ package com.syncframe.link
 import android.Manifest
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -33,6 +35,12 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
     private var isAppResumed by mutableStateOf(true)
     private var isFa: Boolean = false
     private var pendingInstallAfterPerm: Boolean = false
+    private var powerSaveReceiverRegistered: Boolean = false
+    private val powerSaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            runOnUiThread { refreshNonce++ }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +68,10 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
         }
 
         SyncFrameLinkService.onStateChanged = { runOnUiThread { refreshNonce++ } }
+        try {
+            registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+            powerSaveReceiverRegistered = true
+        } catch (_: Throwable) {}
 
         setContent {
             val _tick = refreshNonce
@@ -93,6 +105,10 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
     }
 
     override fun onDestroy() {
+        if (powerSaveReceiverRegistered) {
+            try { unregisterReceiver(powerSaveReceiver) } catch (_: Throwable) {}
+            powerSaveReceiverRegistered = false
+        }
         if (SyncFrameLinkService.onStateChanged != null) SyncFrameLinkService.onStateChanged = null
         super.onDestroy()
     }
@@ -120,6 +136,8 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
             themeSkin = ConfigSyncStore.getString(this, "ThemeSkin", "Glass"),
             pureBlackAmoled = prefs.getBoolean("local_pure_black", false),
             autoAmoled = prefs.getBoolean("local_auto_amoled", false),
+            powerSavingMode = prefs.getBoolean("local_power_saving", false),
+            systemPowerSaveActive = try { (getSystemService(POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true } catch (_: Throwable) { false },
             dexWallpaper = ConfigSyncStore.getString(this, "DexWallpaper", "dex_wp_logo.png"),
             dexLightMotion = prefs.getBoolean("local_dex_light_motion", true),
             colorSourceMode = prefs.getString("local_color_source", "Cover") ?: "Cover",

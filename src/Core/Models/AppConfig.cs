@@ -187,7 +187,9 @@ namespace SyncFrame.Core.Models
         public string SharedFilesSaveFolder { get; set; }   // "" = SyncFrameData\downloads
         public string ScansSaveFolder { get; set; }         // "" = SyncFrameData\scans
         public string AudioCacheFolder { get; set; }        // "" = SyncFrameData\audio_cache
-        public bool AudioBitPerfectMode { get; set; }       // Bit-Perfect / Exclusive DAC mode (no EQ)
+        public bool AudioBitPerfectMode { get; set; }       // Unity Gain DAC Direct Mode (no EQ)
+        public bool AutoBackupToAppData { get; set; }       // Auto-mirror settings, connections & layouts to %LocalAppData%\SyncFrame
+        public bool EnableMediaHotkeys { get; set; }        // Global Play/Pause/Next/Prev media hotkeys
         public string ActiveWorkspaceProfile { get; set; }
         public List<WorkspaceProfileConfig> WorkspaceProfiles { get; set; }
         public Dictionary<string, MonitorCalibrationEntry> MonitorCalibrationProfiles { get; set; }
@@ -282,6 +284,8 @@ namespace SyncFrame.Core.Models
             ScansSaveFolder = "";
             AudioCacheFolder = "";
             AudioBitPerfectMode = false;
+            AutoBackupToAppData = true;
+            EnableMediaHotkeys = true;
             ActiveWorkspaceProfile = "Work";
             WorkspaceProfiles = CreateDefaultWorkspaceProfiles();
             MonitorCalibrationProfiles = new Dictionary<string, MonitorCalibrationEntry>(StringComparer.OrdinalIgnoreCase);
@@ -298,7 +302,7 @@ namespace SyncFrame.Core.Models
             SensitiveClipboardFilter = true;
             OtpAutoClearSec = 60;
             PinnedDeviceFingerprints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            KeyboardMode = "UHID";
+            KeyboardMode = "SDK";
             DexWorkspaceDockPos = "Bottom";
             DexCalendarMode = "";
             DexAppDpi = 160;
@@ -684,6 +688,8 @@ namespace SyncFrame.Core.Models
     public static class ConfigStore
     {
         private static readonly object SyncLock = new object();
+        [ThreadStatic] private static JavaScriptSerializer _tlsSer;
+        private static JavaScriptSerializer GetSer() { if (_tlsSer == null) _tlsSer = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }; return _tlsSer; }
 
         public static AppConfig Load(string filePath)
         {
@@ -693,8 +699,7 @@ namespace SyncFrame.Core.Models
                 if (File.Exists(filePath))
                 {
                     string json = File.ReadAllText(filePath, Encoding.UTF8);
-                    JavaScriptSerializer ser = new JavaScriptSerializer();
-                    ser.MaxJsonLength = 4 * 1024 * 1024;
+                    JavaScriptSerializer ser = GetSer();
                     AppConfig loaded = ser.Deserialize<AppConfig>(json);
                     if (loaded != null) cfg = loaded;
                 }
@@ -718,7 +723,7 @@ namespace SyncFrame.Core.Models
                     string dir = Path.GetDirectoryName(filePath);
                     if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
-                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    JavaScriptSerializer ser = GetSer();
                     ser.MaxJsonLength = 4 * 1024 * 1024;
                     string json = ser.Serialize(cfg);
                     string tmp = filePath + ".tmp";
@@ -731,6 +736,10 @@ namespace SyncFrame.Core.Models
                     else
                     {
                         File.Move(tmp, filePath);
+                    }
+                    if (cfg.AutoBackupToAppData)
+                    {
+                        UserDataPaths.BackupConfigToAppData(filePath);
                     }
                     return true;
                 }

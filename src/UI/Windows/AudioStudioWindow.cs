@@ -45,6 +45,8 @@ namespace SyncFrame.UI.Windows
         private int _vizTick = 0;
 
         private readonly MediaPlayer _player = new MediaPlayer();
+        private System.Windows.Interop.HwndSource _audHotkeySrc;
+        private bool _audHotkeysReg;
         private readonly DispatcherTimer _tickTimer;
         private readonly DispatcherTimer _searchDebounce;
 
@@ -774,8 +776,44 @@ namespace SyncFrame.UI.Windows
                 });
             };
 
+            SourceInitialized += delegate
+            {
+                if (_cfg != null && _cfg.EnableMediaHotkeys && !_audHotkeysReg)
+                {
+                    try
+                    {
+                        IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                        if (h != IntPtr.Zero)
+                        {
+                            _audHotkeySrc = System.Windows.Interop.HwndSource.FromHwnd(h);
+                            if (_audHotkeySrc != null) _audHotkeySrc.AddHook(AudioMediaHotkeyHook);
+                            SyncFrame.Core.Native.Win32Native.RegisterHotKey(h, 9201, 0, SyncFrame.Core.Native.Win32Native.VK_MEDIA_PLAY_PAUSE);
+                            SyncFrame.Core.Native.Win32Native.RegisterHotKey(h, 9202, 0, SyncFrame.Core.Native.Win32Native.VK_MEDIA_NEXT_TRACK);
+                            SyncFrame.Core.Native.Win32Native.RegisterHotKey(h, 9203, 0, SyncFrame.Core.Native.Win32Native.VK_MEDIA_PREV_TRACK);
+                            _audHotkeysReg = true;
+                        }
+                    }
+                    catch { }
+                }
+            };
             Closed += delegate
             {
+                if (_audHotkeysReg)
+                {
+                    _audHotkeysReg = false;
+                    try
+                    {
+                        IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                        if (h != IntPtr.Zero)
+                        {
+                            SyncFrame.Core.Native.Win32Native.UnregisterHotKey(h, 9201);
+                            SyncFrame.Core.Native.Win32Native.UnregisterHotKey(h, 9202);
+                            SyncFrame.Core.Native.Win32Native.UnregisterHotKey(h, 9203);
+                        }
+                        if (_audHotkeySrc != null) { _audHotkeySrc.RemoveHook(AudioMediaHotkeyHook); _audHotkeySrc = null; }
+                    }
+                    catch { }
+                }
                 _isClosed = true;
                 if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
                 if (_unifiedVolHandler != null) UnifiedVolumeService.VolumeChangedPercent -= _unifiedVolHandler;
@@ -861,7 +899,7 @@ namespace SyncFrame.UI.Windows
             double mb = _lib.GetCacheSizeMB();
             List<UiFactory.DropdownChoice> menu = new List<UiFactory.DropdownChoice>
             {
-                new UiFactory.DropdownChoice { Value = "BITPERFECT", Label = fa ? (_cfg.AudioBitPerfectMode ? "✓ حالت Bit-Perfect (خروجی مستقیم DAC): روشن" : "حالت Bit-Perfect (خروجی مستقیم DAC): خاموش") : (_cfg.AudioBitPerfectMode ? "✓ Bit-Perfect DAC Direct Mode: ON" : "Bit-Perfect DAC Direct Mode: OFF"), Selected = _cfg.AudioBitPerfectMode },
+                new UiFactory.DropdownChoice { Value = "BITPERFECT", Label = fa ? (_cfg.AudioBitPerfectMode ? "✓ حالت خروجی خالص (ولوم ۱۰۰٪ بدون DSP): روشن" : "حالت خروجی خالص (ولوم ۱۰۰٪ بدون DSP): خاموش") : (_cfg.AudioBitPerfectMode ? "✓ Pure Unity-Gain Mode (100% Digital, Zero DSP): ON" : "Pure Unity-Gain Mode (100% Digital, Zero DSP): OFF"), Selected = _cfg.AudioBitPerfectMode },
                 new UiFactory.DropdownChoice { Value = "OPEN", Label = fa ? ("📂 باز کردن پوشه فایل‌های کش (" + mb.ToString("0.#") + " MB)") : ("📂 Open Cache Folder (" + mb.ToString("0.#") + " MB)") },
                 new UiFactory.DropdownChoice { Value = "LIM_250", Label = fa ? "حد مجاز کش: 250 MB" : "Cache Limit: 250 MB", Selected = (_cfg.AudioCacheMaxMB == 250) },
                 new UiFactory.DropdownChoice { Value = "LIM_500", Label = fa ? "حد مجاز کش: 500 MB" : "Cache Limit: 500 MB", Selected = (_cfg.AudioCacheMaxMB == 500) },
@@ -1993,6 +2031,18 @@ namespace SyncFrame.UI.Windows
                 ref _phoneVolCur,
                 Math.Max(1, _phoneVolMax),
                 _player);
+        }
+
+        private IntPtr AudioMediaHotkeyHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == SyncFrame.Core.Native.Win32Native.WM_HOTKEY && _cfg != null && _cfg.EnableMediaHotkeys)
+            {
+                int id = wParam.ToInt32();
+                if (id == 9201) { TogglePlayPause(); handled = true; }
+                else if (id == 9202) { PlayNext(); handled = true; }
+                else if (id == 9203) { PlayPrev(); handled = true; }
+            }
+            return IntPtr.Zero;
         }
 
         private void TogglePlayPause()

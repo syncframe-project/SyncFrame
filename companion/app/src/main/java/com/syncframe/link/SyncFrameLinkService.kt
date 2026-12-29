@@ -764,6 +764,17 @@ class SyncFrameLinkService : Service() {
                     val dec = cryptoSession.decryptFrame(obj.optString("data", ""))
                     if (!dec.isNullOrEmpty()) handleCommand(dec)
                 }
+                "pc_clipboard" -> {
+                    val clipTxt = obj.optString("text", "")
+                    if (clipTxt.isNotEmpty() && !SensitiveClipboardFilter.isSensitiveText(clipTxt)) {
+                        mainHandler.post {
+                            try {
+                                val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("SyncFrame PC", clipTxt))
+                            } catch (_: Throwable) {}
+                        }
+                    }
+                }
                 "dex_wallpaper_sync" -> {
                     val mode = obj.optString("mode", "preset")
                     val key = obj.optString("key", "DEFAULT")

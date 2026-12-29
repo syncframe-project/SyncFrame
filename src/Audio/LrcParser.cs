@@ -295,7 +295,7 @@ namespace SyncFrame.Audio
                     for (int j = 0; j < faLines.Count; j++)
                     {
                         double dt = Math.Abs(faLines[j].TimeSec - origLines[i].TimeSec);
-                        if (dt <= 2.60)
+                        if (dt <= 3.80)
                         {
                             cands.Add(new PairCandidate { OrigIdx = i, FaIdx = j, Dt = dt });
                         }

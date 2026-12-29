@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -328,6 +329,17 @@ namespace SyncFrame.Services
                 }
                 catch { _tunnelConnected = false; }
             }
+            try
+            {
+                CompanionBridgeService bridge = CompanionBridgeService.Current;
+                if (bridge != null && bridge.IsConnected)
+                {
+                    Dictionary<string, object> cp = new Dictionary<string, object>();
+                    cp["text"] = text;
+                    if (bridge.SendCommand("pc_clipboard", cp)) ok = true;
+                }
+            }
+            catch { }
             if (!ok)
             {
                 ok = _fallbackSvc.WritePhoneClipboard(_target, text);

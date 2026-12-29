@@ -20,9 +20,6 @@ namespace SyncFrame.Core.Models
             "MagicVolumeSlides",
             "EncryptionMode",
             "SensitiveClipboardFilter",
-            "DexGlassOpacity",
-            "DexGlassBlurRadius",
-            "GlassBackdropStyle",
             "ThemeSkin",
             "DexWallpaper"
         };

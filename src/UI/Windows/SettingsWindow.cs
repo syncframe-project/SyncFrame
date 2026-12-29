@@ -42,6 +42,9 @@ namespace SyncFrame.UI.Windows
         private readonly CheckBox _chkWinNotif;
         private readonly CheckBox _chkAutoClip;
         private readonly CheckBox _chkQuietLog;
+        private readonly CheckBox _chkAutoAppData;
+        private readonly CheckBox _chkMediaHotkeys;
+        private LaserOverlayWindow _testLaserWin;
 
         private readonly Slider _sldGlassOpacity;
         private readonly TextBlock _txtGlassOpacity;
@@ -205,6 +208,10 @@ namespace SyncFrame.UI.Windows
                 bool isSel = string.Equals(cfg.GlassBackdropStyle, gsKeys[gi], StringComparison.OrdinalIgnoreCase);
                 Button gb = UiFactory.CreatePillButton(gsLbls[gi], isSel ? _t.Primary : _t.SurfaceHigh, isSel ? _t.OnPrimary : _t.OnSurface, 26, 9, 8.8);
                 gb.Padding = new Thickness(4, 0, 4, 0);
+                string[] gsTips = _fa
+                    ? new string[] { "آکریلیک: شیشه مات مدرن با بلور نرم (پیشنهادی)", "بلور: محوشدگی کلاسیک ویندوز", "کریستال: شیشه شفاف‌تر با بلور خوانا", "میکا: رنگ‌گیری ملایم از والپیپر ویندوز ۱۱" }
+                    : new string[] { "Acrylic: Frosted glass blur + tint (Recommended)", "Blur: Classic Windows blur-behind", "Crystal: Clearer frosted glass with readable blur", "Mica: Native Windows 11 desktop-wallpaper tint" };
+                gb.ToolTip = gsTips[gi];
                 gb.Click += delegate
                 {
                     _cfg.GlassBackdropStyle = gsKeys[capIdx];
@@ -216,6 +223,8 @@ namespace SyncFrame.UI.Windows
                         gsBtns[k].Foreground = ThemeTokens.BrushOf(on ? _t.OnPrimary : _t.OnSurface);
                     }
                     GlassWindowHelper.ApplyGlassBackdrop(this, _cfg);
+                GlassWindowHelper.NotifyGlassAppearanceChanged();
+                    GlassWindowHelper.NotifyGlassAppearanceChanged();
                     _txtMsg.Text = (_fa ? "متریال شیشه: " : "Glass Material: ") + gsLbls[capIdx];
                 };
                 gsBtns[gi] = gb;
@@ -254,6 +263,7 @@ namespace SyncFrame.UI.Windows
                 _cfg.DexGlassBlurRadius = (int)Math.Round(_sldGlassBlur.Value);
                 _txtGlassBlur.Text = _cfg.DexGlassBlurRadius + "px";
                 ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassBlurRadius");
+                GlassWindowHelper.NotifyGlassAppearanceChanged();
             };
             pGen.Children.Add(_sldGlassBlur);
 
@@ -365,6 +375,53 @@ namespace SyncFrame.UI.Windows
                 delegate { return _cfg.AudioCacheFolder; },
                 delegate(string v) { _cfg.AudioCacheFolder = v; },
                 delegate { return UserDataPaths.GetDefaultAudioCacheDir(); });
+
+            // Issue #4: Auto-Backup & Restore Settings/Layouts from %LocalAppData%\SyncFrame
+            _chkAutoAppData = UiFactory.CreateToggleSwitch(_t, _fa ? "پشتیبان‌گیری خودکار تنظیمات، چیدمان و اتصال‌ها در AppData" : "Auto-Backup Settings, Connections & Layouts to AppData", cfg.AutoBackupToAppData, true);
+            _chkAutoAppData.Margin = new Thickness(0, 2, 0, 5);
+            pGen.Children.Add(_chkAutoAppData);
+
+            Grid appDataRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            appDataRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            appDataRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            appDataRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Button bBackupNow = UiFactory.CreatePillButton(_fa ? "ذخیره فوری در AppData" : "Backup to AppData Now", _t.SurfaceHigh, _t.OnSurface, 27, 9, 8.6);
+            bBackupNow.Click += delegate
+            {
+                ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                bool ok = UserDataPaths.BackupConfigToAppData(_cfgPath);
+                _txtMsg.Text = ok ? (_fa ? "✓ تنظیمات و چیدمان در AppData ذخیره شد." : "✓ Backed up settings & layout to AppData.") : (_fa ? "خطا در ذخیره AppData." : "AppData backup failed.");
+            };
+            Button bRestoreAppData = UiFactory.CreatePillButton(_fa ? "بازگردانی تنظیمات از AppData" : "Load / Restore from AppData", _t.PrimaryCont, _t.OnPrimaryCont, 27, 9, 8.6);
+            bRestoreAppData.Click += delegate
+            {
+                string src;
+                if (UserDataPaths.RestoreConfigFromAppData(_cfgPath, out src))
+                {
+                    AppConfig reloaded = ConfigStore.Load(_cfgPath);
+                    if (reloaded != null)
+                    {
+                        _cfg.Lang = reloaded.Lang; _cfg.Theme = reloaded.Theme; _cfg.SeedHex = reloaded.SeedHex;
+                        _cfg.History = reloaded.History; _cfg.PinnedApps = reloaded.PinnedApps;
+                        _cfg.DexDesktopItems = reloaded.DexDesktopItems; _cfg.DexWidgets = reloaded.DexWidgets;
+                        _cfg.DexWallpaper = reloaded.DexWallpaper; _cfg.WorkspaceProfiles = reloaded.WorkspaceProfiles;
+                        _cfg.MonitorCalibrationProfiles = reloaded.MonitorCalibrationProfiles;
+                        _cfg.SharedFilesSaveFolder = reloaded.SharedFilesSaveFolder;
+                        _cfg.ScansSaveFolder = reloaded.ScansSaveFolder;
+                        _cfg.AudioCacheFolder = reloaded.AudioCacheFolder;
+                    }
+                    ThemeChanged = true;
+                    _txtMsg.Text = _fa ? "✓ تنظیمات از AppData بازیابی شد! در حال بارگذاری مجدد..." : "✓ Restored settings from AppData! Reloading...";
+                    Close();
+                }
+                else
+                {
+                    _txtMsg.Text = _fa ? "فایل پشتیبانی در AppData یافت نشد." : "No saved backup found in AppData.";
+                }
+            };
+            Grid.SetColumn(bBackupNow, 0); Grid.SetColumn(bRestoreAppData, 2);
+            appDataRow.Children.Add(bBackupNow); appDataRow.Children.Add(bRestoreAppData);
+            pGen.Children.Add(appDataRow);
 
             StackPanel aboutSp = new StackPanel();
             aboutSp.Children.Add(new TextBlock
@@ -484,6 +541,9 @@ namespace SyncFrame.UI.Windows
             Button bBtOpen = UiFactory.CreatePillButton(_fa ? "باز کردن تنظیمات بلوتوث ویندوز (HFP) ↗" : "Open Windows Bluetooth Settings (HFP) ↗", _t.PrimaryCont, _t.OnPrimaryCont, 30, 10, 9.4);
             bBtOpen.Click += delegate { CallRoutingService.OpenWindowsBluetoothSettings(); };
             pAud.Children.Add(bBtOpen);
+            _chkMediaHotkeys = UiFactory.CreateToggleSwitch(_t, _fa ? "کنترل موزیک با کلیدهای میانبر کیبورد (Play / Pause / Next / Prev)" : "Control Music with Hardware Media Keys (Play / Pause / Next / Prev)", cfg.EnableMediaHotkeys, true);
+            _chkMediaHotkeys.Margin = new Thickness(0, 8, 0, 0);
+            pAud.Children.Add(_chkMediaHotkeys);
             _tabPanes[2] = pAud;
 
             // TAB 3: Magic Mouse & Input
@@ -527,6 +587,26 @@ namespace SyncFrame.UI.Windows
                 laserRow.Children.Add(lb);
             }
             pInp.Children.Add(laserRow);
+            Button bLaserToggle = UiFactory.CreatePillButton(_fa ? "🔴 تست / روشن کردن پوینتر لیزری روی صفحه" : "🔴 Toggle / Test Presenter Laser Pointer", _t.PrimaryCont, _t.OnPrimaryCont, 29, 10, 9.0);
+            bLaserToggle.Margin = new Thickness(4, 0, 4, 8);
+            bLaserToggle.Click += delegate
+            {
+                if (_testLaserWin == null)
+                {
+                    _testLaserWin = new LaserOverlayWindow(_cfg.MagicLaserColor);
+                    _testLaserWin.SetLaserState(true);
+                    bLaserToggle.Content = _fa ? "⏹ خاموش کردن پوینتر لیزری" : "⏹ Turn Off Presenter Laser Pointer";
+                    _txtMsg.Text = _fa ? "پوینتر لیزری فعال شد (با بستن تنظیمات خاموش می‌شود)." : "Presenter laser pointer active.";
+                }
+                else
+                {
+                    try { _testLaserWin.SetLaserState(false); _testLaserWin.Close(); } catch { }
+                    _testLaserWin = null;
+                    bLaserToggle.Content = _fa ? "🔴 تست / روشن کردن پوینتر لیزری روی صفحه" : "🔴 Toggle / Test Presenter Laser Pointer";
+                }
+            };
+            Closed += delegate { if (_testLaserWin != null) { try { _testLaserWin.SetLaserState(false); _testLaserWin.Close(); } catch { } _testLaserWin = null; } };
+            pInp.Children.Add(bLaserToggle);
             pInp.Children.Add(_chkGamepadUhid);
             _tabPanes[3] = pInp;
 
@@ -557,6 +637,28 @@ namespace SyncFrame.UI.Windows
             Grid.SetColumn(bEncStd, 0); Grid.SetColumn(bEncStrict, 2);
             encRow.Children.Add(bEncStd); encRow.Children.Add(bEncStrict);
             pSec.Children.Add(encRow);
+
+            // Issue #8: Live 6-Digit SAS Security Verification Badge
+            CompanionBridgeService activeBridge = CompanionBridgeService.Current;
+            string sasText = (activeBridge != null && activeBridge.IsEncryptedChannelActive && !string.IsNullOrEmpty(activeBridge.SixDigitSas))
+                ? activeBridge.SixDigitSas
+                : (_fa ? "در انتظار اتصال گوشی..." : "Waiting for phone connection...");
+            pSec.Children.Add(new Border
+            {
+                Background = ThemeTokens.BrushOf(_t.SurfaceLow),
+                BorderBrush = ThemeTokens.BrushOf(_t.Primary),
+                BorderThickness = new Thickness(0.9),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 0, 0, 8),
+                Child = new TextBlock
+                {
+                    Text = (_fa ? "🔐 کد تایید امنیت ۶ رقمی (SAS): " : "🔐 6-Digit Security Code (SAS): ") + sasText,
+                    Foreground = ThemeTokens.BrushOf(_t.Primary),
+                    FontSize = 9.8,
+                    FontWeight = FontWeights.Bold
+                }
+            });
 
             _chkSensClip = UiFactory.CreateToggleSwitch(_t, _fa ? "فیلتر کلیپ‌بورد حساس (مسدودسازی رمز، کارت بانکی و توکن)" : "Sensitive Clipboard Filter (Block Passwords, Cards & Tokens)", cfg.SensitiveClipboardFilter, true);
             _chkOtpAutoClear = UiFactory.CreateToggleSwitch(_t, _fa ? "پاک‌سازی خودکار کدهای OTP از کلیپ‌بورد پس از ۶۰ ثانیه" : "Auto-Clear OTP Codes from Clipboard After 60 Seconds", cfg.OtpAutoClearSec > 0, true);
@@ -591,7 +693,36 @@ namespace SyncFrame.UI.Windows
                 _txtMsg.Text = txtCacheInfo.Text;
             };
             cacheCard.Children.Add(txtCacheInfo);
-            cacheCard.Children.Add(bCleanCache);
+            Grid cacheBtnRow = new Grid();
+            cacheBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            cacheBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            cacheBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Button bFactoryWipe = UiFactory.CreatePillButton(_fa ? "⚠ حذف کامل دیتا (روز اول)" : "⚠ Wipe All Data (Factory Reset)", _t.ErrCont, _t.OnErrCont, 30, 10, 9.0);
+            bFactoryWipe.Click += delegate
+            {
+                MessageBoxResult ans = MessageBox.Show(
+                    _fa ? "تمامی تنظیمات، چیدمان‌ها، فایل‌های کش و پشتیبان AppData به‌طور کامل پاک می‌شوند و برنامه مانند روز اول باز می‌شود. ادامه می‌دهید؟"
+                        : "ALL saved settings, layouts, caches, and AppData backups will be permanently erased so SyncFrame starts fresh. Continue?",
+                    "SyncFrame Factory Reset",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (ans == MessageBoxResult.Yes)
+                {
+                    CacheCleanerService.WipeAllDataFactoryReset(_cfg.AudioCacheFolder);
+                    AppConfig fresh = new AppConfig();
+                    _cfg.Lang = fresh.Lang; _cfg.Theme = fresh.Theme; _cfg.SeedHex = fresh.SeedHex;
+                    _cfg.DexWallpaper = fresh.DexWallpaper; _cfg.GlassBackdropStyle = fresh.GlassBackdropStyle;
+                    _cfg.DexGlassOpacity = fresh.DexGlassOpacity; _cfg.DexGlassBlurRadius = fresh.DexGlassBlurRadius;
+                    _cfg.SharedFilesSaveFolder = ""; _cfg.ScansSaveFolder = ""; _cfg.AudioCacheFolder = "";
+                    _cfg.WorkspaceProfiles = AppConfig.CreateDefaultWorkspaceProfiles();
+                    _cfg.DexDesktopItems = fresh.DexDesktopItems; _cfg.DexWidgets = fresh.DexWidgets;
+                    ThemeChanged = true;
+                    Close();
+                }
+            };
+            Grid.SetColumn(bCleanCache, 0); Grid.SetColumn(bFactoryWipe, 2);
+            cacheBtnRow.Children.Add(bCleanCache); cacheBtnRow.Children.Add(bFactoryWipe);
+            cacheCard.Children.Add(cacheBtnRow);
             pSec.Children.Add(new Border
             {
                 Background = ThemeTokens.BrushOf(_t.SurfaceLow),
@@ -669,6 +800,8 @@ namespace SyncFrame.UI.Windows
             _cfg.AutoClipSync = _chkAutoClip.IsChecked == true;
             _cfg.KillAdbOnExit = _chkKillAdb.IsChecked == true;
             _cfg.QuietLog = _chkQuietLog.IsChecked == true;
+            if (_chkAutoAppData != null) _cfg.AutoBackupToAppData = (_chkAutoAppData.IsChecked == true);
+            if (_chkMediaHotkeys != null) _cfg.EnableMediaHotkeys = (_chkMediaHotkeys.IsChecked == true);
 
             _cfg.MagicInputInDex = _chkMagicInDex.IsChecked == true;
             _cfg.MagicVolumeSlides = _chkMagicVolSlides.IsChecked == true;

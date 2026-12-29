@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -37,7 +37,7 @@ namespace SyncFrame.UI.Dex
         {
             _adb = adb;
             _sync = sync;
-            _iconCacheDir = Path.Combine(baseDir ?? ".", "cache", "app_icons");
+            _iconCacheDir = SyncFrame.Core.Models.UserDataPaths.GetDefaultAppIconsDir();
             try { if (!Directory.Exists(_iconCacheDir)) Directory.CreateDirectory(_iconCacheDir); } catch { }
         }
 

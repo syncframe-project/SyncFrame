@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -81,6 +81,16 @@ namespace SyncFrame.Core.Native
         [DllImport("user32.dll", SetLastError = true)] public static extern bool AddClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll", SetLastError = true)] public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
         public const int WM_CLIPBOARDUPDATE = 0x031D;
+        public const int WM_HOTKEY = 0x0312;
+        public const uint VK_MEDIA_NEXT_TRACK = 0xB0;
+        public const uint VK_MEDIA_PREV_TRACK = 0xB1;
+        public const uint VK_MEDIA_PLAY_PAUSE = 0xB3;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
         private static void SetClassLongPtrSafe(IntPtr hWnd, int nIndex, IntPtr newVal)
         {
@@ -308,13 +318,13 @@ namespace SyncFrame.Core.Native
                 ColorMath.ParseRgb(string.IsNullOrWhiteSpace(tintHex) ? "#080B12" : tintHex, out r, out g, out b);
                 double clOp = Math.Max(0.15, Math.Min(1.0, opacity));
                 int alphaVal = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase)
-                    ? (int)Math.Round(18 + clOp * 64)
-                    : (int)Math.Round(24 + clOp * 124);
-                alphaVal = Math.Max(16, Math.Min(185, alphaVal));
+                    ? (int)Math.Round(72 + clOp * 96)
+                    : (int)Math.Round(48 + clOp * 140);
+                alphaVal = Math.Max(68, Math.Min(215, alphaVal));
                 int abgr = (alphaVal << 24) | (b << 16) | (g << 8) | r;
 
                 AccentPolicy accent = new AccentPolicy();
-                accent.AccentState = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase) ? 2 : 4;
+                accent.AccentState = 4;
                 accent.AccentFlags = 2;
                 accent.GradientColor = abgr;
                 accent.AnimationId = 0;

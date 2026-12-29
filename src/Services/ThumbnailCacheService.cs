@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -47,7 +47,7 @@ namespace SyncFrame.Services
                 string root = Path.GetDirectoryName(norm);
                 if (string.IsNullOrWhiteSpace(root)) root = norm;
                 string dataDir = UserDataPaths.ResolveDataDirectory(root, norm);
-                string dir = Path.Combine(Path.Combine(dataDir, "cache"), "thumbs");
+                string dir = SyncFrame.Core.Models.UserDataPaths.GetDefaultThumbsDir();
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 _diskCacheDir = dir;
             }

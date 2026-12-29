@@ -44,7 +44,7 @@ namespace SyncFrame.Services
         private long _clickFreezeUntilMs;
         public const long ClickFreezeDurationMs = 30;
 
-        public const double SoftDeadzoneRadius = 0.0014;
+        public const double SoftDeadzoneRadius = 0.0020;
 
         public bool IsCalibrated { get; private set; }
         public bool Enabled { get; set; }
@@ -136,10 +136,10 @@ namespace SyncFrame.Services
             double hFb = Math.Max(minSpan, 0.5 * (Math.Abs(leftMean) + Math.Abs(rightMean)));
             double vFb = Math.Max(minSpan, 0.5 * (Math.Abs(topMean) + Math.Abs(botMean)));
 
-            _leftSpan = leftMean < -minSpan ? Math.Abs(leftMean) : hFb;
-            _rightSpan = rightMean > minSpan ? Math.Abs(rightMean) : hFb;
-            _topSpan = topMean < -minSpan ? Math.Abs(topMean) : vFb;
-            _bottomSpan = botMean > minSpan ? Math.Abs(botMean) : vFb;
+            _leftSpan = (leftMean < -minSpan ? Math.Abs(leftMean) : hFb) * 1.06;
+            _rightSpan = (rightMean > minSpan ? Math.Abs(rightMean) : hFb) * 1.06;
+            _topSpan = (topMean < -minSpan ? Math.Abs(topMean) : vFb) * 1.06;
+            _bottomSpan = (botMean > minSpan ? Math.Abs(botMean) : vFb) * 1.06;
 
             ResetFilters();
             IsCalibrated = true;
@@ -172,17 +172,13 @@ namespace SyncFrame.Services
             double rawX = tx < 0.0 ? 0.5 + 0.5 * (tx / _leftSpan) : 0.5 + 0.5 * (tx / _rightSpan);
             double rawY = ty < 0.0 ? 0.5 + 0.5 * (ty / _topSpan) : 0.5 + 0.5 * (ty / _bottomSpan);
 
-            bool oobX = rawX < 0.0 || rawX > 1.0;
-            bool oobY = rawY < 0.0 || rawY > 1.0;
+            double clampedX = Math.Max(0.0, Math.Min(1.0, rawX));
+            double clampedY = Math.Max(0.0, Math.Min(1.0, rawY));
 
-            double candX, candY;
-            if (oobX) { candX = Math.Max(0.0, Math.Min(1.0, rawX)); _prevX = candX; _prevDx = 0.0; _initX = true; }
-            else { candX = Math.Max(0.0, Math.Min(1.0, FilterAxis(rawX, effDt, ref _prevX, ref _prevDx, ref _initX))); }
+            double candX = Math.Max(0.0, Math.Min(1.0, FilterAxis(clampedX, effDt, ref _prevX, ref _prevDx, ref _initX)));
+            double candY = Math.Max(0.0, Math.Min(1.0, FilterAxis(clampedY, effDt, ref _prevY, ref _prevDy, ref _initY)));
 
-            if (oobY) { candY = Math.Max(0.0, Math.Min(1.0, rawY)); _prevY = candY; _prevDy = 0.0; _initY = true; }
-            else { candY = Math.Max(0.0, Math.Min(1.0, FilterAxis(rawY, effDt, ref _prevY, ref _prevDy, ref _initY))); }
-
-            if (_hasLastOut && !oobX && !oobY)
+            if (_hasLastOut)
             {
                 double dx = candX - _lastOutX;
                 double dy = candY - _lastOutY;
@@ -252,9 +248,9 @@ namespace SyncFrame.Services
             double dt = Math.Max(0.004, Math.Min(0.12, dtSec));
             if (!init) { init = true; prev = val; prevD = 0.0; return val; }
             double d = (val - prev) / dt;
-            double aD = 1.0 / (1.0 + (1.0 / (2.0 * Math.PI * 1.0)) / dt);
+            double aD = 1.0 / (1.0 + (1.0 / (2.0 * Math.PI * 0.75)) / dt);
             double ed = aD * d + (1.0 - aD) * prevD;
-            double cutoff = 0.42 + 0.04 * Math.Abs(ed);
+            double cutoff = 0.28 + 0.012 * Math.Abs(ed);
             double a = 1.0 / (1.0 + (1.0 / (2.0 * Math.PI * cutoff)) / dt);
             double f = a * val + (1.0 - a) * prev;
             prev = f; prevD = ed;

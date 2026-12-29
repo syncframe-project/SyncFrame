@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using SyncFrame.Core.Logging;
 using SyncFrame.Core.Models;
@@ -9,24 +10,53 @@ namespace SyncFrame.Services
     {
         public static string GetSafeUpdatesDir() { return UserDataPaths.GetSafeUpdatesDir(); }
 
-        public static double MeasureTotalCacheMB(string customAudioCacheDir = null)
+        private static List<string> CollectAllCacheDirs(string customAudioCacheDir)
         {
-            long sum = 0;
             string dataRoot = UserDataPaths.GetActiveDataRoot();
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+            string appDir = Path.Combine(baseDir, "app");
             string audioDir = string.IsNullOrWhiteSpace(customAudioCacheDir) ? UserDataPaths.GetDefaultAudioCacheDir() : customAudioCacheDir;
-            string localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SyncFrame");
+            string localApp = UserDataPaths.GetAppDataBackupDir();
 
-            string[] dirs = new string[]
+            string[] raw = new string[]
             {
                 Path.Combine(dataRoot, "updates"),
                 Path.Combine(dataRoot, "thumbs"),
+                Path.Combine(dataRoot, "app_icons"),
+                Path.Combine(dataRoot, "lyrics_cache"),
+                Path.Combine(dataRoot, "logs"),
                 audioDir,
+                Path.Combine(appDir, "audio_cache"),
+                Path.Combine(appDir, "cache"),
+                Path.Combine(appDir, "logs"),
                 Path.Combine(localApp, "updates"),
                 Path.Combine(localApp, "audio_cache"),
                 Path.Combine(localApp, "thumbs"),
-                Path.Combine(localApp, "EBWebView")
+                Path.Combine(localApp, "cache"),
+                Path.Combine(localApp, "EBWebView"),
+                Path.Combine(localApp, "logs")
             };
-            for (int i = 0; i < dirs.Length; i++) sum += MeasureDirBytes(dirs[i]);
+
+            List<string> unique = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(raw[i])) continue;
+                try
+                {
+                    string norm = Path.GetFullPath(raw[i]).TrimEnd('\\', '/');
+                    if (seen.Add(norm)) unique.Add(norm);
+                }
+                catch { }
+            }
+            return unique;
+        }
+
+        public static double MeasureTotalCacheMB(string customAudioCacheDir = null)
+        {
+            long sum = 0;
+            List<string> dirs = CollectAllCacheDirs(customAudioCacheDir);
+            for (int i = 0; i < dirs.Count; i++) sum += MeasureDirBytes(dirs[i]);
 
             try
             {
@@ -43,23 +73,10 @@ namespace SyncFrame.Services
         {
             deletedEntries = 0;
             double beforeMb = MeasureTotalCacheMB(customAudioCacheDir);
-            string dataRoot = UserDataPaths.GetActiveDataRoot();
-            string audioDir = string.IsNullOrWhiteSpace(customAudioCacheDir) ? UserDataPaths.GetDefaultAudioCacheDir() : customAudioCacheDir;
-            string localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SyncFrame");
-
-            string[] dirs = new string[]
+            List<string> dirs = CollectAllCacheDirs(customAudioCacheDir);
+            for (int i = 0; i < dirs.Count; i++)
             {
-                Path.Combine(dataRoot, "updates"),
-                Path.Combine(dataRoot, "thumbs"),
-                audioDir,
-                Path.Combine(localApp, "updates"),
-                Path.Combine(localApp, "audio_cache"),
-                Path.Combine(localApp, "thumbs"),
-                Path.Combine(localApp, "EBWebView")
-            };
-            for (int i = 0; i < dirs.Length; i++)
-            {
-                if (string.IsNullOrWhiteSpace(dirs[i]) || !Directory.Exists(dirs[i])) continue;
+                if (!Directory.Exists(dirs[i])) continue;
                 try
                 {
                     foreach (string f in Directory.GetFiles(dirs[i])) { try { File.Delete(f); deletedEntries++; } catch { } }
@@ -78,8 +95,42 @@ namespace SyncFrame.Services
 
             double afterMb = MeasureTotalCacheMB(customAudioCacheDir);
             double reclaimed = Math.Max(0.0, beforeMb - afterMb);
-            AppLogger.Info("CacheCleaner", string.Format("Cleaned {0} entries ({1:F1} MB reclaimed).", deletedEntries, reclaimed));
+            AppLogger.Info("CacheCleaner", string.Format("Cleaned {0} entries ({1:F2} MB reclaimed).", deletedEntries, reclaimed));
             return reclaimed;
+        }
+
+        public static int WipeAllDataFactoryReset(string customAudioCacheDir = null)
+        {
+            int removed = 0;
+            int cacheCnt;
+            CleanAllCaches(out cacheCnt, customAudioCacheDir);
+            removed += cacheCnt;
+
+            string[] fullDirs = new string[]
+            {
+                UserDataPaths.GetActiveDataRoot(),
+                UserDataPaths.GetAppDataBackupDir()
+            };
+            for (int i = 0; i < fullDirs.Length; i++)
+            {
+                string d = fullDirs[i];
+                if (string.IsNullOrWhiteSpace(d) || !Directory.Exists(d)) continue;
+                try
+                {
+                    foreach (string f in Directory.GetFiles(d)) { try { File.Delete(f); removed++; } catch { } }
+                    foreach (string sub in Directory.GetDirectories(d)) { try { Directory.Delete(sub, true); removed++; } catch { } }
+                }
+                catch { }
+            }
+
+            try
+            {
+                string legacyCfg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app", UserDataPaths.ConfigFileName);
+                if (File.Exists(legacyCfg)) { File.Delete(legacyCfg); removed++; }
+            }
+            catch { }
+
+            return removed;
         }
 
         private static long MeasureDirBytes(string dir)

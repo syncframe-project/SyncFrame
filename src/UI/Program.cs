@@ -192,7 +192,7 @@ namespace SyncFrame.UI
                             SyncFrame.Services.CompanionBridgeService.ConfigureReceiveSaveFolder(cfg.SharedFilesSaveFolder);
                             compBridge.ShareToPcReceived += delegate(string sKind, string sPath)
                             {
-                                if (sKind == "file" && !string.IsNullOrWhiteSpace(sPath) && File.Exists(sPath))
+                                if ((sKind == "file" || sKind == "scan" || sKind == "stp2_file" || sKind == "stp2_scan") && !string.IsNullOrWhiteSpace(sPath) && File.Exists(sPath))
                                 {
                                     bool isScan = Path.GetFileName(sPath).StartsWith("SyncFrame_Scan_", StringComparison.OrdinalIgnoreCase);
                                     ScanReceivedToastWindow.ShowForFile(cfg, sPath, isScan);

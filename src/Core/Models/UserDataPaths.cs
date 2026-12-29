@@ -67,6 +67,60 @@ namespace SyncFrame.Core.Models
         public static string GetDefaultLyricsCacheDir() { return GetSubFolder("lyrics_cache"); }
         public static string GetDefaultThumbsDir() { return GetSubFolder("thumbs"); }
         public static string GetSafeUpdatesDir() { return GetSubFolder("updates"); }
+        public static string GetDefaultAppIconsDir() { return GetSubFolder("app_icons"); }
+
+        public static string GetAppDataBackupDir()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(local)) local = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Path.Combine(local, "SyncFrame");
+        }
+
+        public static string GetAppDataBackupConfigPath()
+        {
+            return Path.Combine(GetAppDataBackupDir(), "syncframe_config.backup.json");
+        }
+
+        public static bool BackupConfigToAppData(string sourceConfigPath)
+        {
+            if (string.IsNullOrWhiteSpace(sourceConfigPath) || !File.Exists(sourceConfigPath)) return false;
+            try
+            {
+                string dir = GetAppDataBackupDir();
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                string dst = GetAppDataBackupConfigPath();
+                if (string.Equals(Path.GetFullPath(sourceConfigPath), Path.GetFullPath(dst), StringComparison.OrdinalIgnoreCase)) return true;
+                File.Copy(sourceConfigPath, dst, true);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool RestoreConfigFromAppData(string targetConfigPath, out string restoredSource)
+        {
+            restoredSource = "";
+            if (string.IsNullOrWhiteSpace(targetConfigPath)) return false;
+            try
+            {
+                string dir = GetAppDataBackupDir();
+                string[] cands = new string[]
+                {
+                    GetAppDataBackupConfigPath(),
+                    Path.Combine(dir, ConfigFileName)
+                };
+                for (int i = 0; i < cands.Length; i++)
+                {
+                    if (!File.Exists(cands[i])) continue;
+                    string parent = Path.GetDirectoryName(targetConfigPath);
+                    if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+                    File.Copy(cands[i], targetConfigPath, true);
+                    restoredSource = cands[i];
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
 
         public static bool MigrateLegacyConfigIfNeeded(string legacyAppDir, string targetDataDir)
         {

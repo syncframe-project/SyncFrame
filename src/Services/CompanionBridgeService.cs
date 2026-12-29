@@ -67,7 +67,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 43;
+        public const int ExpectedCompanionVersionCode = 44;
         public const int UdpMagicPort = 27191;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
@@ -610,7 +610,8 @@ namespace SyncFrame.Services
                         _stp2Server = new Stp2TransferServer(delegate(bool isScan) { return ResolveReceiveSaveDirectory(isScan, _baseDir); }, Stp2TransferServer.DefaultPort);
                         _stp2Server.FileReceived += delegate(string kind, string savedPath)
                         {
-                            if (ShareToPcReceived != null) { try { ShareToPcReceived(kind, savedPath); } catch { } }
+                            AppLogger.Info("STP2", "Delivered file over STP/2 (Port 27190): " + Path.GetFileName(savedPath));
+                    if (ShareToPcReceived != null) { try { ShareToPcReceived(kind, savedPath); } catch { } }
                         };
                         _stp2Server.Start();
                     }

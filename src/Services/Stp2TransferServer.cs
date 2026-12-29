@@ -17,6 +17,8 @@ namespace SyncFrame.Services
         public const int SocketBufferBytes = 1024 * 1024;
         private static readonly byte[] Magic = Encoding.ASCII.GetBytes("STP2");
 
+        [ThreadStatic] private static JavaScriptSerializer _tlsSer;
+        private static JavaScriptSerializer GetSer() { if (_tlsSer == null) _tlsSer = new JavaScriptSerializer(); return _tlsSer; }
         private readonly int _port;
         private readonly Func<bool, string> _resolveSaveDir;
         private TcpListener _listener;
@@ -98,7 +100,7 @@ namespace SyncFrame.Services
                     byte[] hdrBytes = new byte[hdrLen];
                     if (!ReadExact(ns, hdrBytes, hdrLen)) return;
 
-                    JavaScriptSerializer ser = new JavaScriptSerializer();
+                    JavaScriptSerializer ser = GetSer();
                     Dictionary<string, object> hdr = ser.DeserializeObject(Encoding.UTF8.GetString(hdrBytes)) as Dictionary<string, object>;
                     if (hdr == null) return;
 
@@ -126,26 +128,31 @@ namespace SyncFrame.Services
                     ns.Flush();
 
                     long written = resumeOffset;
+                    long lastProgMs = 0;
                     System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
                     using (FileStream fs = new FileStream(partPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 524288))
                     {
                         fs.Seek(resumeOffset, SeekOrigin.Begin);
                         byte[] chHdr = new byte[12];
+                        // Reuse a single pre-allocated 512KB buffer to eliminate Large Object Heap (LOH) GC pauses!
+                        byte[] chunkBuf = new byte[512 * 1024];
                         while (written < totalBytes)
                         {
                             if (!ReadExact(ns, chHdr, 12)) return;
                             int payLen = ReadBE32(chHdr, 8);
                             if (payLen <= 0 || payLen > 8 * 1024 * 1024) return;
 
-                            byte[] payload = new byte[payLen];
-                            if (!ReadExact(ns, payload, payLen)) return;
+                            if (chunkBuf.Length < payLen) chunkBuf = new byte[payLen];
+                            if (!ReadExact(ns, chunkBuf, payLen)) return;
 
-                            fs.Write(payload, 0, payLen);
+                            fs.Write(chunkBuf, 0, payLen);
                             written += payLen;
 
                             Action<string, int, double> ph = TransferProgress;
-                            if (ph != null && sw.ElapsedMilliseconds > 80)
+                            long elapsed = sw.ElapsedMilliseconds;
+                            if (ph != null && (elapsed - lastProgMs) >= 120)
                             {
+                                lastProgMs = elapsed;
                                 int pct = (int)Math.Min(100, (written * 100L) / totalBytes);
                                 double mbps = ((written - resumeOffset) / 1048576.0) / Math.Max(0.05, sw.Elapsed.TotalSeconds);
                                 try { ph(safeName, pct, mbps); } catch { }

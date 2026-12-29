@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -35,6 +35,16 @@ namespace SyncFrame.Services
                 else sb.Append(ch);
             }
             return sb.ToString();
+        }
+
+        public static string ExtractFirstUrl(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            Match m = RxUrl.Match(text);
+            if (!m.Success) return "";
+            string url = m.Value.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '،', '؛');
+            if (url.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) url = "https://" + url;
+            return url;
         }
 
         public static string FindOtp(string title, string body)

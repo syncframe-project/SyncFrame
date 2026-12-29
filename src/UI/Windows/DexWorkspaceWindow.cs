@@ -8,6 +8,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -83,6 +84,9 @@ namespace SyncFrame.UI.Windows
         private Action<bool> _compPrivacyHandler;
         private Action<string> _compScrcpyDropHandler;
         private Action _compHandshakeWpHandler;
+        private Action _dexGlassChangedHandler;
+        private HwndSource _mediaHotkeySrc;
+        private bool _mediaHotkeysRegistered;
         private Action<string> _liveConfigSyncHandler;
         private ConnectionSupervisor _supervisor;
         private Action<int> _unifiedVolHandler;
@@ -564,6 +568,10 @@ namespace SyncFrame.UI.Windows
 
             SourceInitialized += delegate
             {
+                RegisterDexMediaHotkeys();
+                LoadDexMonitorCalibration();
+                _dexGlassChangedHandler = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ApplySkinToWorkspace(); })); };
+                GlassWindowHelper.GlassAppearanceChanged += _dexGlassChangedHandler;
                 try
                 {
                     IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
@@ -692,6 +700,8 @@ namespace SyncFrame.UI.Windows
 
             Closed += delegate
             {
+                UnregisterDexMediaHotkeys();
+                if (_dexGlassChangedHandler != null) { GlassWindowHelper.GlassAppearanceChanged -= _dexGlassChangedHandler; _dexGlassChangedHandler = null; }
                 _isClosed = true;
                 WindowsNotificationBridge.PrivacyShieldMuted = false;
                 WindowsNotificationBridge.SetClickHandler(null);
@@ -1048,8 +1058,10 @@ namespace SyncFrame.UI.Windows
                 {
                     if (_isClosed) return;
                     bool faNow = (_cfg.Lang == "FA");
-                    string msg = kind == "file"
-                        ? ((faNow ? "فایل از گوشی دریافت شد: " : "Received from Phone: ") + Path.GetFileName(payload))
+                    bool isStp2 = (kind == "stp2_file" || kind == "stp2_scan");
+                    bool isFileLike = (kind == "file" || kind == "scan" || isStp2);
+                    string msg = isFileLike
+                        ? ((isStp2 ? "[STP/2] " : "") + (faNow ? "فایل از گوشی دریافت شد: " : "Received from Phone: ") + Path.GetFileName(payload))
                         : (kind == "url"
                             ? (faNow ? "لینک از گوشی در مرورگر باز شد" : "Opened link shared from Phone")
                             : (faNow ? "متن به Lumina SuperHub اضافه شد" : "Added shared text to Lumina SuperHub"));
@@ -1094,8 +1106,9 @@ namespace SyncFrame.UI.Windows
                     {
                         if (finished || _dexHomography.WizardStep < 0)
                         {
+                            SaveDexMonitorCalibration();
                             CloseDexCalibrationOverlay();
-                            ShowToast((_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای موس جادویی فعال شد!" : "✓ 5-Point Absolute Air-Mouse Calibrated!", 2.8);
+                            ShowToast((_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای موس جادویی ذخیره و فعال شد!" : "✓ 5-Point Air-Mouse Saved & Calibrated!", 2.8);
                         }
                         else if (_dexCalWin != null) _dexCalWin.SetStep(_dexHomography.WizardStep);
                     }));
@@ -1135,7 +1148,7 @@ namespace SyncFrame.UI.Windows
                     if (_dexLaserWin != null && _dexLaserWin.IsLaserActive)
                         Dispatcher.BeginInvoke(new Action(delegate { if (_dexLaserWin != null) _dexLaserWin.SetLaserState(true); }));
                 }
-                else if (kind == "click") MagicInputInjector.MouseButton(evt.ContainsKey("button") ? Convert.ToString(evt["button"]) : "left", evt.ContainsKey("action") ? Convert.ToString(evt["action"]) : "click");
+                else if (kind == "click") { _dexHomography.TriggerClickFreeze(); MagicInputInjector.MouseButton(evt.ContainsKey("button") ? Convert.ToString(evt["button"]) : "left", evt.ContainsKey("action") ? Convert.ToString(evt["action"]) : "click"); }
                 else if (kind == "scroll") MagicInputInjector.MouseScroll(evt.ContainsKey("dy") ? Convert.ToInt32(evt["dy"]) : 0, evt.ContainsKey("dx") ? Convert.ToInt32(evt["dx"]) : 0);
                 else if (kind == "shortcut") MagicInputInjector.SendShortcut(evt.ContainsKey("name") ? Convert.ToString(evt["name"]) : "");
                 else if (kind == "text") MagicInputInjector.InjectUnicodeText(evt.ContainsKey("text") ? Convert.ToString(evt["text"]) : "");
@@ -1253,6 +1266,7 @@ namespace SyncFrame.UI.Windows
                 bool done = _dexHomography.CaptureWizardPoint(_dexHomography.LastQuat);
                 if (done || _dexHomography.WizardStep < 0)
                 {
+                    SaveDexMonitorCalibration();
                     CloseDexCalibrationOverlay();
                     ShowToast((_cfg.Lang == "FA") ? "✓ کالیبراسیون ۵ نقطه‌ای کامل شد!" : "✓ 5-Point Calibration Complete!", 2.6);
                 }
@@ -2687,6 +2701,7 @@ namespace SyncFrame.UI.Windows
                 Button bp = UiFactory.CreatePillButton(pLbl, isAct ? _t.Primary : _t.SurfaceHigh, isAct ? _t.OnPrimary : _t.OnSurface, 26, isGlass ? 9 : 13, 8.8);
                 bp.Click += delegate
                 {
+                    SaveActiveWorkspaceProfileSetup(false);
                     _cfg.ActiveWorkspaceProfile = pr.Id;
                     if (!string.IsNullOrWhiteSpace(pr.Wallpaper)) _cfg.DexWallpaper = pr.Wallpaper;
                     if (!string.IsNullOrWhiteSpace(pr.AudioRoute)) _cfg.AudioRoute = pr.AudioRoute;
@@ -2705,20 +2720,8 @@ namespace SyncFrame.UI.Windows
             Button bSaveProf = UiFactory.CreateIconButton("Check", 12, _t.OkGreen, _t.SurfaceHigh, 26, fa ? "ذخیره تنظیمات فعلی داخل پروفایل فعال (شخصی‌سازی)" : "Save current setup into active profile (customize)");
             bSaveProf.Click += delegate
             {
-                for (int pi = 0; pi < _cfg.WorkspaceProfiles.Count; pi++)
-                {
-                    if (string.Equals(_cfg.WorkspaceProfiles[pi].Id, _cfg.ActiveWorkspaceProfile, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _cfg.WorkspaceProfiles[pi].Wallpaper = _cfg.DexWallpaper;
-                        _cfg.WorkspaceProfiles[pi].AudioRoute = _cfg.AudioRoute;
-                        _cfg.WorkspaceProfiles[pi].DexAppDpi = _cfg.DexAppDpi;
-                        _cfg.WorkspaceProfiles[pi].GamingGamepadUhid = _cfg.GamingGamepadUhid;
-                        _cfg.WorkspaceProfiles[pi].ScreenOff = _cfg.ScreenOff;
-                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                        ShowToast(fa ? ("✓ تغییرات در پروفایل " + _cfg.ActiveWorkspaceProfile + " ذخیره شد!") : ("✓ Saved customizations to " + _cfg.ActiveWorkspaceProfile + " profile!"), 2.4);
-                        break;
-                    }
-                }
+                SaveActiveWorkspaceProfileSetup(true);
+                ShowToast(fa ? ("✓ تغییرات در پروفایل " + _cfg.ActiveWorkspaceProfile + " ذخیره شد!") : ("✓ Saved customizations to " + _cfg.ActiveWorkspaceProfile + " profile!"), 2.4);
             };
             Grid.SetColumn(bSaveProf, 6);
             profRow.Children.Add(bSaveProf);
@@ -3139,6 +3142,16 @@ namespace SyncFrame.UI.Windows
                         DockPanel.SetDock(bOtp, Dock.Right);
                         top.Children.Add(bOtp);
                     }
+                    string notifUrl = OtpDetector.ExtractFirstUrl((n.Title ?? "") + " " + (n.Text ?? ""));
+                    if (!string.IsNullOrEmpty(notifUrl))
+                    {
+                        string capUrl = notifUrl;
+                        Button bCopyLnk = UiFactory.CreatePillButton(fa ? "کپی لینک" : "Copy Link", _t.PrimaryCont, _t.OnPrimaryCont, 22, 8, 8.2);
+                        bCopyLnk.Padding = new Thickness(7, 0, 7, 0); bCopyLnk.Margin = new Thickness(3, 0, 0, 0);
+                        bCopyLnk.Click += delegate(object s, RoutedEventArgs e) { e.Handled = true; try { Clipboard.SetText(capUrl); ShowToast(fa ? "✓ لینک کپی شد" : "✓ Link copied", 2.0); } catch { } };
+                        DockPanel.SetDock(bCopyLnk, Dock.Right);
+                        top.Children.Add(bCopyLnk);
+                    }
                     string livePrefix = n.IsLiveActivity ? "● LIVE • " : "";
                     top.Children.Add(new TextBlock { Text = livePrefix + n.AppName + (string.IsNullOrEmpty(n.Title) ? "" : (" • " + n.Title)), Foreground = ThemeTokens.BrushOf(n.IsLiveActivity ? _t.Primary : _t.OnSurface), FontSize = 10.4, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
                     rowSp.Children.Add(top);
@@ -3272,11 +3285,18 @@ namespace SyncFrame.UI.Windows
                             bOtp.Click += delegate { try { Clipboard.SetText(otp); ShowToast("OTP " + otp + " copied", 1.8); } catch { } };
                             chips.Children.Add(bOtp);
                         }
-                        if (clipTxt.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || clipTxt.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        string foundUrl = OtpDetector.ExtractFirstUrl(clipTxt);
+                        if (!string.IsNullOrEmpty(foundUrl))
                         {
+                            string uCap = foundUrl;
+                            Button bCopyU = UiFactory.CreatePillButton(fa ? "کپی لینک" : "Copy Link", _t.SurfaceHigh, _t.OnSurface, 24, 10, 8.6);
+                            bCopyU.Margin = new Thickness(0, 0, 5, 4);
+                            bCopyU.Click += delegate { try { Clipboard.SetText(uCap); ShowToast(fa ? "✓ لینک کپی شد" : "✓ Link copied", 1.8); } catch { } };
+                            chips.Children.Add(bCopyU);
+
                             Button bUrl = UiFactory.CreatePillButton(fa ? "باز کردن لینک ↗" : "Open Link ↗", _t.PrimaryCont, _t.OnPrimaryCont, 24, 10, 8.6);
                             bUrl.Margin = new Thickness(0, 0, 5, 4);
-                            bUrl.Click += delegate { try { Process.Start(new ProcessStartInfo(clipTxt) { UseShellExecute = true }); } catch { } };
+                            bUrl.Click += delegate { try { Process.Start(new ProcessStartInfo(uCap) { UseShellExecute = true }); } catch { } };
                             chips.Children.Add(bUrl);
                         }
                         if (chips.Children.Count > 0) sp.Children.Add(chips);
@@ -4408,6 +4428,102 @@ namespace SyncFrame.UI.Windows
         private void CloseContextPopup()
         {
             if (_contextPopup != null) { Window w = _contextPopup; _contextPopup = null; try { w.Close(); } catch { } }
+        }
+
+        private void SaveActiveWorkspaceProfileSetup(bool persistNow)
+        {
+            if (_cfg == null) return;
+            _cfg.EnsureWorkspaceProfiles();
+            for (int i = 0; i < _cfg.WorkspaceProfiles.Count; i++)
+            {
+                if (string.Equals(_cfg.WorkspaceProfiles[i].Id, _cfg.ActiveWorkspaceProfile, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cfg.WorkspaceProfiles[i].Wallpaper = _cfg.DexWallpaper;
+                    _cfg.WorkspaceProfiles[i].AudioRoute = _cfg.AudioRoute;
+                    _cfg.WorkspaceProfiles[i].DexAppDpi = _cfg.DexAppDpi;
+                    _cfg.WorkspaceProfiles[i].GamingGamepadUhid = _cfg.GamingGamepadUhid;
+                    _cfg.WorkspaceProfiles[i].ScreenOff = _cfg.ScreenOff;
+                    if (persistNow) ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                    return;
+                }
+            }
+        }
+
+        private void LoadDexMonitorCalibration()
+        {
+            try
+            {
+                if (_cfg == null || _cfg.MonitorCalibrationProfiles == null) return;
+                string monKey = ((int)SystemParameters.PrimaryScreenWidth) + "x" + ((int)SystemParameters.PrimaryScreenHeight);
+                MonitorCalibrationEntry saved;
+                if (_cfg.MonitorCalibrationProfiles.TryGetValue(monKey, out saved) && saved != null)
+                    _dexHomography.ImportCalibrationEntry(saved);
+            }
+            catch { }
+        }
+
+        private void SaveDexMonitorCalibration()
+        {
+            try
+            {
+                if (_cfg == null) return;
+                string monKey = ((int)SystemParameters.PrimaryScreenWidth) + "x" + ((int)SystemParameters.PrimaryScreenHeight);
+                MonitorCalibrationEntry entry = _dexHomography.ExportCalibrationEntry(monKey);
+                if (entry != null)
+                {
+                    _cfg.EnsureWorkspaceProfiles();
+                    _cfg.MonitorCalibrationProfiles[monKey] = entry;
+                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                }
+            }
+            catch { }
+        }
+
+        private void RegisterDexMediaHotkeys()
+        {
+            if (_mediaHotkeysRegistered || _cfg == null || !_cfg.EnableMediaHotkeys) return;
+            try
+            {
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (h == IntPtr.Zero) return;
+                _mediaHotkeySrc = System.Windows.Interop.HwndSource.FromHwnd(h);
+                if (_mediaHotkeySrc != null) _mediaHotkeySrc.AddHook(DexMediaHotkeyHook);
+                Win32Native.RegisterHotKey(h, 9101, 0, Win32Native.VK_MEDIA_PLAY_PAUSE);
+                Win32Native.RegisterHotKey(h, 9102, 0, Win32Native.VK_MEDIA_NEXT_TRACK);
+                Win32Native.RegisterHotKey(h, 9103, 0, Win32Native.VK_MEDIA_PREV_TRACK);
+                _mediaHotkeysRegistered = true;
+            }
+            catch { }
+        }
+
+        private void UnregisterDexMediaHotkeys()
+        {
+            if (!_mediaHotkeysRegistered) return;
+            _mediaHotkeysRegistered = false;
+            try
+            {
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    Win32Native.UnregisterHotKey(h, 9101);
+                    Win32Native.UnregisterHotKey(h, 9102);
+                    Win32Native.UnregisterHotKey(h, 9103);
+                }
+                if (_mediaHotkeySrc != null) { _mediaHotkeySrc.RemoveHook(DexMediaHotkeyHook); _mediaHotkeySrc = null; }
+            }
+            catch { }
+        }
+
+        private IntPtr DexMediaHotkeyHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == Win32Native.WM_HOTKEY && _cfg != null && _cfg.EnableMediaHotkeys)
+            {
+                int id = wParam.ToInt32();
+                if (id == 9101) { TogglePhoneMediaPlayPause(); handled = true; }
+                else if (id == 9102) { if (_companion != null && _companion.IsConnected) _companion.SendMediaControl("next"); handled = true; }
+                else if (id == 9103) { if (_companion != null && _companion.IsConnected) _companion.SendMediaControl("prev"); handled = true; }
+            }
+            return IntPtr.Zero;
         }
 
         private void TogglePhoneMediaPlayPause()

@@ -49,7 +49,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -90,6 +92,7 @@ import com.syncframe.link.R
 import com.syncframe.link.SyncFrameLinkService
 import kotlinx.coroutines.delay
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -656,7 +659,6 @@ private fun SettingsTabContent(
 }
 
 @Composable
-@Composable
 private fun FilesTransferTabContent(
     palette: LuminaPalette,
     st: LinkUiState,
@@ -676,7 +678,7 @@ private fun FilesTransferTabContent(
                             color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold, fontSize = 12.sp
                         )
                     }
-                    androidx.compose.material3.LinearProgressIndicator(
+                    LinearProgressIndicator(
                         progress = { (st.transferPct / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)),
                         color = palette.accent,

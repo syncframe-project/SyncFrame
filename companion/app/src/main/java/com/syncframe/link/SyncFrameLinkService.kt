@@ -70,16 +70,37 @@ class SyncFrameLinkService : Service() {
         const val PREFS_NAME = "syncframe_link_prefs"
         const val PREF_LANG = "lang"
         const val PREF_PC_LAN_HOST = "pc_lan_host"
+        const val CUSTOM_WALLPAPER_FILE = "custom_dex_wallpaper.jpg"
+        @Volatile var activePcLanIp: String = ""
+        @Volatile var activeUdpMagicPort: Int = 27191
+        private val udpMagicSeq = java.util.concurrent.atomic.AtomicLong(0L)
+        private val udpMagicSocket: java.net.DatagramSocket? by lazy { try { java.net.DatagramSocket() } catch (_: Throwable) { null } }
+        @Volatile var customWallpaperRevision: Int = 0
+        @Volatile var syncedDexWallpaperKey: String = "DEFAULT"
         const val PREF_AUTOSLEEP_SEC = "autosleep_sec"
         const val PREF_WIDGET_REFRESH_SEC = "widget_refresh_sec"
 
         @Volatile var isConnected: Boolean = false
         @Volatile private var activeInstance: SyncFrameLinkService? = null
 
+        private fun trySendUdpMagic(obj: JSONObject): Boolean {
+            val host = activePcLanIp.trim()
+            if (host.isEmpty() || host == "127.0.0.1") return false
+            val sock = udpMagicSocket ?: return false
+            return try {
+                obj.put("seq", udpMagicSeq.incrementAndGet())
+                val bytes = obj.toString().toByteArray(Charsets.UTF_8)
+                val pkt = java.net.DatagramPacket(bytes, bytes.size, java.net.InetAddress.getByName(host), activeUdpMagicPort)
+                sock.send(pkt)
+                true
+            } catch (_: Throwable) { false }
+        }
+
         fun sendMagicMove(dx: Double, dy: Double) {
             val svc = activeInstance ?: return
             if (!isConnected) return
-            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "move").put("dx", dx).put("dy", dy))
+            val obj = JSONObject().put("type", "magic_input").put("kind", "move").put("dx", dx).put("dy", dy)
+            svc.ioPool.execute { if (!trySendUdpMagic(obj)) svc.sendJson(obj) }
         }
 
         fun sendMagicClick(button: String, action: String) {
@@ -109,7 +130,8 @@ class SyncFrameLinkService : Service() {
         fun sendMagicQuat(qx: Double, qy: Double, qz: Double, qw: Double, tsMs: Long = System.currentTimeMillis()) {
             val svc = activeInstance ?: return
             if (!isConnected) return
-            svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "quat").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw).put("ts", tsMs))
+            val obj = JSONObject().put("type", "magic_input").put("kind", "quat").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw).put("ts", tsMs)
+            svc.ioPool.execute { if (!trySendUdpMagic(obj)) svc.sendJson(obj) }
         }
 
         fun sendMagicCalStart() {
@@ -550,7 +572,9 @@ class SyncFrameLinkService : Service() {
                 mDurMs = activeMediaDurMs,
                 mArtBytes = activeMediaArtBytes,
                 accent = activeMediaAccentColor,
-                cfgRev = configSyncRevision
+                cfgRev = configSyncRevision,
+                wpRev = customWallpaperRevision,
+                wpKey = syncedDexWallpaperKey
             )
         } catch (_: Throwable) {}
         try { onStateChanged?.invoke() } catch (_: Throwable) {}
@@ -740,9 +764,40 @@ class SyncFrameLinkService : Service() {
                     val dec = cryptoSession.decryptFrame(obj.optString("data", ""))
                     if (!dec.isNullOrEmpty()) handleCommand(dec)
                 }
+                "dex_wallpaper_sync" -> {
+                    val mode = obj.optString("mode", "preset")
+                    val key = obj.optString("key", "DEFAULT")
+                    val customFile = java.io.File(filesDir, CUSTOM_WALLPAPER_FILE)
+                    if (mode == "custom") {
+                        val b64 = obj.optString("img", "")
+                        if (b64.length > 64) {
+                            try {
+                                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                                customFile.writeBytes(bytes)
+                                syncedDexWallpaperKey = "CUSTOM"
+                                customWallpaperRevision++
+                                ConfigSyncStore.setString(applicationContext, "DexWallpaper", "CUSTOM")
+                                notifyUi()
+                            } catch (_: Throwable) {}
+                        }
+                    } else {
+                        try { if (customFile.exists()) customFile.delete() } catch (_: Throwable) {}
+                        syncedDexWallpaperKey = key
+                        customWallpaperRevision++
+                        ConfigSyncStore.setString(applicationContext, "DexWallpaper", key)
+                        notifyUi()
+                    }
+                }
                 "sec_handshake" -> {
                     val peerPub = obj.optString("ecdh_pub", "")
                     val protoVer = obj.optInt("proto_ver", 1)
+                    val pcLan = obj.optString("pc_lan_ip", "").trim()
+                    val udpP = obj.optInt("udp_magic_port", 27191)
+                    if (pcLan.isNotEmpty() && pcLan != "127.0.0.1") {
+                        activePcLanIp = pcLan
+                        activeUdpMagicPort = udpP
+                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(PREF_PC_LAN_HOST, pcLan).apply()
+                    }
                     if (peerPub.isNotEmpty()) {
                         val established = cryptoSession.establishWithPeerBase64(peerPub, preferGcm = protoVer >= 2, salt = if (protoVer >= 2) "SyncFrame-Bridge-v5" else "SyncFrame-Bridge-v4")
                         notifyUi()

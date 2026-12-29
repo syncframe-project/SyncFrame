@@ -1,24 +1,31 @@
-# Build outputs & clean root published executable
-bin/
-obj/
-dist/
-SyncFrame.exe
-av_libglesv2.dll
-libHarfBuzzSharp.dll
-libSkiaSharp.dll
-*.pdb
+# Runtime, logs & user personal files (NEVER tracked in Git)
 *.log
-*.user
+*.pdb
+logs/
+dev/logs/
+dev/syncframe_error.log
+dev/SyncFrame.Tests.exe
+app/syncframe_config.json
+app/syncframe_config.migrated.bak
+app/syncframe_error.log
+app/logs/
+app/audio_cache/
+app/backups/
+SyncFrame_BugReport_*.md
+SHA256SUMS.txt
+portable.flag
+dist/
 
-# User local binaries (downloaded automatically into app/bin/)
-app/bin/*.exe
-app/bin/*.dll
-app/bin/scrcpy-server
-app/bin/SyncFrameLink.apk
-!app/bin/PUT_SCRCPY_AND_ADB_HERE.txt
-
-# Android Gradle
+# Android Gradle local build & secret artifacts
 companion/.gradle/
 companion/build/
 companion/app/build/
 companion/local.properties
+companion/custom-release.p12
+
+# Third-party binaries (not tracked in Git source)
+app/bin/*.exe
+app/bin/*.dll
+app/bin/scrcpy-server
+*.exe
+!SyncFrame.exe

@@ -23,7 +23,9 @@ data class LinkUiState(
     val mediaDurMs: Long = 0L,
     val mediaArtHash: Int = 0,
     val accentColor: Int = Color.parseColor("#38BDF8"),
-    val configRevision: Int = 0
+    val configRevision: Int = 0,
+    val customWallpaperRev: Int = 0,
+    val syncedDexWallpaper: String = "DEFAULT"
 )
 
 /**
@@ -52,7 +54,9 @@ object LinkStateBus {
         mDurMs: Long,
         mArtBytes: ByteArray?,
         accent: Int,
-        cfgRev: Int
+        cfgRev: Int,
+        wpRev: Int = _state.value.customWallpaperRev,
+        wpKey: String = _state.value.syncedDexWallpaper
     ) {
         _state.update {
             LinkUiState(
@@ -72,7 +76,9 @@ object LinkStateBus {
                 mediaDurMs = mDurMs,
                 mediaArtHash = mArtBytes?.contentHashCode() ?: 0,
                 accentColor = accent,
-                configRevision = cfgRev
+                configRevision = cfgRev,
+                customWallpaperRev = wpRev,
+                syncedDexWallpaper = wpKey
             )
         }
     }

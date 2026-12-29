@@ -1,5 +1,6 @@
 package com.syncframe.link.ui
 
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -23,12 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -36,7 +39,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.syncframe.link.R
+import com.syncframe.link.SyncFrameLinkService
 import kotlinx.coroutines.delay
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -90,7 +95,7 @@ fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boo
             secondaryAccent = secondary,
             onAccent = Color(0xFF040710),
             bgRoot = if (isPureBlack) Color.Black else Color(0xFF10131C),
-            cardTop = if (isPureBlack) Color(0xE80A0C12) else Color(0xF01A1E2D),
+            cardTop = if (isPureBlack) Color(0xE80A0C12) else Color(0xEE1A1E2D),
             cardBottom = if (isPureBlack) Color(0xF207080D) else Color(0xF5151926),
             tileFill = if (isPureBlack) Color(0xFF131620) else Color(0xFF23283B),
             dockFill = if (isPureBlack) Color(0xF806070A) else Color(0xF8181C2B),
@@ -102,7 +107,6 @@ fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boo
             tileRadius = 22.dp
         )
     } else {
-        // Readable Smoked Frosted Glass (NOT overly clear!) — crisp text contrast while DeX aura glows behind edges!
         LuminaPalette(
             isMaterial = false,
             isPureBlack = isPureBlack,
@@ -110,12 +114,12 @@ fun rememberLuminaPalette(accentArgb: Int, isMaterial: Boolean, isPureBlack: Boo
             secondaryAccent = secondary,
             onAccent = Color(0xFF040710),
             bgRoot = Color(0xFF040508),
-            cardTop = if (isPureBlack) Color(0xBA090B12) else Color(0xAD111728),
-            cardBottom = if (isPureBlack) Color(0xD4040508) else Color(0xC2090D18),
-            tileFill = if (isPureBlack) Color(0xBA121622) else Color(0x9E192238),
-            dockFill = if (isPureBlack) Color(0xEB050609) else Color(0xD40B101E),
+            cardTop = if (isPureBlack) Color(0xB8090B12) else Color(0xA6111728),
+            cardBottom = if (isPureBlack) Color(0xD2040508) else Color(0xBD090D18),
+            tileFill = if (isPureBlack) Color(0xB8121622) else Color(0x9C192238),
+            dockFill = if (isPureBlack) Color(0xEA050609) else Color(0xD60B101E),
             borderColor = Color.White.copy(alpha = if (isPureBlack) 0.24f else 0.34f),
-            specularRim = Color.White.copy(alpha = if (isPureBlack) 0.42f else 0.58f),
+            specularRim = Color.White.copy(alpha = if (isPureBlack) 0.44f else 0.60f),
             textPrimary = Color.White,
             textMuted = Color(0xFFC8D6EC),
             cardRadius = 24.dp,
@@ -138,21 +142,24 @@ fun LuminaComposeTheme(palette: LuminaPalette, content: @Composable () -> Unit) 
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-/**
- * DeX Dark-Glass Wallpaper + Optical Contour-Emission Light Engine for Android Compose:
- * - Pure Black AMOLED mode DOES NOT erase the wallpaper — it applies an extra deep `#CC000000` dimming veil
- *   so the DeX sculpture & subtle colored glow remain softly visible in OLED darkness!
- * - Motion automatically pauses (0% CPU/GPU) whenever the screen turns off or app goes to background!
- */
 @Composable
 fun DeXWallpaperAtmosphereStage(
     palette: LuminaPalette,
     wallpaperKey: String,
+    customWallpaperRev: Int,
     dexWallpaperGlowEnabled: Boolean,
     isAppResumed: Boolean,
     modifier: Modifier = Modifier
 ) {
-    if (!dexWallpaperGlowEnabled) {
+    val ctx = LocalContext.current
+    val customBmp = remember(customWallpaperRev, wallpaperKey) {
+        val f = File(ctx.filesDir, SyncFrameLinkService.CUSTOM_WALLPAPER_FILE)
+        if (f.exists() && f.length() > 128L) {
+            try { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() } catch (_: Throwable) { null }
+        } else null
+    }
+
+    if (!dexWallpaperGlowEnabled && customBmp == null) {
         Box(modifier = modifier.fillMaxSize().background(if (palette.isPureBlack) Color.Black else palette.bgRoot))
         return
     }
@@ -179,49 +186,56 @@ fun DeXWallpaperAtmosphereStage(
     }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        Image(
-            painter = painterResource(id = wpRes),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().alpha(if (palette.isPureBlack) 0.34f else (if (palette.isMaterial) 0.45f else 0.90f))
-        )
-
-        val pulseAlpha = (if (palette.isPureBlack) 0.26f else 0.56f) + 0.16f * sin(phase)
-        Image(
-            painter = painterResource(id = maskRes),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            colorFilter = ColorFilter.tint(palette.accent, BlendMode.SrcIn),
-            modifier = Modifier.fillMaxSize().alpha(if (palette.isMaterial) 0.26f else pulseAlpha)
-        )
-
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val bloomMul = if (palette.isPureBlack) 0.42f else 1.0f
-            val c1 = Offset(w * (0.28f + 0.15f * sin(phase)), h * (0.28f + 0.08f * cos(phase)))
-            drawCircle(
-                brush = Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.36f * bloomMul), Color.Transparent), center = c1, radius = w * 0.72f),
-                radius = w * 0.72f, center = c1, blendMode = BlendMode.Screen
+        if (customBmp != null) {
+            Image(
+                bitmap = customBmp,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().alpha(if (palette.isPureBlack) 0.36f else (if (palette.isMaterial) 0.50f else 0.90f))
             )
-            val c2 = Offset(w * (0.76f + 0.14f * cos(phase * 0.8f)), h * (0.64f + 0.08f * sin(phase * 0.9f)))
-            drawCircle(
-                brush = Brush.radialGradient(listOf(palette.secondaryAccent.copy(alpha = 0.28f * bloomMul), Color.Transparent), center = c2, radius = w * 0.64f),
-                radius = w * 0.64f, center = c2, blendMode = BlendMode.Screen
+        } else {
+            Image(
+                painter = painterResource(id = wpRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().alpha(if (palette.isPureBlack) 0.34f else (if (palette.isMaterial) 0.45f else 0.90f))
             )
+            if (dexWallpaperGlowEnabled) {
+                val pulseAlpha = (if (palette.isPureBlack) 0.26f else 0.56f) + 0.16f * sin(phase)
+                Image(
+                    painter = painterResource(id = maskRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = ColorFilter.tint(palette.accent, BlendMode.SrcIn),
+                    modifier = Modifier.fillMaxSize().alpha(if (palette.isMaterial) 0.26f else pulseAlpha)
+                )
+            }
         }
 
-        // Pure Black AMOLED Deep Dimming Veil (keeps dark OLED look without erasing the DeX sculpture!)
+        if (dexWallpaperGlowEnabled) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val bloomMul = if (palette.isPureBlack) 0.42f else 1.0f
+                val c1 = Offset(w * (0.28f + 0.15f * sin(phase)), h * (0.28f + 0.08f * cos(phase)))
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.34f * bloomMul), Color.Transparent), center = c1, radius = w * 0.72f),
+                    radius = w * 0.72f, center = c1, blendMode = BlendMode.Screen
+                )
+                val c2 = Offset(w * (0.76f + 0.14f * cos(phase * 0.8f)), h * (0.64f + 0.08f * sin(phase * 0.9f)))
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(palette.secondaryAccent.copy(alpha = 0.26f * bloomMul), Color.Transparent), center = c2, radius = w * 0.64f),
+                    radius = w * 0.64f, center = c2, blendMode = BlendMode.Screen
+                )
+            }
+        }
+
         if (palette.isPureBlack) {
             Box(modifier = Modifier.fillMaxSize().background(Color(0x9E000000)))
         }
     }
 }
 
-/**
- * Smoked Frosted Glass Card vs Material 3 Expressive Opaque Card:
- * Ensures high contrast legibility over DeX wallpapers while preserving specular top-rim frostiness!
- */
 @Composable
 fun LuminaSurfaceCard(
     palette: LuminaPalette,
@@ -235,7 +249,7 @@ fun LuminaSurfaceCard(
     } else {
         Brush.verticalGradient(
             listOf(
-                palette.accent.copy(alpha = if (palette.isPureBlack) 0.08f else 0.14f),
+                palette.accent.copy(alpha = if (palette.isPureBlack) 0.09f else 0.15f),
                 palette.cardTop,
                 palette.cardBottom
             )
@@ -249,8 +263,10 @@ fun LuminaSurfaceCard(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(bgBrush)
-            .border(width = 1.dp, brush = rimBrush, shape = shape),
-        content = content
-    )
+            .border(width = 1.dp, brush = rimBrush, shape = shape)
+    ) {
+        val blurMod = if (!palette.isMaterial && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(10.dp) else Modifier
+        Box(modifier = Modifier.matchParentSize().then(blurMod).background(bgBrush))
+        Box(content = content)
+    }
 }

@@ -172,7 +172,8 @@ fun SyncFrameComposeApp(
             Box(modifier = Modifier.fillMaxSize()) {
                 DeXWallpaperAtmosphereStage(
                     palette = palette,
-                    wallpaperKey = settings.dexWallpaper,
+                    wallpaperKey = if (uiState.syncedDexWallpaper.isNotBlank()) uiState.syncedDexWallpaper else settings.dexWallpaper,
+                    customWallpaperRev = uiState.customWallpaperRev,
                     dexWallpaperGlowEnabled = settings.dexLightMotion,
                     isAppResumed = isAppResumed
                 )

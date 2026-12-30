@@ -140,6 +140,7 @@ interface SyncFrameComposeActions {
     fun onOpenMagicMouse()
     fun onLockPc()
     fun onTogglePrivacy()
+    fun onToggleLaser()
     fun onScanDoc()
     fun onSyncNow()
     fun onPushClipboard()
@@ -423,8 +424,21 @@ private fun HomeTabContent(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TactileSpringButton(
+                        modifier = Modifier.weight(1f),
+                        bg = if (st.laserActive) danger else palette.tileFill,
+                        border = if (st.laserActive) danger else palette.borderColor,
+                        radius = palette.tileRadius,
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); actions.onToggleLaser() }
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            SyncFrameIcon("magic_aim", if (st.laserActive) Color.White else danger, palette.isMaterial, Modifier.size(22.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text(if (st.laserActive) tr("Laser: ON", "لیزر: روشن") else tr("Laser", "پوینتر لیزری"), color = if (st.laserActive) Color.White else palette.textPrimary, fontSize = 11.2.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                     ConfirmActionTile(palette, "sync_pulse", tr("Sync Now", "همگام‌سازی"), tr("Synced ✓", "همگام شد ✓"), palette.accent, Modifier.weight(1f)) { actions.onSyncNow() }
-                    ConfirmActionTile(palette, "clip_up", tr("Push Clipboard", "ارسال کلیپ‌بورد"), tr("Sent ✓", "ارسال شد ✓"), green, Modifier.weight(1f)) { actions.onPushClipboard() }
+                    ConfirmActionTile(palette, "clip_up", tr("Push Clipboard", "کلیپ‌بورد"), tr("Sent ✓", "ارسال شد ✓"), green, Modifier.weight(1f)) { actions.onPushClipboard() }
                 }
             }
         }

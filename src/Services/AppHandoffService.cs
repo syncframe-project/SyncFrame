@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
-using System.Threading;
 using SyncFrame.Core.Adb;
 using SyncFrame.Core.Events;
 using SyncFrame.Core.Logging;
@@ -200,8 +199,6 @@ namespace SyncFrame.Services
                     delegate { return childSc.IsRunning; },
                     icoPath,
                     accentHex);
-
-
                 return true;
             }
             return false;

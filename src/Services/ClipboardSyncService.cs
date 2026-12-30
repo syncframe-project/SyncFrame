@@ -332,11 +332,9 @@ namespace SyncFrame.Services
             }
             if (!ok)
             {
-                // Queue for instant flush the moment scrcpy-server control tunnel connects (works even with screen OFF!)
                 _pendingTextToPush = text;
-                _fallbackSvc.WritePhoneClipboard(_target, text);
+                ok = _fallbackSvc.WritePhoneClipboard(_target, text);
             }
-            // Mirror to Companion as secondary channel (never mark `ok = true` from this alone because Android 10+ restricts background ClipboardManager when screen is off!)
             try
             {
                 CompanionBridgeService bridge = CompanionBridgeService.Current;
@@ -509,7 +507,6 @@ namespace SyncFrame.Services
                 _readThread.IsBackground = true;
                 _readThread.Start();
 
-                // Flush any PC clipboard copied before/during DeX startup (works even when phone screen is off!)
                 string queued = _pendingTextToPush;
                 _pendingTextToPush = "";
                 if (!string.IsNullOrEmpty(queued))

@@ -45,6 +45,7 @@ namespace SyncFrame.UI.Windows
         private readonly CheckBox _chkAutoAppData;
         private readonly CheckBox _chkMediaHotkeys;
         private LaserOverlayWindow _testLaserWin;
+        private long _lastGlassNotifyTick = 0;
 
         private readonly Slider _sldGlassOpacity;
         private readonly TextBlock _txtGlassOpacity;
@@ -222,8 +223,6 @@ namespace SyncFrame.UI.Windows
                         gsBtns[k].Background = ThemeTokens.BrushOf(on ? _t.Primary : _t.SurfaceHigh);
                         gsBtns[k].Foreground = ThemeTokens.BrushOf(on ? _t.OnPrimary : _t.OnSurface);
                     }
-                    GlassWindowHelper.ApplyGlassBackdrop(this, _cfg);
-                GlassWindowHelper.NotifyGlassAppearanceChanged();
                     GlassWindowHelper.NotifyGlassAppearanceChanged();
                     _txtMsg.Text = (_fa ? "متریال شیشه: " : "Glass Material: ") + gsLbls[capIdx];
                 };
@@ -246,8 +245,15 @@ namespace SyncFrame.UI.Windows
                 _cfg.DexGlassOpacity = Math.Round(_sldGlassOpacity.Value, 2);
                 _txtGlassOpacity.Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%";
                 ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassOpacity");
-                GlassWindowHelper.ApplyGlassBackdrop(this, _cfg);
+                long nowTick = Environment.TickCount;
+                if (Math.Abs(nowTick - _lastGlassNotifyTick) >= 35)
+                {
+                    _lastGlassNotifyTick = nowTick;
+                    GlassWindowHelper.NotifyGlassAppearanceChanged();
+                }
             };
+            _sldGlassOpacity.PreviewMouseLeftButtonUp += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
+            _sldGlassOpacity.LostMouseCapture += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
             pGen.Children.Add(_sldGlassOpacity);
 
             DockPanel blHdr = new DockPanel { Margin = new Thickness(2, 0, 2, 2) };
@@ -263,8 +269,15 @@ namespace SyncFrame.UI.Windows
                 _cfg.DexGlassBlurRadius = (int)Math.Round(_sldGlassBlur.Value);
                 _txtGlassBlur.Text = _cfg.DexGlassBlurRadius + "px";
                 ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassBlurRadius");
-                GlassWindowHelper.NotifyGlassAppearanceChanged();
+                long nowTick = Environment.TickCount;
+                if (Math.Abs(nowTick - _lastGlassNotifyTick) >= 35)
+                {
+                    _lastGlassNotifyTick = nowTick;
+                    GlassWindowHelper.NotifyGlassAppearanceChanged();
+                }
             };
+            _sldGlassBlur.PreviewMouseLeftButtonUp += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
+            _sldGlassBlur.LostMouseCapture += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
             pGen.Children.Add(_sldGlassBlur);
 
             // Received Shared Files Save Location Picker (Default: Windows Downloads!)
@@ -376,7 +389,6 @@ namespace SyncFrame.UI.Windows
                 delegate(string v) { _cfg.AudioCacheFolder = v; },
                 delegate { return UserDataPaths.GetDefaultAudioCacheDir(); });
 
-            // Issue #4: Auto-Backup & Restore Settings/Layouts from %LocalAppData%\SyncFrame
             _chkAutoAppData = UiFactory.CreateToggleSwitch(_t, _fa ? "پشتیبان‌گیری خودکار تنظیمات، چیدمان و اتصال‌ها در AppData" : "Auto-Backup Settings, Connections & Layouts to AppData", cfg.AutoBackupToAppData, true);
             _chkAutoAppData.Margin = new Thickness(0, 2, 0, 5);
             pGen.Children.Add(_chkAutoAppData);
@@ -404,7 +416,7 @@ namespace SyncFrame.UI.Windows
                         _cfg.Lang = reloaded.Lang; _cfg.Theme = reloaded.Theme; _cfg.SeedHex = reloaded.SeedHex;
                         _cfg.History = reloaded.History; _cfg.PinnedApps = reloaded.PinnedApps;
                         _cfg.DexDesktopItems = reloaded.DexDesktopItems; _cfg.DexWidgets = reloaded.DexWidgets;
-                        _cfg.DexWallpaper = reloaded.DexWallpaper; _cfg.WorkspaceProfiles = reloaded.WorkspaceProfiles;
+                        _cfg.DexWallpaper = reloaded.DexWallpaper;
                         _cfg.MonitorCalibrationProfiles = reloaded.MonitorCalibrationProfiles;
                         _cfg.SharedFilesSaveFolder = reloaded.SharedFilesSaveFolder;
                         _cfg.ScansSaveFolder = reloaded.ScansSaveFolder;
@@ -637,8 +649,6 @@ namespace SyncFrame.UI.Windows
             Grid.SetColumn(bEncStd, 0); Grid.SetColumn(bEncStrict, 2);
             encRow.Children.Add(bEncStd); encRow.Children.Add(bEncStrict);
             pSec.Children.Add(encRow);
-
-            // Issue #8: Live 6-Digit SAS Security Verification Badge
             CompanionBridgeService activeBridge = CompanionBridgeService.Current;
             string sasText = (activeBridge != null && activeBridge.IsEncryptedChannelActive && !string.IsNullOrEmpty(activeBridge.SixDigitSas))
                 ? activeBridge.SixDigitSas
@@ -714,7 +724,6 @@ namespace SyncFrame.UI.Windows
                     _cfg.DexWallpaper = fresh.DexWallpaper; _cfg.GlassBackdropStyle = fresh.GlassBackdropStyle;
                     _cfg.DexGlassOpacity = fresh.DexGlassOpacity; _cfg.DexGlassBlurRadius = fresh.DexGlassBlurRadius;
                     _cfg.SharedFilesSaveFolder = ""; _cfg.ScansSaveFolder = ""; _cfg.AudioCacheFolder = "";
-                    _cfg.WorkspaceProfiles = AppConfig.CreateDefaultWorkspaceProfiles();
                     _cfg.DexDesktopItems = fresh.DexDesktopItems; _cfg.DexWidgets = fresh.DexWidgets;
                     ThemeChanged = true;
                     Close();

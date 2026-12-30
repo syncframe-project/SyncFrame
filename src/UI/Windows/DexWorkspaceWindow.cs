@@ -85,7 +85,8 @@ namespace SyncFrame.UI.Windows
         private Action<string> _compScrcpyDropHandler;
         private Action _compHandshakeWpHandler;
         private Action _dexGlassChangedHandler;
-        private BitmapSource _dexBlurredWpBmp;
+        private static readonly Regex RxImeSubtype1 = new Regex(@"mCurrent(?:InputMethod)?Subtype[^\r\n]*?locale=([A-Za-z_-]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxImeSubtype2 = new Regex(@"subtype=[^\r\n]*?locale=([A-Za-z_-]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private HwndSource _mediaHotkeySrc;
         private bool _mediaHotkeysRegistered;
         private Action<string> _liveConfigSyncHandler;
@@ -571,8 +572,7 @@ namespace SyncFrame.UI.Windows
             {
                 RegisterDexMediaHotkeys();
                 LoadDexMonitorCalibration();
-                if (_widgetHost != null) _widgetHost.SetUnifiedBackdropProvider(delegate(Border wb) { return CreateAlignedFrostedBrush(wb, _t.GlassWidgetBg, 0.76); });
-                _dexGlassChangedHandler = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) ApplySkinToWorkspace(); })); };
+                _dexGlassChangedHandler = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!_isClosed) RefreshGlassVisualsOnly(); })); };
                 GlassWindowHelper.GlassAppearanceChanged += _dexGlassChangedHandler;
                 try
                 {
@@ -643,7 +643,6 @@ namespace SyncFrame.UI.Windows
             {
                 if (_glassAtmosphere != null) _glassAtmosphere.SetPaused(WindowState == WindowState.Minimized);
             };
-            SizeChanged += delegate { Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { if (!_isClosed && _t != null && _t.IsGlass) RefreshAllAlignedFrostedBackdrops(); })); };
             SizeChanged += delegate { RebuildDesktopCanvas(false); };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -1129,6 +1128,17 @@ namespace SyncFrame.UI.Windows
                     _dexHomography.Enabled = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
                     return;
                 }
+                if (kind == "laser")
+                {
+                    bool on = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_isClosed) return;
+                        if (on && _dexLaserWin == null) _dexLaserWin = new LaserOverlayWindow(_cfg.MagicLaserColor);
+                        if (_dexLaserWin != null) _dexLaserWin.SetLaserState(on);
+                    }));
+                    return;
+                }
                 if (!_cfg.MagicInputInDex) return;
                 if (kind == "quat")
                 {
@@ -1155,16 +1165,7 @@ namespace SyncFrame.UI.Windows
                 else if (kind == "scroll") MagicInputInjector.MouseScroll(evt.ContainsKey("dy") ? Convert.ToInt32(evt["dy"]) : 0, evt.ContainsKey("dx") ? Convert.ToInt32(evt["dx"]) : 0);
                 else if (kind == "shortcut") MagicInputInjector.SendShortcut(evt.ContainsKey("name") ? Convert.ToString(evt["name"]) : "");
                 else if (kind == "text") MagicInputInjector.InjectUnicodeText(evt.ContainsKey("text") ? Convert.ToString(evt["text"]) : "");
-                else if (kind == "laser")
-                {
-                    bool on = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        if (_isClosed) return;
-                        if (on && _dexLaserWin == null) _dexLaserWin = new LaserOverlayWindow(_cfg.MagicLaserColor);
-                        if (_dexLaserWin != null) _dexLaserWin.SetLaserState(on);
-                    }));
-                }
+
             };
             _companion.ShareToPcReceived += _compShareHandler;
             _compPrivacyHandler = delegate(bool on)
@@ -1415,10 +1416,19 @@ namespace SyncFrame.UI.Windows
         {
             bool sheetOpen = !string.IsNullOrEmpty(_openSheetTag);
             if (_glassAtmosphere != null) _glassAtmosphere.SetInteractionBusy(sheetOpen);
-            // Keep full-screen DeX wallpaper 100% sharp and crisp when menus open (zero full-screen blur clouding!)
-            if (_wallpaperLayer != null && _wallpaperLayer.Effect != null)
+            if (_wallpaperLayer == null) return;
+
+            bool wantBlur = sheetOpen && _t != null && _t.IsGlass && _cfg != null && _cfg.DexGlassBlurRadius > 0;
+            if (wantBlur)
             {
-                _wallpaperLayer.Effect = null;
+                _dexSheetBlurFx.Radius = Math.Max(0.0, Math.Min(36.0, (double)_cfg.DexGlassBlurRadius));
+                if (!ReferenceEquals(_wallpaperLayer.Effect, _dexSheetBlurFx))
+                    _wallpaperLayer.Effect = _dexSheetBlurFx;
+                LuminaMotion.EnableGpuCache(_wallpaperLayer);
+            }
+            else
+            {
+                if (_wallpaperLayer.Effect != null) _wallpaperLayer.Effect = null;
                 LuminaMotion.EnableGpuCache(_wallpaperLayer);
             }
         }
@@ -1605,8 +1615,6 @@ namespace SyncFrame.UI.Windows
             }
 
             if (content == null) return;
-            if (_t != null && _t.IsGlass && _cfg.DexGlassBlurRadius > 0)
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { if (!_isClosed && _morphSheet.Visibility == Visibility.Visible) _morphSheet.Background = CreateAlignedFrostedBrush(_morphSheet, _t.GlassSheetBg, 0.86); }));
 
             _openSheetTag = tag;
             _openSheetOrigin = origin;
@@ -2341,17 +2349,9 @@ namespace SyncFrame.UI.Windows
                     new Point(0, 0), new Point(1, 1));
                 capRim.Freeze();
                 Brush effRim = isGlassNow ? (Brush)capRim : (Brush)ThemeTokens.BrushOf(_t.WinBorder);
-                if (isGlassNow && _cfg.DexGlassBlurRadius > 0 && _dexBlurredWpBmp != null)
-                {
-                    RefreshAllAlignedFrostedBackdrops();
-                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { if (!_isClosed && _t != null && _t.IsGlass) RefreshAllAlignedFrostedBackdrops(); }));
-                }
-                else
-                {
-                    _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
-                    _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
-                    _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
-                }
+                _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
+                _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
+                _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
                 _leftCapsule.BorderBrush = effRim;
                 _rightCapsule.BorderBrush = effRim;
                 _morphSheet.BorderBrush = effRim;
@@ -2402,6 +2402,19 @@ namespace SyncFrame.UI.Windows
             }
         }
 
+        private void RefreshGlassVisualsOnly()
+        {
+            if (_isClosed) return;
+            _t = ThemeTokens.FromConfig(_cfg, GlobalChromaticSyncService.EffectiveSeedHex(_cfg));
+            if (_dynamicCenter != null) _dynamicCenter.ApplySkinTokens(_t);
+            if (_widgetHost != null) _widgetHost.ApplySkinTokens(_t);
+            ApplyLiveChromaticMood(
+                GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
+                GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
+                GlobalChromaticSyncService.IsMusicPlaying);
+            UpdateAtmosphereBusyState();
+        }
+
         private void ApplySkinToWorkspace()
         {
             _t = ThemeTokens.FromConfig(_cfg, GlobalChromaticSyncService.EffectiveSeedHex(_cfg));
@@ -2412,13 +2425,13 @@ namespace SyncFrame.UI.Windows
             _leftCapsule.CornerRadius = new CornerRadius(isGlass ? 23 : 24);
             _rightCapsule.CornerRadius = new CornerRadius(isGlass ? 23 : 24);
             _morphSheet.CornerRadius = new CornerRadius(isGlass ? 22 : 26);
-            RebuildUnifiedDeXFrostSnapshot();
             if (_dynamicCenter != null) _dynamicCenter.ApplySkinTokens(_t);
             if (_widgetHost != null) _widgetHost.ApplySkinTokens(_t);
             ApplyLiveChromaticMood(
                 GlobalChromaticSyncService.EffectiveSeedHex(_cfg),
                 GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
                 GlobalChromaticSyncService.IsMusicPlaying);
+            UpdateAtmosphereBusyState();
             RebuildDesktopCanvas(false);
         }
 
@@ -2697,51 +2710,6 @@ namespace SyncFrame.UI.Windows
                 Child = qsTabs
             });
 
-            _cfg.EnsureWorkspaceProfiles();
-            Grid profRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
-            profRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            for (int pi = 0; pi < Math.Min(3, _cfg.WorkspaceProfiles.Count); pi++)
-            {
-                WorkspaceProfileConfig pr = _cfg.WorkspaceProfiles[pi];
-                bool isAct = string.Equals(_cfg.ActiveWorkspaceProfile, pr.Id, StringComparison.OrdinalIgnoreCase);
-                string pLbl = pr.Id == "Work" ? (fa ? "💼 کار" : "💼 Work") : (pr.Id == "Gaming" ? (fa ? "🎮 گیم" : "🎮 Gaming") : (fa ? "🎵 مدیا" : "🎵 Media"));
-                Button bp = UiFactory.CreatePillButton(pLbl, isAct ? _t.Primary : _t.SurfaceHigh, isAct ? _t.OnPrimary : _t.OnSurface, 26, isGlass ? 9 : 13, 8.8);
-                bp.Click += delegate
-                {
-                    SaveActiveWorkspaceProfileSetup(false);
-                    _cfg.ActiveWorkspaceProfile = pr.Id;
-                    ApplyWorkspaceProfileToConfig(pr);
-                    ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                    ApplyWallpaper();
-                    ApplySkinToWorkspace();
-                    if (_companion != null && _companion.IsConnected)
-                    {
-                        _companion.SendConfigPatch("ThemeSkin", _cfg.Theme);
-                        _companion.SendConfigPatch("DexWallpaper", _cfg.DexWallpaper);
-                    }
-                    ShowToast((fa ? "✓ پروفایل فعال شد: " : "✓ Profile applied: ") + pr.Name, 2.0);
-                    _morphSheet.Child = BuildQuickSettingsSheet();
-                };
-                Grid.SetColumn(bp, pi * 2);
-                profRow.Children.Add(bp);
-            }
-            Button bSaveProf = UiFactory.CreateIconButton("Check", 12, _t.OkGreen, _t.SurfaceHigh, 26, fa ? "ذخیره تنظیمات فعلی داخل پروفایل فعال (شخصی‌سازی)" : "Save current setup into active profile (customize)");
-            bSaveProf.Click += delegate
-            {
-                SaveActiveWorkspaceProfileSetup(true);
-                ShowToast(fa ? ("✓ تغییرات در پروفایل " + _cfg.ActiveWorkspaceProfile + " ذخیره شد!") : ("✓ Saved customizations to " + _cfg.ActiveWorkspaceProfile + " profile!"), 2.4);
-            };
-            Grid.SetColumn(bSaveProf, 6);
-            profRow.Children.Add(bSaveProf);
-            root.Children.Add(profRow);
-
             StackPanel sp = new StackPanel();
             if (isCtrlTab)
             {
@@ -2979,9 +2947,9 @@ namespace SyncFrame.UI.Windows
                 kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
                 kbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 bool isUhid = !string.Equals(_cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase);
-                Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (فارسی + EN)" : "UHID (FA + EN)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.4);
+                Button bKbUhid = UiFactory.CreatePillButton(fa ? "UHID (خودکار)" : "UHID (Auto)", isUhid ? _t.PrimaryCont : _t.SurfaceHigh, isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
                 bKbUhid.Click += delegate { _cfg.KeyboardMode = "UHID"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "KeyboardMode"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("KeyboardMode", "UHID"); ShowToast(fa ? "حالت کیبورد: UHID" : "Keyboard: UHID", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
-                Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (فقط EN)" : "SDK (EN Only)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.4);
+                Button bKbSdk = UiFactory.CreatePillButton(fa ? "SDK (مستقیم)" : "SDK (Direct)", !isUhid ? _t.PrimaryCont : _t.SurfaceHigh, !isUhid ? _t.OnPrimaryCont : _t.OnSurface, 26, isGlass ? 9 : 13, 8.6);
                 bKbSdk.Click += delegate { _cfg.KeyboardMode = "SDK"; ConfigSyncManifest.MarkKeyUpdated(_cfg, "KeyboardMode"); ConfigStore.SaveAtomic(_cfgPath, _cfg); if (_companion != null) _companion.SendConfigPatch("KeyboardMode", "SDK"); ShowToast(fa ? "حالت کیبورد: SDK" : "Keyboard: SDK", 2.0); _morphSheet.Child = BuildQuickSettingsSheet(); };
                 Button bKbFlip = UiFactory.CreatePillButton(fa ? "⇄ هم‌تراز" : "⇄ Align", _t.SurfaceHigh, _t.Primary, 26, isGlass ? 9 : 13, 8.4);
                 bKbFlip.Padding = new Thickness(7, 0, 7, 0); bKbFlip.Margin = new Thickness(0, 0, 4, 0);
@@ -3024,50 +2992,6 @@ namespace SyncFrame.UI.Windows
                     ShowToast(_cfg.GamingGamepadUhid ? (fa ? "پشتیبانی دسته بازی UHID فعال شد" : "PC Gamepad UHID enabled") : (fa ? "دسته بازی UHID غیرفعال شد" : "PC Gamepad UHID disabled"), 2.2);
                 };
                 sp.Children.Add(chkGamepad);
-
-                if (isGlass)
-                {
-                    DockPanel frHdr = new DockPanel { Margin = new Thickness(2, 4, 2, 2) };
-                    TextBlock frPct = new TextBlock { Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.6, FontWeight = FontWeights.Bold };
-                    DockPanel.SetDock(frPct, Dock.Right);
-                    frHdr.Children.Add(frPct);
-                    frHdr.Children.Add(new TextBlock { Text = fa ? "میزان مات شدن فراستی گلس" : "Frosty Glass Opacity", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.6 });
-                    sp.Children.Add(frHdr);
-                    Slider sFrost = new Slider { Minimum = 0.15, Maximum = 1.0, Value = _cfg.DexGlassOpacity, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(0, 0, 0, 6) };
-                    sFrost.ValueChanged += delegate
-                    {
-                        _cfg.DexGlassOpacity = Math.Round(sFrost.Value, 2);
-                        frPct.Text = Math.Round(_cfg.DexGlassOpacity * 100.0) + "%";
-                    };
-                    sFrost.PreviewMouseLeftButtonUp += delegate
-                    {
-                        ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassOpacity");
-                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                        ApplySkinToWorkspace();
-                    };
-                    sp.Children.Add(sFrost);
-
-                    DockPanel blHdr = new DockPanel { Margin = new Thickness(2, 0, 2, 2) };
-                    TextBlock blPx = new TextBlock { Text = _cfg.DexGlassBlurRadius + "px", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 8.6, FontWeight = FontWeights.Bold };
-                    DockPanel.SetDock(blPx, Dock.Right);
-                    blHdr.Children.Add(blPx);
-                    blHdr.Children.Add(new TextBlock { Text = fa ? "شدت بلور پس‌زمینه شیت‌های DeX" : "DeX Sheet Backdrop Blur", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 8.6 });
-                    sp.Children.Add(blHdr);
-                    Slider sBl = new Slider { Minimum = 0, Maximum = 36, Value = _cfg.DexGlassBlurRadius, IsSnapToTickEnabled = true, TickFrequency = 2, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(0, 0, 0, 6) };
-                    sBl.ValueChanged += delegate
-                    {
-                        _cfg.DexGlassBlurRadius = (int)Math.Round(sBl.Value);
-                        blPx.Text = _cfg.DexGlassBlurRadius + "px";
-                        UpdateAtmosphereBusyState();
-                        ApplySkinToWorkspace();
-                    };
-                    sBl.PreviewMouseLeftButtonUp += delegate
-                    {
-                        ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassBlurRadius");
-                        ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                    };
-                    sp.Children.Add(sBl);
-                }
 
                 CheckBox chkMagicDex = UiFactory.CreateToggleSwitch(_t, fa ? "موس جادویی و پرزنتر در حالت DeX" : "Magic Mouse & Presenter in DeX", _cfg.MagicInputInDex, true);
                 chkMagicDex.Margin = new Thickness(0, 0, 0, 4);
@@ -3710,7 +3634,6 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(logoWp) && TryApplyImageWallpaper(logoWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_logo_mask.png"));
-                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3720,7 +3643,6 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(roseWp) && TryApplyImageWallpaper(roseWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_rose_mask.png"));
-                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3730,7 +3652,6 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(feathWp) && TryApplyImageWallpaper(feathWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_feather_mask.png"));
-                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3740,7 +3661,6 @@ namespace SyncFrame.UI.Windows
                 if (File.Exists(owlWp) && TryApplyImageWallpaper(owlWp))
                 {
                     if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_owl_mask.png"));
-                    RebuildUnifiedDeXFrostSnapshot();
                     return;
                 }
             }
@@ -3764,7 +3684,7 @@ namespace SyncFrame.UI.Windows
                 _wallpaperLayer.Background = MakePresetBrush("#FF040710", ColorMath.SetAlpha(pHex, "CC"), ColorMath.SetAlpha(sHex, "AA"));
                 return;
             }
-            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMaskFromCustomImage(wp); RebuildUnifiedDeXFrostSnapshot(); return; }
+            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMaskFromCustomImage(wp); return; }
             _wallpaperLayer.Background = MakePresetBrush("#FF03050B", "#FF0F172A", "#FF1E293B");
         }
 
@@ -4450,162 +4370,6 @@ namespace SyncFrame.UI.Windows
             if (_contextPopup != null) { Window w = _contextPopup; _contextPopup = null; try { w.Close(); } catch { } }
         }
 
-        private void SaveActiveWorkspaceProfileSetup(bool persistNow)
-        {
-            if (_cfg == null) return;
-            _cfg.EnsureWorkspaceProfiles();
-            for (int i = 0; i < _cfg.WorkspaceProfiles.Count; i++)
-            {
-                WorkspaceProfileConfig p = _cfg.WorkspaceProfiles[i];
-                if (string.Equals(p.Id, _cfg.ActiveWorkspaceProfile, StringComparison.OrdinalIgnoreCase))
-                {
-                    p.ProfileSchemaVer = 2;
-                    p.Theme = _cfg.Theme;
-                    p.SeedHex = _cfg.SeedHex;
-                    p.GlassBackdropStyle = _cfg.GlassBackdropStyle;
-                    p.DexGlassOpacity = _cfg.DexGlassOpacity;
-                    p.DexGlassBlurRadius = _cfg.DexGlassBlurRadius;
-                    p.Wallpaper = _cfg.DexWallpaper;
-                    p.DexWallpaperDim = _cfg.DexWallpaperDim;
-                    p.DexGlassLightIntensity = _cfg.DexGlassLightIntensity;
-                    p.DexGlassLightMotion = _cfg.DexGlassLightMotion;
-                    p.DexGlassFloorReflection = _cfg.DexGlassFloorReflection;
-                    p.GlobalMusicColorSync = _cfg.GlobalMusicColorSync;
-                    p.AudioRoute = _cfg.AudioRoute;
-                    p.CallAnswerMode = _cfg.CallAnswerMode;
-                    p.KeyboardMode = _cfg.KeyboardMode;
-                    p.DexAppDpi = _cfg.DexAppDpi;
-                    p.GamingGamepadUhid = _cfg.GamingGamepadUhid;
-                    p.ScreenOff = _cfg.ScreenOff;
-                    p.MagicInputInDex = _cfg.MagicInputInDex;
-                    p.DexTaskbarAutoHide = _cfg.DexTaskbarAutoHide;
-                    if (persistNow) ConfigStore.SaveAtomic(_cfgPath, _cfg);
-                    return;
-                }
-            }
-        }
-
-        private void ApplyWorkspaceProfileToConfig(WorkspaceProfileConfig pr)
-        {
-            if (pr == null || _cfg == null) return;
-            if (!string.IsNullOrWhiteSpace(pr.Theme)) _cfg.Theme = pr.Theme;
-            if (!string.IsNullOrWhiteSpace(pr.SeedHex)) _cfg.SeedHex = pr.SeedHex;
-            if (!string.IsNullOrWhiteSpace(pr.GlassBackdropStyle)) _cfg.GlassBackdropStyle = pr.GlassBackdropStyle;
-            if (pr.DexGlassOpacity >= 0.15 && pr.DexGlassOpacity <= 1.0) _cfg.DexGlassOpacity = pr.DexGlassOpacity;
-            if (pr.DexGlassBlurRadius >= 0 && pr.DexGlassBlurRadius <= 36) _cfg.DexGlassBlurRadius = pr.DexGlassBlurRadius;
-            if (!string.IsNullOrWhiteSpace(pr.Wallpaper)) _cfg.DexWallpaper = pr.Wallpaper;
-            _cfg.DexWallpaperDim = Math.Max(0.0, Math.Min(0.70, pr.DexWallpaperDim));
-            if (pr.DexGlassLightIntensity >= 0.0) _cfg.DexGlassLightIntensity = pr.DexGlassLightIntensity;
-            _cfg.DexGlassLightMotion = pr.DexGlassLightMotion;
-            _cfg.DexGlassFloorReflection = pr.DexGlassFloorReflection;
-            _cfg.GlobalMusicColorSync = pr.GlobalMusicColorSync;
-            if (!_cfg.GlobalMusicColorSync) GlobalChromaticSyncService.ResetToThemeSeed(_cfg);
-            if (!string.IsNullOrWhiteSpace(pr.AudioRoute)) _cfg.AudioRoute = pr.AudioRoute;
-            if (!string.IsNullOrWhiteSpace(pr.CallAnswerMode)) _cfg.CallAnswerMode = pr.CallAnswerMode;
-            if (!string.IsNullOrWhiteSpace(pr.KeyboardMode)) _cfg.KeyboardMode = pr.KeyboardMode;
-            if (pr.DexAppDpi >= 120) _cfg.DexAppDpi = pr.DexAppDpi;
-            _cfg.GamingGamepadUhid = pr.GamingGamepadUhid;
-            _cfg.ScreenOff = pr.ScreenOff;
-            _cfg.MagicInputInDex = pr.MagicInputInDex;
-            _cfg.DexTaskbarAutoHide = pr.DexTaskbarAutoHide;
-            if (!_cfg.DexTaskbarAutoHide && _dockOverlay != null) _dockOverlay.Visibility = Visibility.Visible;
-            if (_glassAtmosphere != null)
-            {
-                _glassAtmosphere.SetMotionEnabled(_cfg.DexGlassLightMotion);
-                _glassAtmosphere.SetFloorReflectionEnabled(_cfg.DexGlassFloorReflection);
-                _glassAtmosphere.SetIntensity(_cfg.DexGlassLightIntensity);
-            }
-        }
-
-        private void RebuildUnifiedDeXFrostSnapshot()
-        {
-            try
-            {
-                if (_wallpaperLayer == null || _wallpaperLayer.Background == null || _cfg == null || _cfg.Theme == "Material" || _cfg.DexGlassBlurRadius <= 0)
-                {
-                    _dexBlurredWpBmp = null;
-                    return;
-                }
-                int w = Math.Max(320, (int)Math.Round((_rootGrid != null && _rootGrid.ActualWidth > 320 ? _rootGrid.ActualWidth : 1920.0) / 4.0));
-                int h = Math.Max(180, (int)Math.Round((_rootGrid != null && _rootGrid.ActualHeight > 180 ? _rootGrid.ActualHeight : 1080.0) / 4.0));
-                Border sample = new Border
-                {
-                    Width = w,
-                    Height = h,
-                    Background = _wallpaperLayer.Background,
-                    Effect = new BlurEffect { Radius = Math.Max(12.0, _cfg.DexGlassBlurRadius * 0.85), RenderingBias = RenderingBias.Performance }
-                };
-                sample.Measure(new Size(w, h));
-                sample.Arrange(new Rect(0, 0, w, h));
-                RenderTargetBitmap rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-                rtb.Render(sample);
-                rtb.Freeze();
-                _dexBlurredWpBmp = rtb;
-            }
-            catch { _dexBlurredWpBmp = null; }
-        }
-
-        private void RefreshAllAlignedFrostedBackdrops()
-        {
-            if (_t == null || !_t.IsGlass || _cfg == null) return;
-            if (_leftCapsule != null) _leftCapsule.Background = CreateAlignedFrostedBrush(_leftCapsule, _t.GlassCapsuleBg, 0.80);
-            if (_rightCapsule != null) _rightCapsule.Background = CreateAlignedFrostedBrush(_rightCapsule, _t.GlassCapsuleBg, 0.80);
-            if (_morphSheet != null && _morphSheet.Visibility == Visibility.Visible)
-                _morphSheet.Background = CreateAlignedFrostedBrush(_morphSheet, _t.GlassSheetBg, 0.86);
-            if (_dynamicCenter != null)
-                _dynamicCenter.ApplyUnifiedFrostedBackdrop(delegate(Border b) { return CreateAlignedFrostedBrush(b, _t.GlassCapsuleBg, 0.80); });
-            if (_widgetHost != null)
-                _widgetHost.RefreshUnifiedFrostedBackdrops();
-        }
-
-        private Brush CreateAlignedFrostedBrush(Border target, string tintHex, double frostWeight)
-        {
-            if (_dexBlurredWpBmp == null || target == null || _rootGrid == null) return ThemeTokens.BrushOf(tintHex);
-            try
-            {
-                double rootW = _rootGrid.ActualWidth;
-                double rootH = _rootGrid.ActualHeight;
-                double elW = target.ActualWidth;
-                double elH = target.ActualHeight;
-                if (rootW < 100.0 || rootH < 100.0 || elW < 8.0 || elH < 8.0 || !target.IsLoaded)
-                    return ThemeTokens.BrushOf(tintHex);
-
-                Point pt = target.TranslatePoint(new Point(0, 0), _rootGrid);
-                double vx = Math.Max(0.0, Math.Min(0.99, pt.X / rootW));
-                double vy = Math.Max(0.0, Math.Min(0.99, pt.Y / rootH));
-                double vw = Math.Max(0.005, Math.Min(1.0 - vx, elW / rootW));
-                double vh = Math.Max(0.005, Math.Min(1.0 - vy, elH / rootH));
-
-                DrawingGroup dg = new DrawingGroup();
-                dg.Children.Add(new ImageDrawing(_dexBlurredWpBmp, new Rect(0, 0, 1, 1)));
-
-                Color tint = (Color)ColorConverter.ConvertFromString(tintHex);
-                double op = (_cfg != null) ? Math.Max(0.28, Math.Min(0.95, _cfg.DexGlassOpacity * frostWeight + 0.22)) : 0.68;
-                byte a = (byte)Math.Max(72, Math.Min(238, (int)Math.Round(op * 255.0)));
-                SolidColorBrush tintBrush = new SolidColorBrush(Color.FromArgb(a, tint.R, tint.G, tint.B));
-                tintBrush.Freeze();
-                dg.Children.Add(new GeometryDrawing(tintBrush, null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
-
-                LinearGradientBrush sheen = new LinearGradientBrush(
-                    Color.FromArgb(30, 255, 255, 255),
-                    Color.FromArgb(0, 255, 255, 255),
-                    new Point(0, 0), new Point(0, 0.45));
-                sheen.Freeze();
-                dg.Children.Add(new GeometryDrawing(sheen, null, new RectangleGeometry(new Rect(vx, vy, vw, vh))));
-                dg.Freeze();
-
-                DrawingBrush db = new DrawingBrush(dg)
-                {
-                    ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                    Viewbox = new Rect(vx, vy, vw, vh),
-                    Stretch = Stretch.Fill
-                };
-                db.Freeze();
-                return db;
-            }
-            catch { return ThemeTokens.BrushOf(tintHex); }
-        }
-
         private void LoadDexMonitorCalibration()
         {
             try
@@ -4641,9 +4405,9 @@ namespace SyncFrame.UI.Windows
             if (_mediaHotkeysRegistered || _cfg == null || !_cfg.EnableMediaHotkeys) return;
             try
             {
-                IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                IntPtr h = new WindowInteropHelper(this).Handle;
                 if (h == IntPtr.Zero) return;
-                _mediaHotkeySrc = System.Windows.Interop.HwndSource.FromHwnd(h);
+                _mediaHotkeySrc = HwndSource.FromHwnd(h);
                 if (_mediaHotkeySrc != null) _mediaHotkeySrc.AddHook(DexMediaHotkeyHook);
                 Win32Native.RegisterHotKey(h, 9101, 0, Win32Native.VK_MEDIA_PLAY_PAUSE);
                 Win32Native.RegisterHotKey(h, 9102, 0, Win32Native.VK_MEDIA_NEXT_TRACK);
@@ -4659,7 +4423,7 @@ namespace SyncFrame.UI.Windows
             _mediaHotkeysRegistered = false;
             try
             {
-                IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                IntPtr h = new WindowInteropHelper(this).Handle;
                 if (h != IntPtr.Zero)
                 {
                     Win32Native.UnregisterHotKey(h, 9101);
@@ -5051,10 +4815,8 @@ namespace SyncFrame.UI.Windows
         {
             if (string.IsNullOrWhiteSpace(dumpsysIme)) return null;
             // Match mCurrentSubtype / mCurrentInputMethodSubtype locale (e.g. locale=fa_IR or locale=fa or locale=en_US)
-            Match m = Regex.Match(dumpsysIme, @"mCurrent(?:InputMethod)?Subtype[^
-]*?locale=([A-Za-z_-]+)", RegexOptions.IgnoreCase);
-            if (!m.Success) m = Regex.Match(dumpsysIme, @"subtype=[^
-]*?locale=([A-Za-z_-]+)", RegexOptions.IgnoreCase);
+            Match m = RxImeSubtype1.Match(dumpsysIme);
+            if (!m.Success) m = RxImeSubtype2.Match(dumpsysIme);
             if (!m.Success) return null;
             string loc = m.Groups[1].Value.Trim().ToLowerInvariant();
             if (loc.StartsWith("fa") || loc.Contains("persian")) return true;

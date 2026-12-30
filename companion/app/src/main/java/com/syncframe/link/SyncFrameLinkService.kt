@@ -164,7 +164,11 @@ class SyncFrameLinkService : Service() {
             svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "cal_capture").put("qx", qx).put("qy", qy).put("qz", qz).put("qw", qw))
         }
 
+        @Volatile var isLaserActive: Boolean = false
+
         fun sendMagicLaser(active: Boolean) {
+            isLaserActive = active
+            LinkStateBus.publishLaserState(active)
             val svc = activeInstance ?: return
             if (!isConnected) return
             svc.sendJson(JSONObject().put("type", "magic_input").put("kind", "laser").put("active", active))

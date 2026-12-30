@@ -267,8 +267,7 @@ namespace SyncFrame.Core.Device
                     return;
                 }
 
-                // CRITICAL FIX: NEVER inject keyevent 0 when panel is blanked or wantScreenOff is active!
-                // On Android 17 / Evolution X, keyevent 0 wakes the OLED panel and causes constant off/on flashing.
+                // Never inject keyevent 0 while panel is blanked (prevents OLED wake/flash loop on Android 17!)
                 if (!isMediaPlaying && !wantScreenOff && !_panelBlankedBySyncFrame)
                 {
                     _adb.Shell(target, "input keyevent 0 2>/dev/null || true", 1200);

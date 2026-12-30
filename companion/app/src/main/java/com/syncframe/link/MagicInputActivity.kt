@@ -97,7 +97,7 @@ class MagicInputActivity : ComponentActivity(), SensorEventListener {
     private var airMouseEnabled by mutableStateOf(false)
     private var calibratedAbsoluteMode by mutableStateOf(false)
     private var calibrationStep by mutableIntStateOf(-1)
-    private var laserActive by mutableStateOf(false)
+    private var laserActive by mutableStateOf(SyncFrameLinkService.isLaserActive)
     private var isAppResumed by mutableStateOf(true)
     private var refreshNonce by mutableIntStateOf(0)
     private var isFa: Boolean = false
@@ -145,6 +145,7 @@ class MagicInputActivity : ComponentActivity(), SensorEventListener {
     override fun onResume() {
         super.onResume()
         isAppResumed = true
+        laserActive = SyncFrameLinkService.isLaserActive
         registerActiveSensors()
         refreshNonce++
     }
@@ -152,10 +153,6 @@ class MagicInputActivity : ComponentActivity(), SensorEventListener {
     override fun onPause() {
         isAppResumed = false
         sensorManager?.unregisterListener(this)
-        if (laserActive) {
-            laserActive = false
-            SyncFrameLinkService.sendMagicLaser(false)
-        }
         super.onPause()
     }
 
@@ -313,61 +310,6 @@ class MagicInputActivity : ComponentActivity(), SensorEventListener {
                             }
                         }
 
-                        // Large Precision Touchpad Card
-                        LuminaSurfaceCard(palette = palette) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(215.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(palette.tileFill.copy(alpha = 0.72f))
-                                        .border(1.dp, palette.borderColor, RoundedCornerShape(18.dp))
-                                        .pointerInput(Unit) {
-                                            detectTapGestures(
-                                                onTap = {
-                                                    SyncFrameLinkService.sendMagicClick("left", "click")
-                                                    vibrateGentle(12L)
-                                                },
-                                                onLongPress = {
-                                                    SyncFrameLinkService.sendMagicClick("right", "click")
-                                                    vibrateGentle(22L)
-                                                }
-                                            )
-                                        }
-                                        .pointerInput(Unit) {
-                                            detectDragGestures { change, dragAmount ->
-                                                change.consume()
-                                                SyncFrameLinkService.sendMagicMove(dragAmount.x.toDouble() * 1.45, dragAmount.y.toDouble() * 1.45)
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        SyncFrameIcon("magic_aim", palette.accent, palette.isMaterial, Modifier.size(28.dp))
-                                        Text(tr("Lumina Precision Trackpad", "تاچ‌پد دقیق لومینا"), color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                                        Text(tr("Drag = Move • Tap = Left Click • Hold = Right Click", "کشیدن = حرکت • ضربه = کلیک چپ • نگه داشتن = راست‌کلیک"), color = palette.textMuted, fontSize = 10.5.sp, textAlign = TextAlign.Center)
-                                    }
-                                }
-
-                                // Left / Right Click & Scroll Row
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MagicActionPill(palette, tr("Left Click", "کلیک چپ"), false, Modifier.weight(1f)) {
-                                        SyncFrameLinkService.sendMagicClick("left", "click"); vibrateGentle(12L)
-                                    }
-                                    MagicActionPill(palette, tr("Right Click", "کلیک راست"), false, Modifier.weight(1f)) {
-                                        SyncFrameLinkService.sendMagicClick("right", "click"); vibrateGentle(16L)
-                                    }
-                                    MagicActionPill(palette, "▲", false, Modifier.size(width = 48.dp, height = 42.dp)) {
-                                        SyncFrameLinkService.sendMagicScroll(120, 0)
-                                    }
-                                    MagicActionPill(palette, "▼", false, Modifier.size(width = 48.dp, height = 42.dp)) {
-                                        SyncFrameLinkService.sendMagicScroll(-120, 0)
-                                    }
-                                }
-                            }
-                        }
-
                         // Gyro Air-Mouse & 5-Point Calibration Card
                         LuminaSurfaceCard(palette = palette) {
                             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -420,6 +362,61 @@ class MagicInputActivity : ComponentActivity(), SensorEventListener {
                                             SyncFrameLinkService.sendMagicCalRecenter(avg[0], avg[1], avg[2], avg[3])
                                             vibrateGentle(14L)
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Large Precision Touchpad Card
+                        LuminaSurfaceCard(palette = palette) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(310.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(palette.tileFill.copy(alpha = 0.72f))
+                                        .border(1.dp, palette.borderColor, RoundedCornerShape(18.dp))
+                                        .pointerInput(Unit) {
+                                            detectTapGestures(
+                                                onTap = {
+                                                    SyncFrameLinkService.sendMagicClick("left", "click")
+                                                    vibrateGentle(12L)
+                                                },
+                                                onLongPress = {
+                                                    SyncFrameLinkService.sendMagicClick("right", "click")
+                                                    vibrateGentle(22L)
+                                                }
+                                            )
+                                        }
+                                        .pointerInput(Unit) {
+                                            detectDragGestures { change, dragAmount ->
+                                                change.consume()
+                                                SyncFrameLinkService.sendMagicMove(dragAmount.x.toDouble() * 1.45, dragAmount.y.toDouble() * 1.45)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        SyncFrameIcon("magic_aim", palette.accent, palette.isMaterial, Modifier.size(28.dp))
+                                        Text(tr("Lumina Precision Trackpad", "تاچ‌پد دقیق لومینا"), color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                        Text(tr("Drag = Move • Tap = Left Click • Hold = Right Click", "کشیدن = حرکت • ضربه = کلیک چپ • نگه داشتن = راست‌کلیک"), color = palette.textMuted, fontSize = 10.5.sp, textAlign = TextAlign.Center)
+                                    }
+                                }
+
+                                // Left / Right Click & Scroll Row
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MagicActionPill(palette, tr("Left Click", "کلیک چپ"), false, Modifier.weight(1f)) {
+                                        SyncFrameLinkService.sendMagicClick("left", "click"); vibrateGentle(12L)
+                                    }
+                                    MagicActionPill(palette, tr("Right Click", "کلیک راست"), false, Modifier.weight(1f)) {
+                                        SyncFrameLinkService.sendMagicClick("right", "click"); vibrateGentle(16L)
+                                    }
+                                    MagicActionPill(palette, "▲", false, Modifier.size(width = 48.dp, height = 42.dp)) {
+                                        SyncFrameLinkService.sendMagicScroll(120, 0)
+                                    }
+                                    MagicActionPill(palette, "▼", false, Modifier.size(width = 48.dp, height = 42.dp)) {
+                                        SyncFrameLinkService.sendMagicScroll(-120, 0)
                                     }
                                 }
                             }

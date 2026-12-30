@@ -57,7 +57,6 @@ namespace SyncFrame.Services
             long sum = 0;
             List<string> dirs = CollectAllCacheDirs(customAudioCacheDir);
             for (int i = 0; i < dirs.Count; i++) sum += MeasureDirBytes(dirs[i]);
-
             try
             {
                 string tmp = Path.GetTempPath();
@@ -65,7 +64,6 @@ namespace SyncFrame.Services
                 foreach (string f in Directory.GetFiles(tmp, "syncframe_*")) { try { sum += new FileInfo(f).Length; } catch { } }
             }
             catch { }
-
             return sum / 1048576.0;
         }
 
@@ -84,7 +82,6 @@ namespace SyncFrame.Services
                 }
                 catch { }
             }
-
             try
             {
                 string tmp = Path.GetTempPath();
@@ -92,7 +89,6 @@ namespace SyncFrame.Services
                 foreach (string f in Directory.GetFiles(tmp, "syncframe_*")) { try { File.Delete(f); deletedEntries++; } catch { } }
             }
             catch { }
-
             double afterMb = MeasureTotalCacheMB(customAudioCacheDir);
             double reclaimed = Math.Max(0.0, beforeMb - afterMb);
             AppLogger.Info("CacheCleaner", string.Format("Cleaned {0} entries ({1:F2} MB reclaimed).", deletedEntries, reclaimed));
@@ -106,11 +102,7 @@ namespace SyncFrame.Services
             CleanAllCaches(out cacheCnt, customAudioCacheDir);
             removed += cacheCnt;
 
-            string[] fullDirs = new string[]
-            {
-                UserDataPaths.GetActiveDataRoot(),
-                UserDataPaths.GetAppDataBackupDir()
-            };
+            string[] fullDirs = new string[] { UserDataPaths.GetActiveDataRoot(), UserDataPaths.GetAppDataBackupDir() };
             for (int i = 0; i < fullDirs.Length; i++)
             {
                 string d = fullDirs[i];
@@ -122,14 +114,12 @@ namespace SyncFrame.Services
                 }
                 catch { }
             }
-
             try
             {
                 string legacyCfg = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app", UserDataPaths.ConfigFileName);
                 if (File.Exists(legacyCfg)) { File.Delete(legacyCfg); removed++; }
             }
             catch { }
-
             return removed;
         }
 

@@ -412,9 +412,6 @@ namespace SyncFrame.UI.Windows
 
             Content = UiFactory.CreateGlassShell(_t, new Thickness(20, 18, 20, 14), root);
             GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
-            Action glassLiveRefresh = delegate { Dispatcher.BeginInvoke(new Action(delegate { GlassWindowHelper.ApplyGlassBackdrop(this, _cfg); })); };
-            GlassWindowHelper.GlassAppearanceChanged += glassLiveRefresh;
-            Closed += delegate { GlassWindowHelper.GlassAppearanceChanged -= glassLiveRefresh; };
 
             PreviewDragOver += delegate(object s, DragEventArgs e)
             {

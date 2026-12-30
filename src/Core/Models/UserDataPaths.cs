@@ -103,11 +103,7 @@ namespace SyncFrame.Core.Models
             try
             {
                 string dir = GetAppDataBackupDir();
-                string[] cands = new string[]
-                {
-                    GetAppDataBackupConfigPath(),
-                    Path.Combine(dir, ConfigFileName)
-                };
+                string[] cands = new string[] { GetAppDataBackupConfigPath(), Path.Combine(dir, ConfigFileName) };
                 for (int i = 0; i < cands.Length; i++)
                 {
                     if (!File.Exists(cands[i])) continue;

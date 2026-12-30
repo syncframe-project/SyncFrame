@@ -217,7 +217,7 @@ namespace SyncFrame.Core.Scrcpy
                                 ((sc != null && sc.HasDisplayImePolicy) ? " --display-ime-policy=local" : "");
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
             string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
-            bool useFlex = (cfg == null || cfg.DeskFlexDisplay) && (sc != null && sc.HasFlexDisplay);
+            bool useFlex = (sc != null && sc.HasFlexDisplay);
 
             string winMode = !string.IsNullOrEmpty(forceWindowMode) ? forceWindowMode : (cfg != null ? cfg.ResolveAppWindowMode(packageName) : "Desktop");
             bool isPortrait = string.Equals(winMode, "Portrait", StringComparison.OrdinalIgnoreCase);
@@ -245,7 +245,7 @@ namespace SyncFrame.Core.Scrcpy
             string dispPrimary = useFlex
                 ? ("--new-display=" + initW + "x" + initH + "/" + dpi + " --flex-display")
                 : ("--new-display=" + initW + "x" + initH + "/" + dpi);
-            string winSizeArg = " --window-width=" + initW + " --window-height=" + initH;
+            string winSizeArg = useFlex ? "" : (" --window-width=" + initW + " --window-height=" + initH);
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
             string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";

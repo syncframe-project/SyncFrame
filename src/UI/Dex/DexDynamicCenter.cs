@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
@@ -602,15 +602,6 @@ namespace SyncFrame.UI.Dex
                 };
                 _appIconsRow.Children.Add(icoCircle);
             }
-        }
-
-        public void ApplyUnifiedFrostedBackdrop(Func<Border, Brush> backdropFactory)
-        {
-            if (backdropFactory == null || _t == null || !_t.IsGlass) return;
-            Brush b1 = backdropFactory(_pill);
-            if (b1 != null) _pill.Background = b1;
-            Brush b2 = backdropFactory(_appMorphCapsule);
-            if (b2 != null) _appMorphCapsule.Background = b2;
         }
 
         public void ApplySkinTokens(ThemeTokens tokens)

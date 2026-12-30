@@ -272,7 +272,7 @@ namespace SyncFrame.Core.Native
             catch { }
         }
 
-        public static void SetDwmGlassStyle(IntPtr hwnd, bool enableGlass, string style, double opacity = 0.50, string tintHex = "#080B12")
+        public static void SetDwmGlassStyle(IntPtr hwnd, bool enableGlass, string style, double opacity = 0.50, string tintHex = "#080B12", int blurRadius = 18)
         {
             if (hwnd == IntPtr.Zero) return;
             if (!enableGlass) { SetDwmGlass(hwnd, false); return; }
@@ -280,7 +280,7 @@ namespace SyncFrame.Core.Native
             string mode = string.IsNullOrWhiteSpace(style) ? "Acrylic" : style.Trim();
             if (string.Equals(mode, "Blur", StringComparison.OrdinalIgnoreCase))
             {
-                SetDwmGlass(hwnd, true);
+                SetDwmGlass(hwnd, blurRadius > 0);
                 return;
             }
 
@@ -293,8 +293,6 @@ namespace SyncFrame.Core.Native
 
                 if (string.Equals(mode, "Mica", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Layered WPF windows cannot display DWMWA_SYSTEMBACKDROP_TYPE=2 without going clear;
-                    // synthesize true Windows 11 Mica Tint via high-matte Acrylic blended with the live Windows accent!
                     byte ar, ag, ab;
                     ColorMath.ParseRgb(ColorMath.GetWindowsAccentHex(), out ar, out ag, out ab);
                     byte mr = (byte)((18 * 82 + ar * 18) / 100);
@@ -303,7 +301,7 @@ namespace SyncFrame.Core.Native
                     double clMica = Math.Max(0.15, Math.Min(1.0, opacity));
                     int mAlpha = Math.Max(148, Math.Min(232, (int)Math.Round(148 + clMica * 82)));
                     int mAbgr = (mAlpha << 24) | (mb << 16) | (mg << 8) | mr;
-                    AccentPolicy micaAcc = new AccentPolicy { AccentState = 4, AccentFlags = 2, GradientColor = mAbgr, AnimationId = 0 };
+                    AccentPolicy micaAcc = new AccentPolicy { AccentState = blurRadius > 0 ? 4 : 2, AccentFlags = 2, GradientColor = mAbgr, AnimationId = 0 };
                     int mSz = Marshal.SizeOf(micaAcc);
                     IntPtr mPtr = Marshal.AllocHGlobal(mSz);
                     try
@@ -325,14 +323,15 @@ namespace SyncFrame.Core.Native
                 byte r, g, b;
                 ColorMath.ParseRgb(string.IsNullOrWhiteSpace(tintHex) ? "#080B12" : tintHex, out r, out g, out b);
                 double clOp = Math.Max(0.15, Math.Min(1.0, opacity));
+                int blurBoost = Math.Max(0, Math.Min(36, blurRadius));
                 int alphaVal = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase)
-                    ? (int)Math.Round(72 + clOp * 96)
-                    : (int)Math.Round(48 + clOp * 140);
-                alphaVal = Math.Max(68, Math.Min(215, alphaVal));
+                    ? (int)Math.Round(64 + clOp * 92 + blurBoost * 0.45)
+                    : (int)Math.Round(48 + clOp * 136 + blurBoost * 0.65);
+                alphaVal = Math.Max(64, Math.Min(222, alphaVal));
                 int abgr = (alphaVal << 24) | (b << 16) | (g << 8) | r;
 
                 AccentPolicy accent = new AccentPolicy();
-                accent.AccentState = 4;
+                accent.AccentState = (blurBoost > 0) ? 4 : 2;
                 accent.AccentFlags = 2;
                 accent.GradientColor = abgr;
                 accent.AnimationId = 0;

@@ -36,6 +36,18 @@ namespace SyncFrame.UI.Theme
             UiFactory.ApplyWindowIcon(win);
             bool isGlass = (cfg == null || cfg.Theme != "Material");
 
+            Action liveGlassHandler = delegate
+            {
+                try
+                {
+                    if (win != null && win.Dispatcher != null && !win.Dispatcher.HasShutdownStarted)
+                        win.Dispatcher.BeginInvoke(new Action(delegate { ApplyGlassBackdrop(win, cfg); }));
+                }
+                catch { }
+            };
+            GlassAppearanceChanged += liveGlassHandler;
+            win.Closed += delegate { GlassAppearanceChanged -= liveGlassHandler; };
+
             win.SourceInitialized += delegate(object s, EventArgs e)
             {
                 try
@@ -94,8 +106,9 @@ namespace SyncFrame.UI.Theme
                 bool isGlass = (cfg == null || cfg.Theme != "Material");
                 string style = (cfg != null && !string.IsNullOrEmpty(cfg.GlassBackdropStyle)) ? cfg.GlassBackdropStyle : "Acrylic";
                 double op = (cfg != null) ? cfg.DexGlassOpacity : 0.50;
+                int blurPx = (cfg != null) ? cfg.DexGlassBlurRadius : 18;
                 ThemeTokens tok = ThemeTokens.FromConfig(cfg);
-                Win32Native.SetDwmGlassStyle(h, isGlass, style, op, tok.WinBg);
+                Win32Native.SetDwmGlassStyle(h, isGlass, style, op, tok.WinBg, blurPx);
 
                 Border shell = win.Content as Border;
                 if (shell != null)
@@ -117,14 +130,8 @@ namespace SyncFrame.UI.Theme
                 IntPtr h = new WindowInteropHelper(win).Handle;
                 if (h == IntPtr.Zero) return;
                 PresentationSource src = PresentationSource.FromVisual(win);
-                double sx = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformFromDevice.M11 : 1.0;
-                double sy = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformFromDevice.M22 : 1.0;
-                // Guard: use TransformToDevice (device pixels per DIP)
-                if (src != null && src.CompositionTarget != null)
-                {
-                    sx = src.CompositionTarget.TransformToDevice.M11;
-                    sy = src.CompositionTarget.TransformToDevice.M22;
-                }
+                double sx = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformToDevice.M11 : 1.0;
+                double sy = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformToDevice.M22 : 1.0;
                 int wPx = (int)Math.Round(win.ActualWidth * sx);
                 int hPx = (int)Math.Round(win.ActualHeight * sy);
                 int rPx = (int)Math.Round(cornerRadius * sx);

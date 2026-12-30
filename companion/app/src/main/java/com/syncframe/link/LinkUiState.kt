@@ -23,6 +23,7 @@ data class LinkUiState(
     val pcBatPct: Int = -1,
     val pcOnAc: Boolean = true,
     val pcPrivacyActive: Boolean = false,
+    val laserActive: Boolean = false,
     val mediaTitle: String = "",
     val mediaArtist: String = "",
     val mediaPlaying: Boolean = false,
@@ -103,5 +104,9 @@ object LinkStateBus {
 
     fun publishTransferProgress(active: Boolean, label: String, pct: Int, mbps: Double) {
         _state.update { it.copy(transferActive = active, transferLabel = label, transferPct = pct, transferMbps = mbps) }
+    }
+
+    fun publishLaserState(active: Boolean) {
+        _state.update { it.copy(laserActive = active) }
     }
 }

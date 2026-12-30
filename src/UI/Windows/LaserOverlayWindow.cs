@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using SyncFrame.Core.Native;
 using SyncFrame.UI.Theme;
 using WinShapes = System.Windows.Shapes;
@@ -22,6 +23,9 @@ namespace SyncFrame.UI.Windows
         private bool _active = false;
         private bool _spotlightActive = false;
         private bool _inkActive = false;
+        private readonly DispatcherTimer _followTimer;
+        private int _lastCurX = int.MinValue;
+        private int _lastCurY = int.MinValue;
 
         public bool IsSpotlightActive { get { return _spotlightActive; } }
         public bool IsInkActive { get { return _inkActive; } }
@@ -87,6 +91,9 @@ namespace SyncFrame.UI.Windows
             _canvas.Children.Add(_outerHalo);
             _canvas.Children.Add(_innerCore);
             Content = _canvas;
+            _followTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _followTimer.Tick += delegate { UpdateOverlayCursorPosition(); };
+            Closed += delegate { try { _followTimer.Stop(); } catch { } };
 
             SourceInitialized += delegate
             {
@@ -110,8 +117,11 @@ namespace SyncFrame.UI.Windows
             {
                 _outerHalo.Visibility = Visibility.Collapsed;
                 _innerCore.Visibility = Visibility.Collapsed;
+                if (!_spotlightActive && !_inkActive) _followTimer.Stop();
                 return;
             }
+            _lastCurX = int.MinValue; _lastCurY = int.MinValue;
+            if (!_followTimer.IsEnabled) _followTimer.Start();
             if (!IsVisible) Show();
 
             double x = screenX;
@@ -143,7 +153,8 @@ namespace SyncFrame.UI.Windows
             _spotlightActive = enabled;
             if (enabled && !IsVisible) Show();
             _spotlightMask.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-            if (enabled) UpdateOverlayCursorPosition();
+            if (enabled) { UpdateOverlayCursorPosition(); if (!_followTimer.IsEnabled) _followTimer.Start(); }
+            else if (!_active && !_inkActive) _followTimer.Stop();
         }
 
         public void SetInkMode(bool enabled)
@@ -152,6 +163,8 @@ namespace SyncFrame.UI.Windows
             if (enabled && !IsVisible) Show();
             if (!enabled) _inkStroke.Points.Clear();
             _inkStroke.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (enabled) { if (!_followTimer.IsEnabled) _followTimer.Start(); }
+            else if (!_active && !_spotlightActive) _followTimer.Stop();
         }
 
         public void ClearInk() { _inkStroke.Points.Clear(); }
@@ -162,6 +175,9 @@ namespace SyncFrame.UI.Windows
             SyncFrame.Services.MagicInputInjector.POINT pt;
             if (SyncFrame.Services.MagicInputInjector.GetCursorPos(out pt))
             {
+                if (pt.X == _lastCurX && pt.Y == _lastCurY) return;
+                _lastCurX = pt.X;
+                _lastCurY = pt.Y;
                 PresentationSource src = PresentationSource.FromVisual(this);
                 double sx = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformFromDevice.M11 : 1.0;
                 double sy = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformFromDevice.M22 : 1.0;

@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity(), SyncFrameComposeActions {
     override fun onOpenMagicMouse() = startActivity(Intent(this, MagicInputActivity::class.java))
     override fun onLockPc() = SyncFrameLinkService.sendLockPc()
     override fun onTogglePrivacy() = SyncFrameLinkService.sendPrivacyShield(!SyncFrameLinkService.pcPrivacyActive)
+    override fun onToggleLaser() = SyncFrameLinkService.sendMagicLaser(!SyncFrameLinkService.isLaserActive)
     override fun onScanDoc() = startActivity(Intent(this, QuickScanActivity::class.java))
     override fun onTriggerStagedUpdate() = triggerStagedInPlaceUpdate()
 

@@ -67,7 +67,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 46;
+        public const int ExpectedCompanionVersionCode = 48;
         public const int UdpMagicPort = 27191;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
@@ -611,7 +611,7 @@ namespace SyncFrame.Services
                         _stp2Server.FileReceived += delegate(string kind, string savedPath)
                         {
                             AppLogger.Info("STP2", "Delivered file over STP/2 (Port 27190): " + Path.GetFileName(savedPath));
-                    if (ShareToPcReceived != null) { try { ShareToPcReceived(kind, savedPath); } catch { } }
+                    if (ShareToPcReceived != null) { try { ShareToPcReceived("stp2_" + kind, savedPath); } catch { } }
                         };
                         _stp2Server.Start();
                     }
@@ -1623,7 +1623,6 @@ namespace SyncFrame.Services
 
                 if (string.IsNullOrWhiteSpace(resolvedPath))
                 {
-                    // Root view: Quick Folders + All Ready Windows Drives (C:\, D:\, E:\...)
                     string[,] quick = new string[,]
                     {
                         { "Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) },
@@ -1633,27 +1632,13 @@ namespace SyncFrame.Services
                     for (int i = 0; i < 3; i++)
                     {
                         if (!string.IsNullOrWhiteSpace(quick[i, 1]) && Directory.Exists(quick[i, 1]))
-                        {
-                            items.Add(new Dictionary<string, object>
-                            {
-                                { "name", quick[i, 0] },
-                                { "path", quick[i, 1] },
-                                { "is_dir", true },
-                                { "size", 0L }
-                            });
-                        }
+                            items.Add(new Dictionary<string, object> { { "name", quick[i, 0] }, { "path", quick[i, 1] }, { "is_dir", true }, { "size", 0L } });
                     }
                     foreach (DriveInfo di in DriveInfo.GetDrives())
                     {
                         if (!di.IsReady) continue;
                         string lbl = string.IsNullOrWhiteSpace(di.VolumeLabel) ? di.Name : (di.Name + " (" + di.VolumeLabel + ")");
-                        items.Add(new Dictionary<string, object>
-                        {
-                            { "name", lbl },
-                            { "path", di.RootDirectory.FullName },
-                            { "is_dir", true },
-                            { "size", di.AvailableFreeSpace }
-                        });
+                        items.Add(new Dictionary<string, object> { { "name", lbl }, { "path", di.RootDirectory.FullName }, { "is_dir", true }, { "size", di.AvailableFreeSpace } });
                     }
                 }
                 else if (Directory.Exists(resolvedPath))
@@ -1671,25 +1656,13 @@ namespace SyncFrame.Services
                     for (int i = 0; i < dirs.Length && count < 180; i++)
                     {
                         if ((dirs[i].Attributes & FileAttributes.Hidden) != 0 || (dirs[i].Attributes & FileAttributes.System) != 0) continue;
-                        items.Add(new Dictionary<string, object>
-                        {
-                            { "name", dirs[i].Name },
-                            { "path", dirs[i].FullName },
-                            { "is_dir", true },
-                            { "size", 0L }
-                        });
+                        items.Add(new Dictionary<string, object> { { "name", dirs[i].Name }, { "path", dirs[i].FullName }, { "is_dir", true }, { "size", 0L } });
                         count++;
                     }
                     for (int i = 0; i < files.Length && count < 260; i++)
                     {
                         if ((files[i].Attributes & FileAttributes.Hidden) != 0 || (files[i].Attributes & FileAttributes.System) != 0) continue;
-                        items.Add(new Dictionary<string, object>
-                        {
-                            { "name", files[i].Name },
-                            { "path", files[i].FullName },
-                            { "is_dir", false },
-                            { "size", files[i].Length }
-                        });
+                        items.Add(new Dictionary<string, object> { { "name", files[i].Name }, { "path", files[i].FullName }, { "is_dir", false }, { "size", files[i].Length } });
                         count++;
                     }
                 }

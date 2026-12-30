@@ -8,28 +8,13 @@ namespace SyncFrame.Core.Models
 {
     public class WorkspaceProfileConfig
     {
-        public int ProfileSchemaVer { get; set; }
         public string Id { get; set; }
         public string Name { get; set; }
-        public string Theme { get; set; }
-        public string SeedHex { get; set; }
-        public string GlassBackdropStyle { get; set; }
-        public double DexGlassOpacity { get; set; }
-        public int DexGlassBlurRadius { get; set; }
         public string Wallpaper { get; set; }
-        public double DexWallpaperDim { get; set; }
-        public double DexGlassLightIntensity { get; set; }
-        public bool DexGlassLightMotion { get; set; }
-        public bool DexGlassFloorReflection { get; set; }
-        public bool GlobalMusicColorSync { get; set; }
         public string AudioRoute { get; set; }
-        public string CallAnswerMode { get; set; }
-        public string KeyboardMode { get; set; }
         public int DexAppDpi { get; set; }
         public bool GamingGamepadUhid { get; set; }
         public bool ScreenOff { get; set; }
-        public bool MagicInputInDex { get; set; }
-        public bool DexTaskbarAutoHide { get; set; }
         public bool EnableDnd { get; set; }
     }
 
@@ -202,9 +187,9 @@ namespace SyncFrame.Core.Models
         public string SharedFilesSaveFolder { get; set; }   // "" = SyncFrameData\downloads
         public string ScansSaveFolder { get; set; }         // "" = SyncFrameData\scans
         public string AudioCacheFolder { get; set; }        // "" = SyncFrameData\audio_cache
-        public bool AudioBitPerfectMode { get; set; }       // Unity Gain DAC Direct Mode (no EQ)
+        public bool AudioBitPerfectMode { get; set; }       // Pure Unity-Gain DAC Mode (100% digital, no EQ)
         public bool AutoBackupToAppData { get; set; }       // Auto-mirror settings, connections & layouts to %LocalAppData%\SyncFrame
-        public bool EnableMediaHotkeys { get; set; }        // Global Play/Pause/Next/Prev media hotkeys
+        public bool EnableMediaHotkeys { get; set; }        // Global Play/Pause/Next/Prev hardware media keys
         public string ActiveWorkspaceProfile { get; set; }
         public List<WorkspaceProfileConfig> WorkspaceProfiles { get; set; }
         public Dictionary<string, MonitorCalibrationEntry> MonitorCalibrationProfiles { get; set; }
@@ -359,49 +344,15 @@ namespace SyncFrame.Core.Models
         {
             return new List<WorkspaceProfileConfig>
             {
-                new WorkspaceProfileConfig { ProfileSchemaVer = 2, Id = "Work", Name = "Work & Focus", Theme = "Glass", SeedHex = "#38BDF8", GlassBackdropStyle = "Acrylic", DexGlassOpacity = 0.50, DexGlassBlurRadius = 18, Wallpaper = "DEFAULT", DexWallpaperDim = 0.14, DexGlassLightIntensity = 0.85, DexGlassLightMotion = true, DexGlassFloorReflection = true, GlobalMusicColorSync = true, AudioRoute = "PC", CallAnswerMode = "Phone", KeyboardMode = "UHID", DexAppDpi = 160, GamingGamepadUhid = false, ScreenOff = true, MagicInputInDex = false, DexTaskbarAutoHide = false, EnableDnd = true },
-                new WorkspaceProfileConfig { ProfileSchemaVer = 2, Id = "Gaming", Name = "Gaming Low-Latency", Theme = "Material", SeedHex = "#A855F7", GlassBackdropStyle = "Acrylic", DexGlassOpacity = 0.72, DexGlassBlurRadius = 12, Wallpaper = "GLASS_OWL", DexWallpaperDim = 0.24, DexGlassLightIntensity = 0.65, DexGlassLightMotion = true, DexGlassFloorReflection = true, GlobalMusicColorSync = true, AudioRoute = "PC", CallAnswerMode = "Phone", KeyboardMode = "UHID", DexAppDpi = 160, GamingGamepadUhid = true, ScreenOff = true, MagicInputInDex = false, DexTaskbarAutoHide = true, EnableDnd = true },
-                new WorkspaceProfileConfig { ProfileSchemaVer = 2, Id = "Media", Name = "Audiophile & Media", Theme = "Glass", SeedHex = "#F43F5E", GlassBackdropStyle = "Acrylic", DexGlassOpacity = 0.44, DexGlassBlurRadius = 24, Wallpaper = "GLASS_ROSE", DexWallpaperDim = 0.10, DexGlassLightIntensity = 1.0, DexGlassLightMotion = true, DexGlassFloorReflection = true, GlobalMusicColorSync = true, AudioRoute = "PC", CallAnswerMode = "Phone", KeyboardMode = "UHID", DexAppDpi = 180, GamingGamepadUhid = false, ScreenOff = true, MagicInputInDex = true, DexTaskbarAutoHide = false, EnableDnd = false }
+                new WorkspaceProfileConfig { Id = "Work", Name = "Work & Focus", Wallpaper = "DEFAULT", AudioRoute = "PC", DexAppDpi = 160, GamingGamepadUhid = false, ScreenOff = true, EnableDnd = true },
+                new WorkspaceProfileConfig { Id = "Gaming", Name = "Gaming Low-Latency", Wallpaper = "GLASS_OWL", AudioRoute = "PC", DexAppDpi = 160, GamingGamepadUhid = true, ScreenOff = true, EnableDnd = true },
+                new WorkspaceProfileConfig { Id = "Media", Name = "Audiophile & Media", Wallpaper = "GLASS_ROSE", AudioRoute = "PC", DexAppDpi = 180, GamingGamepadUhid = false, ScreenOff = true, EnableDnd = false }
             };
         }
 
         public void EnsureWorkspaceProfiles()
         {
-            if (WorkspaceProfiles == null || WorkspaceProfiles.Count == 0)
-            {
-                WorkspaceProfiles = CreateDefaultWorkspaceProfiles();
-            }
-            else
-            {
-                // Auto-migrate legacy saved profiles (missing Theme / GlobalMusicColorSync / Glass fields -> defaulted to false/0!)
-                List<WorkspaceProfileConfig> defs = CreateDefaultWorkspaceProfiles();
-                for (int i = 0; i < WorkspaceProfiles.Count; i++)
-                {
-                    WorkspaceProfileConfig p = WorkspaceProfiles[i];
-                    if (p == null) continue;
-                    if (p.ProfileSchemaVer < 2 || string.IsNullOrWhiteSpace(p.Theme) || p.DexGlassOpacity < 0.15)
-                    {
-                        WorkspaceProfileConfig match = defs[0];
-                        for (int d = 0; d < defs.Count; d++)
-                        {
-                            if (string.Equals(defs[d].Id, p.Id, StringComparison.OrdinalIgnoreCase)) { match = defs[d]; break; }
-                        }
-                        if (string.IsNullOrWhiteSpace(p.Theme)) p.Theme = match.Theme;
-                        if (string.IsNullOrWhiteSpace(p.SeedHex)) p.SeedHex = match.SeedHex;
-                        if (string.IsNullOrWhiteSpace(p.GlassBackdropStyle)) p.GlassBackdropStyle = match.GlassBackdropStyle;
-                        if (p.DexGlassOpacity < 0.15 || p.DexGlassOpacity > 1.0) p.DexGlassOpacity = match.DexGlassOpacity;
-                        if (p.DexGlassBlurRadius <= 0 || p.DexGlassBlurRadius > 36) p.DexGlassBlurRadius = match.DexGlassBlurRadius;
-                        if (string.IsNullOrWhiteSpace(p.Wallpaper)) p.Wallpaper = match.Wallpaper;
-                        if (p.DexGlassLightIntensity <= 0.0) p.DexGlassLightIntensity = match.DexGlassLightIntensity;
-                        p.DexGlassLightMotion = true;
-                        p.DexGlassFloorReflection = true;
-                        p.GlobalMusicColorSync = true;
-                        if (string.IsNullOrWhiteSpace(p.KeyboardMode)) p.KeyboardMode = "UHID";
-                        if (string.IsNullOrWhiteSpace(p.CallAnswerMode)) p.CallAnswerMode = "Phone";
-                        p.ProfileSchemaVer = 2;
-                    }
-                }
-            }
+            if (WorkspaceProfiles == null || WorkspaceProfiles.Count == 0) WorkspaceProfiles = CreateDefaultWorkspaceProfiles();
             if (MonitorCalibrationProfiles == null) MonitorCalibrationProfiles = new Dictionary<string, MonitorCalibrationEntry>(StringComparer.OrdinalIgnoreCase);
             if (string.IsNullOrWhiteSpace(ActiveWorkspaceProfile)) ActiveWorkspaceProfile = "Work";
         }

@@ -162,6 +162,23 @@ namespace SyncFrame.UI
                         using (SyncFrame.Services.GlobalClipboardSyncManager clipMgr = new SyncFrame.Services.GlobalClipboardSyncManager(adb, cfg, target, scCaps != null ? scCaps.Version : "3.1", app.Dispatcher))
                         using (SyncFrame.Services.CompanionBridgeService compBridge = new SyncFrame.Services.CompanionBridgeService(adb, target, appDir, true))
                         {
+                            LaserOverlayWindow globalLaserWin = null;
+                            compBridge.MagicInputReceived += delegate(System.Collections.Generic.Dictionary<string, object> evt)
+                            {
+                                if (evt == null || mode == "Desktop" || mode == "MagicInput") return;
+                                string kind = evt.ContainsKey("kind") ? (Convert.ToString(evt["kind"]) ?? "") : "";
+                                if (kind != "laser") return;
+                                bool on = evt.ContainsKey("active") && Convert.ToBoolean(evt["active"]);
+                                app.Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    try
+                                    {
+                                        if (on && globalLaserWin == null) globalLaserWin = new LaserOverlayWindow(cfg.MagicLaserColor);
+                                        if (globalLaserWin != null) globalLaserWin.SetLaserState(on);
+                                    }
+                                    catch { }
+                                }));
+                            };
                             compBridge.MediaStateReceived += delegate(SyncFrame.Services.CompanionMediaState ms)
                             {
                                 if (ms == null) return;
@@ -274,6 +291,7 @@ namespace SyncFrame.UI
                             }
                             finally
                             {
+                                if (globalLaserWin != null) { try { app.Dispatcher.Invoke(new Action(delegate { globalLaserWin.SetLaserState(false); globalLaserWin.Close(); })); } catch { } globalLaserWin = null; }
                                 try { power.RestoreSilentlyOnExit(target, activeDev); } catch { }
                             }
                         } // End GlobalClipboardSyncManager scope

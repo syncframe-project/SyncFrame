@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using SyncFrame.Core.Native;
@@ -395,16 +395,17 @@ namespace SyncFrame.Audio
             {
                 using (MemoryStream ms = new MemoryStream(imageBytes))
                 using (System.Drawing.Bitmap src = new System.Drawing.Bitmap(ms))
-                using (System.Drawing.Bitmap small = new System.Drawing.Bitmap(src, 28, 28))
+                using (System.Drawing.Bitmap small = new System.Drawing.Bitmap(src, 44, 44))
                 {
-                    double bestScore1 = -1.0;
-                    double bestHue1 = -1.0;
-                    string raw1 = null;
+                    // Monet-style 36-bin (10-deg) chromatic population quantizer:
+                    // Picks the true dominant vibrant cover color + a genuinely distinct (>= 62 deg) secondary tone!
+                    double[] binWeight = new double[36];
+                    double[] binBestPixScore = new double[36];
+                    double[] binHueSum = new double[36];
+                    double[] binSatSum = new double[36];
+                    double[] binLumSum = new double[36];
+                    string[] binBestHex = new string[36];
 
-                    double bestScore2 = -1.0;
-                    string raw2 = null;
-
-                    // Pass 1: Strongest primary chromatic tone
                     for (int y = 0; y < small.Height; y++)
                     {
                         for (int x = 0; x < small.Width; x++)
@@ -412,46 +413,73 @@ namespace SyncFrame.Audio
                             System.Drawing.Color c = small.GetPixel(x, y);
                             string hx = string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
                             double[] hsl = ColorMath.HexToHsl(hx);
-                            double sat = hsl[1], lum = hsl[2];
-                            if (lum < 0.14 || lum > 0.86 || sat < 0.22) continue;
-                            double score = sat * (1.0 - Math.Abs(lum - 0.52));
-                            if (score > bestScore1)
+                            double h = hsl[0], sat = hsl[1], lum = hsl[2];
+                            if (lum < 0.13 || lum > 0.87 || sat < 0.20) continue;
+
+                            int b = ((int)(h / 10.0)) % 36;
+                            if (b < 0) b += 36;
+                            double w = Math.Pow(sat, 1.35) * (1.0 - Math.Abs(lum - 0.50) * 1.15);
+                            if (w <= 0.01) continue;
+
+                            binWeight[b] += w;
+                            binHueSum[b] += h * w;
+                            binSatSum[b] += sat * w;
+                            binLumSum[b] += lum * w;
+                            if (w > binBestPixScore[b])
                             {
-                                bestScore1 = score;
-                                bestHue1 = hsl[0];
-                                raw1 = hx;
+                                binBestPixScore[b] = w;
+                                binBestHex[b] = hx;
                             }
                         }
                     }
 
-                    if (string.IsNullOrEmpty(raw1)) return false;
-
-                    // Pass 2: Distinct secondary tone (>= 28° hue distance from Primary)
-                    for (int y = 0; y < small.Height; y++)
+                    // Pick dominant Primary hue cluster
+                    int bestBin1 = -1;
+                    double bestW1 = 0.0;
+                    for (int i = 0; i < 36; i++)
                     {
-                        for (int x = 0; x < small.Width; x++)
+                        if (binWeight[i] > bestW1 && !string.IsNullOrEmpty(binBestHex[i]))
                         {
-                            System.Drawing.Color c = small.GetPixel(x, y);
-                            string hx = string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
-                            double[] hsl = ColorMath.HexToHsl(hx);
-                            double sat = hsl[1], lum = hsl[2];
-                            if (lum < 0.14 || lum > 0.86 || sat < 0.24) continue;
-                            double dh = Math.Abs(hsl[0] - bestHue1);
-                            if (dh > 180.0) dh = 360.0 - dh;
-                            if (dh < 28.0) continue;
-                            double score = sat * (1.0 - Math.Abs(lum - 0.52)) * Math.Min(1.25, dh / 60.0);
-                            if (score > bestScore2)
-                            {
-                                bestScore2 = score;
-                                raw2 = hx;
-                            }
+                            bestW1 = binWeight[i];
+                            bestBin1 = i;
+                        }
+                    }
+                    if (bestBin1 < 0) return false;
+
+                    double hue1 = binHueSum[bestBin1] / bestW1;
+                    double sat1 = Math.Max(0.55, Math.Min(0.95, (binSatSum[bestBin1] / bestW1) + 0.10));
+                    double lum1 = Math.Max(0.48, Math.Min(0.68, binLumSum[bestBin1] / bestW1));
+                    primaryHex = ColorMath.HslToHex(hue1, sat1, lum1, "FF");
+
+                    // Pick genuinely distinct Secondary cover hue cluster (>= 62 deg separation & meaningful population)
+                    int bestBin2 = -1;
+                    double bestScore2 = 0.0;
+                    for (int i = 0; i < 36; i++)
+                    {
+                        if (binWeight[i] < bestW1 * 0.08 || string.IsNullOrEmpty(binBestHex[i])) continue;
+                        double h2 = binHueSum[i] / binWeight[i];
+                        double dh = Math.Abs(h2 - hue1);
+                        if (dh > 180.0) dh = 360.0 - dh;
+                        if (dh < 62.0) continue;
+                        double sc2 = binWeight[i] * Math.Min(1.45, dh / 85.0);
+                        if (sc2 > bestScore2)
+                        {
+                            bestScore2 = sc2;
+                            bestBin2 = i;
                         }
                     }
 
-                    primaryHex = ColorMath.ClampForUiContrast(raw1);
-                    secondaryHex = !string.IsNullOrEmpty(raw2)
-                        ? ColorMath.ClampForUiContrast(raw2)
-                        : ColorMath.ComplementaryHex(primaryHex, 42.0);
+                    if (bestBin2 >= 0)
+                    {
+                        double hue2 = binHueSum[bestBin2] / binWeight[bestBin2];
+                        double sat2 = Math.Max(0.58, Math.Min(0.95, (binSatSum[bestBin2] / binWeight[bestBin2]) + 0.10));
+                        double lum2 = Math.Max(0.46, Math.Min(0.66, binLumSum[bestBin2] / binWeight[bestBin2]));
+                        secondaryHex = ColorMath.HslToHex(hue2, sat2, lum2, "FF");
+                    }
+                    else
+                    {
+                        secondaryHex = ColorMath.MonetDualSecondaryHex(primaryHex);
+                    }
                     return true;
                 }
             }

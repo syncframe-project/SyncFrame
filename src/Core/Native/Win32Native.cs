@@ -324,17 +324,28 @@ namespace SyncFrame.Core.Native
                 ColorMath.ParseRgb(string.IsNullOrWhiteSpace(tintHex) ? "#080B12" : tintHex, out r, out g, out b);
                 double clOp = Math.Max(0.15, Math.Min(1.0, opacity));
                 int blurBoost = Math.Max(0, Math.Min(36, blurRadius));
-                int alphaVal = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase)
-                    ? (int)Math.Round(64 + clOp * 92 + blurBoost * 0.45)
-                    : (int)Math.Round(48 + clOp * 136 + blurBoost * 0.65);
-                alphaVal = Math.Max(64, Math.Min(222, alphaVal));
-                int abgr = (alphaVal << 24) | (b << 16) | (g << 8) | r;
+                bool isCrystal = string.Equals(mode, "Crystal", StringComparison.OrdinalIgnoreCase);
 
                 AccentPolicy accent = new AccentPolicy();
-                accent.AccentState = (blurBoost > 0) ? 4 : 2;
-                accent.AccentFlags = 2;
-                accent.GradientColor = abgr;
-                accent.AnimationId = 0;
+                if (isCrystal)
+                {
+                    // Crystal Glass: crisp optical transparency (AccentState 3 light glass blur when ON, AccentState 2 clear tint when OFF)
+                    // Distinct from heavy matte Acrylic!
+                    int cAlpha = Math.Max(26, Math.Min(115, (int)Math.Round(24 + clOp * 76)));
+                    accent.AccentState = (blurBoost > 0) ? 3 : 2;
+                    accent.AccentFlags = (blurBoost > 0) ? 0 : 2;
+                    accent.GradientColor = (blurBoost > 0) ? 0 : ((cAlpha << 24) | (b << 16) | (g << 8) | r);
+                    accent.AnimationId = 0;
+                }
+                else
+                {
+                    // Acrylic: rich frosted matte blur (AccentState 4)
+                    int alphaVal = Math.Max(78, Math.Min(232, (int)Math.Round(72 + clOp * 145 + blurBoost * 0.40)));
+                    accent.AccentState = (blurBoost > 0) ? 4 : 2;
+                    accent.AccentFlags = 2;
+                    accent.GradientColor = (alphaVal << 24) | (b << 16) | (g << 8) | r;
+                    accent.AnimationId = 0;
+                }
 
                 int size = Marshal.SizeOf(accent);
                 IntPtr ptr = Marshal.AllocHGlobal(size);

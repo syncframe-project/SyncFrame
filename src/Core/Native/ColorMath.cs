@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.Win32;
 
 namespace SyncFrame.Core.Native
@@ -119,6 +119,27 @@ namespace SyncFrame.Core.Native
             double s = Math.Max(0.45, Math.Min(0.92, hsl[1]));
             double l = Math.Max(0.46, Math.Min(0.70, hsl[2]));
             return HslToHex(h, s, l, "FF");
+        }
+
+        /// <summary>
+        /// Derives a true Material You / Monet harmonic secondary tone (65-115 deg perceptual separation)
+        /// tuned per hue family so dual-tone crystal lighting ALWAYS displays two vivid, distinct colors.
+        /// </summary>
+        public static string MonetDualSecondaryHex(string primaryHex)
+        {
+            double[] hsl = HexToHsl(string.IsNullOrEmpty(primaryHex) ? "#FF38BDF8" : primaryHex);
+            double h = hsl[0];
+            double shift;
+            if (h >= 175.0 && h < 245.0) shift = 92.0;        // Cyan / Azure -> Electric Violet-Magenta
+            else if (h >= 245.0 && h < 300.0) shift = 76.0;   // Indigo / Violet -> Hot Rose-Magenta
+            else if (h >= 300.0 || h < 20.0) shift = -68.0;   // Magenta / Rose / Red -> Deep Royal Violet (or warm coral)
+            else if (h >= 20.0 && h < 75.0) shift = -62.0;    // Gold / Amber -> Crimson Rose
+            else if (h >= 75.0 && h < 175.0) shift = 96.0;    // Emerald / Lime -> Sapphire Blue
+            else shift = 85.0;
+
+            double s = Math.Max(0.72, Math.Min(0.96, hsl[1] + 0.12));
+            double l = 0.54;
+            return HslToHex(h + shift, s, l, "FF");
         }
 
         public static string LerpHex(string hexA, string hexB, double t, string alphaHex = "FF")

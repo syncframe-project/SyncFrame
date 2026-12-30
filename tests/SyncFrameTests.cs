@@ -312,14 +312,14 @@ namespace SyncFrame.Tests
             });
 
             // 9. Jetpack Compose Android v0.5.1 (versionCode=43, compileSdk 37.1, Custom Wallpaper, 10dp Card Blur, UDP Magic, 1MB STP/2)
-            AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=51, compileSdk 37.1, Persian KCM + Locale, Last-Media Resume, STP/2)", delegate
+            AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=54, compileSdk 37.1, Persian KCM + 4K Crystal Pack, STP/2)", delegate
             {
-                if (CompanionBridgeService.ExpectedCompanionVersionCode != 51) return false;
+                if (CompanionBridgeService.ExpectedCompanionVersionCode != 54) return false;
                 string gr = File.ReadAllText(Path.Combine(root, "companion", "app", "build.gradle.kts"));
                 string th = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "LuminaComposeTheme.kt"));
                 string sv = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
                 string st = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "Stp2TransferClient.kt"));
-                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 51") && gr.Contains("compose = true")
+                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 54") && gr.Contains("compose = true")
                     && th.Contains("CUSTOM_WALLPAPER_FILE") && th.Contains("Modifier.blur(10.dp)") && th.Contains("Color(0x9E000000)")
                     && sv.Contains("dex_wallpaper_sync") && sv.Contains("trySendUdpMagic") && sv.Contains("PREF_PC_LAN_HOST")
                     && st.Contains("SOCKET_BUF = 2 * 1024 * 1024") && !File.Exists(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameBridgeImeService.kt"));
@@ -335,7 +335,11 @@ namespace SyncFrame.Tests
                 bool hasWps = File.Exists(Path.Combine(root, "app", "assets", "dex_wp_logo.png"))
                            && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_rose.jpg"))
                            && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_feather.jpg"))
-                           && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_owl.jpg"));
+                           && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_owl.jpg"))
+                           && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_logo.sfwall"))
+                           && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_rose.sfwall"))
+                           && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_rostam.sfwall"))
+                           && File.Exists(Path.Combine(root, "app", "assets", "dex_wp_owl.sfwall"));
                 string extractedUrl = OtpDetector.ExtractFirstUrl("سلام لینک شما: https://syncframe.dev/test?a=1. چک کن");
                 bool gradOk = ThemeTokens.GradientOf("#CC0A0F1A", "#EE060912") != null;
                 AppConfig defCfg = new AppConfig();
@@ -349,9 +353,9 @@ namespace SyncFrame.Tests
                 string wdTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Dex", "DexWidgets.cs"));
                 string lgaTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Dex", "LuminaGlassAtmosphere.cs"));
                 string klXml = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "res", "xml", "keyboard_layouts.xml"));
-                bool hasKcm = File.Exists(Path.Combine(root, "companion", "app", "src", "main", "res", "raw", "keyboard_layout_syncframe_persian_win.kcm")) && manTxt.Contains("QUERY_KEYBOARD_LAYOUTS") && klXml.Contains("fa-IR");
+                bool hasKcm = File.Exists(Path.Combine(root, "companion", "app", "src", "main", "res", "raw", "keyboard_layout_syncframe_persian_win.kcm")) && manTxt.Contains("QUERY_KEYBOARD_LAYOUTS") && klXml.Contains("keyboardLocale=\"fa\"");
                 bool flexSafe = scTxt.Contains("string winSizeArg = useFlex ? \"\"") && scTxt.Contains("+ awake + uhid + \" --no-audio");
-                bool cleanChecks = defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && stpTxt.Contains("HandlePcToPhoneDownload") && dcTxt.Contains("UpdateTransferRing") && scTxt.Contains("--start-app=+") && scTxt.Contains("sc.HasFlexDisplay") && wdTxt.Contains("WidgetGlassBinding") && lgaTxt.Contains("CleanCrystalMaskBitmap") && hasKcm && flexSafe
+                bool cleanChecks = defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && stpTxt.Contains("HandlePcToPhoneDownload") && dcTxt.Contains("UpdateTransferRing") && scTxt.Contains("--start-app=+") && scTxt.Contains("sc.HasFlexDisplay") && wdTxt.Contains("WidgetGlassBinding") && lgaTxt.Contains("BuildHybridDualToneBasis") && lgaTxt.Contains("BuildImageDrivenFloorReflection") && lgaTxt.Contains("TryLoadSfwallAlbedo") && ColorMath.MonetDualSecondaryHex("#FF38BDF8").Length == 9 && hasKcm && flexSafe
                     && !manTxt.Contains("SyncFrameBridgeImeService") && caTxt.Contains("BackHandler") && caTxt.Contains("onToggleLaser") && gyroAboveTrackpad;
                 return winCount >= 20 && gradOk && blk && otp == "739120" && extractedUrl == "https://syncframe.dev/test?a=1" && cleanChecks && hasWps;
             });

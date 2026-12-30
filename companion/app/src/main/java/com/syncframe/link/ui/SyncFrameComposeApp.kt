@@ -614,7 +614,7 @@ private fun SettingsTabContent(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SkinChip(palette, "Logo", s.dexWallpaper.contains("logo", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_logo.png") }
                     SkinChip(palette, "Rose", s.dexWallpaper.contains("rose", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_rose.jpg") }
-                    SkinChip(palette, "Wings", s.dexWallpaper.contains("feather", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_feather.jpg") }
+                    SkinChip(palette, "Rostam", s.dexWallpaper.contains("feather", true) || s.dexWallpaper.contains("rostam", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_feather.jpg") }
                     SkinChip(palette, "Owl", s.dexWallpaper.contains("owl", true), Modifier.weight(1f)) { actions.onSetSyncedString("DexWallpaper", "dex_wp_owl.jpg") }
                 }
 

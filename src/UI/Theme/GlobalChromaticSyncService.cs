@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Windows;
@@ -74,7 +74,7 @@ namespace SyncFrame.UI.Theme
             if (!IsMusicPaletteActive && cfg != null && !string.IsNullOrEmpty(cfg.SeedHex))
             {
                 CurrentPrimaryHex = ColorMath.ClampForUiContrast(cfg.SeedHex);
-                CurrentSecondaryHex = ColorMath.ComplementaryHex(CurrentPrimaryHex, 42.0);
+                CurrentSecondaryHex = ColorMath.MonetDualSecondaryHex(CurrentPrimaryHex);
             }
         }
 
@@ -181,7 +181,7 @@ namespace SyncFrame.UI.Theme
         {
             if (string.IsNullOrWhiteSpace(primaryHex)) return;
             string p = ColorMath.ClampForUiContrast(primaryHex);
-            string s = string.IsNullOrWhiteSpace(secondaryHex) ? ColorMath.ComplementaryHex(p, 42.0) : ColorMath.ClampForUiContrast(secondaryHex);
+            string s = string.IsNullOrWhiteSpace(secondaryHex) ? ColorMath.MonetDualSecondaryHex(p) : ColorMath.ClampForUiContrast(secondaryHex);
             PublishPaletteDebounced(p, s, trackKey ?? "", true, isPlaying);
         }
 

@@ -710,7 +710,7 @@ namespace SyncFrame.UI.Windows
                     try
                     {
                         List<AudioTrack> cached = _lib.LoadLibraryIndex(_cfg.AudioMusicRoot);
-                        List<AudioFolderSummary> grouped = (cached != null && cached.Count > 0) ? AudioLibraryService.GroupFolders(cached) : null;
+                        List<AudioFolder> grouped = (cached != null && cached.Count > 0) ? AudioLibraryService.GroupFolders(cached) : null;
                         Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
                         {
                             if (_isClosed) return;

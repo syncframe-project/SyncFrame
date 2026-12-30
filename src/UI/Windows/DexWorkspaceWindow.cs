@@ -2680,7 +2680,7 @@ namespace SyncFrame.UI.Windows
             {
                 { "DEFAULT",       "dex_wp_logo.png",    fa ? "لوگوی شیشه‌ای" : "SyncFrame Glass" },
                 { "GLASS_ROSE",    "dex_wp_rose.jpg",    fa ? "برگ گل رز" : "Crystal Rose" },
-                { "GLASS_FEATHER", "dex_wp_feather.jpg", fa ? "بال‌های کریستالی" : "Crystal Wings" },
+                { "GLASS_FEATHER", "dex_wp_feather.jpg", fa ? "رستم کریستالی" : "Crystal Rostam" },
                 { "GLASS_OWL",     "dex_wp_owl.jpg",     fa ? "جغد و پر طاووس" : "Crystal Owl" }
             };
             for (int i = 0; i < 4; i++)
@@ -2785,7 +2785,7 @@ namespace SyncFrame.UI.Windows
             Button bCustom = UiFactory.CreatePillButton(fa ? "انتخاب عکس دلخواه..." : "Import Custom Image...", _t.PrimaryCont, _t.OnPrimaryCont, 31, 11, 9.4);
             bCustom.Click += delegate
             {
-                OpenFileDialog ofd = new OpenFileDialog { Filter = "Images (*.jpg;*.jpeg;*.png;*.bmp;*.webp)|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All Files (*.*)|*.*" };
+                OpenFileDialog ofd = new OpenFileDialog { Filter = "SyncFrame Wallpapers & Images (*.sfwall;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.sfwall;*.png;*.jpg;*.jpeg;*.bmp;*.webp|SyncFrame 3D Crystal Pack (*.sfwall)|*.sfwall|All Files (*.*)|*.*" };
                 if (ofd.ShowDialog() == true && File.Exists(ofd.FileName))
                 {
                     _cfg.DexWallpaper = ofd.FileName;
@@ -2796,13 +2796,14 @@ namespace SyncFrame.UI.Windows
             };
 
             const string aiPromptTemplate =
-                "Minimalist dark luxury 16:9 desktop wallpaper in studio obsidian glass photography style: " +
-                "a translucent monochrome white and silver faceted optical crystal sculpture of [YOUR SUBJECT], " +
-                "positioned in the lower-center against a completely solid pure pitch-black background (#040405). " +
-                "Crisp pure white studio rim lighting, delicate internal crystal refraction along sharp contours, " +
-                "subtle dark-glass floor reflection underneath, wide completely empty pure black space on top, left, " +
-                "and right edges for desktop icons. Zero background scenery, zero color cast, monochrome crystal white " +
-                "and smoked obsidian glass only, ultra-clean noise-free 8K studio render, no text, no watermark.";
+                "Studio macro 3D render of [YOUR SUBJECT], sculpted entirely from pure colorless cut diamond " +
+                "and clear optical crystal with sharp high-contrast internal obsidian reflections. Strictly " +
+                "achromatic silver, pure white specular highlights, and deep black refractive shadows (zero " +
+                "colored tint, zero gold, pink, or blue cast). Centered on a solid pitch-black #000000 void " +
+                "resting on a subtle glossy black mirror floor catching faint monochrome reflections directly " +
+                "beneath the base. Crisp studio rim lighting, zero background noise, zero fog, ultra-sharp 4K " +
+                "optical clarity, 16:9 widescreen desktop wallpaper with wide empty pure black margins on the " +
+                "left, right, and top for desktop icons, no text, no watermark.";
 
             Button bCopyPrompt = UiFactory.CreatePillButton(fa ? "کپی پرامپت ساخت پس‌زمینه AI" : "Copy AI Wallpaper Prompt", _t.SurfaceHigh, _t.Primary, 31, 11, 9.2);
             bCopyPrompt.ToolTip = fa
@@ -3190,7 +3191,7 @@ namespace SyncFrame.UI.Windows
                 bKbPhone.Click += delegate
                 {
                     _adb.RunShellAsync(_target, "am start -a android.settings.HARD_KEYBOARD_SETTINGS 2>/dev/null || am start -a android.settings.INPUT_METHOD_SETTINGS 2>/dev/null || true");
-                    ShowToast(fa ? "تنظیمات کیبورد فیزیکی روی گوشی باز شد" : "Opened Phone Physical Keyboard settings", 2.6);
+                    ShowToast(fa ? "در صفحه بازشده روی گوشی، چیدمان SyncFrame Persian (گ و پ) را انتخاب کن" : "Select SyncFrame Persian (Windows ISIRI-9147) in Physical Keyboard layouts", 3.6);
                 };
                 StackPanel kbRightSp = new StackPanel { Orientation = Orientation.Horizontal };
                 kbRightSp.Children.Add(bKbFlip); kbRightSp.Children.Add(bKbPhone);
@@ -3899,37 +3900,41 @@ namespace SyncFrame.UI.Windows
 
             if (string.Equals(wp, "DEFAULT", StringComparison.OrdinalIgnoreCase) || string.Equals(wp, "SYNCFRAME_LOGO", StringComparison.OrdinalIgnoreCase))
             {
-                string logoWp = Path.Combine(_baseDir, "assets", "dex_wp_logo.png");
+                string logoPack = Path.Combine(_baseDir, "assets", "dex_wp_logo.sfwall");
+                string logoWp = File.Exists(logoPack) ? logoPack : Path.Combine(_baseDir, "assets", "dex_wp_logo.png");
                 if (File.Exists(logoWp) && TryApplyImageWallpaper(logoWp))
                 {
-                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_logo_mask.png"));
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperSource(logoWp);
                     return;
                 }
             }
             if (string.Equals(wp, "GLASS_ROSE", StringComparison.OrdinalIgnoreCase))
             {
-                string roseWp = Path.Combine(_baseDir, "assets", "dex_wp_rose.jpg");
+                string rosePack = Path.Combine(_baseDir, "assets", "dex_wp_rose.sfwall");
+                string roseWp = File.Exists(rosePack) ? rosePack : Path.Combine(_baseDir, "assets", "dex_wp_rose.jpg");
                 if (File.Exists(roseWp) && TryApplyImageWallpaper(roseWp))
                 {
-                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_rose_mask.png"));
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperSource(roseWp);
                     return;
                 }
             }
-            if (string.Equals(wp, "GLASS_FEATHER", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(wp, "GLASS_FEATHER", StringComparison.OrdinalIgnoreCase) || string.Equals(wp, "GLASS_ROSTAM", StringComparison.OrdinalIgnoreCase))
             {
-                string feathWp = Path.Combine(_baseDir, "assets", "dex_wp_feather.jpg");
-                if (File.Exists(feathWp) && TryApplyImageWallpaper(feathWp))
+                string rostamPack = Path.Combine(_baseDir, "assets", "dex_wp_rostam.sfwall");
+                string rostamWp = File.Exists(rostamPack) ? rostamPack : Path.Combine(_baseDir, "assets", "dex_wp_feather.jpg");
+                if (File.Exists(rostamWp) && TryApplyImageWallpaper(rostamWp))
                 {
-                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_feather_mask.png"));
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperSource(rostamWp);
                     return;
                 }
             }
             if (string.Equals(wp, "GLASS_OWL", StringComparison.OrdinalIgnoreCase))
             {
-                string owlWp = Path.Combine(_baseDir, "assets", "dex_wp_owl.jpg");
+                string owlPack = Path.Combine(_baseDir, "assets", "dex_wp_owl.sfwall");
+                string owlWp = File.Exists(owlPack) ? owlPack : Path.Combine(_baseDir, "assets", "dex_wp_owl.jpg");
                 if (File.Exists(owlWp) && TryApplyImageWallpaper(owlWp))
                 {
-                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMask(Path.Combine(_baseDir, "assets", "dex_wp_owl_mask.png"));
+                    if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperSource(owlWp);
                     return;
                 }
             }
@@ -3953,7 +3958,7 @@ namespace SyncFrame.UI.Windows
                 _wallpaperLayer.Background = MakePresetBrush("#FF040710", ColorMath.SetAlpha(pHex, "CC"), ColorMath.SetAlpha(sHex, "AA"));
                 return;
             }
-            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperMaskFromCustomImage(wp); return; }
+            if (File.Exists(wp) && TryApplyImageWallpaper(wp)) { if (_glassAtmosphere != null) _glassAtmosphere.SetWallpaperSource(wp); return; }
             _wallpaperLayer.Background = MakePresetBrush("#FF03050B", "#FF0F172A", "#FF1E293B");
         }
 
@@ -3961,9 +3966,20 @@ namespace SyncFrame.UI.Windows
         {
             try
             {
-                BitmapImage bi = new BitmapImage();
-                bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.UriSource = new Uri(filePath, UriKind.Absolute); bi.EndInit(); bi.Freeze();
-                ImageBrush wpIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center }; try { if (bi.IsFrozen && wpIb.CanFreeze) wpIb.Freeze(); } catch { } _wallpaperLayer.Background = wpIb;
+                BitmapImage bi;
+                if (filePath.EndsWith(".sfwall", StringComparison.OrdinalIgnoreCase))
+                {
+                    bi = LuminaGlassAtmosphere.TryLoadSfwallAlbedo(filePath);
+                    if (bi == null) return false;
+                }
+                else
+                {
+                    bi = new BitmapImage();
+                    bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.UriSource = new Uri(filePath, UriKind.Absolute); bi.EndInit(); bi.Freeze();
+                }
+                ImageBrush wpIb = new ImageBrush { ImageSource = bi, Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+                try { if (bi.IsFrozen && wpIb.CanFreeze) wpIb.Freeze(); } catch { }
+                _wallpaperLayer.Background = wpIb;
                 return true;
             }
             catch { return false; }

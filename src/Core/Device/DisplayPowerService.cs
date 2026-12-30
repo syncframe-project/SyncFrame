@@ -19,6 +19,7 @@ namespace SyncFrame.Core.Device
         public string BrightnessMode { get; set; }     // system/screen_brightness_mode
         public string Brightness { get; set; }         // system/screen_brightness
         public string ShowTouches { get; set; }        // system/show_touches
+        public string ShowImeWithHardKb { get; set; }  // secure/show_ime_with_hard_keyboard
 
         public PhoneOriginalSettingsSnapshot()
         {
@@ -30,6 +31,7 @@ namespace SyncFrame.Core.Device
             BrightnessMode = "";
             Brightness = "";
             ShowTouches = "";
+            ShowImeWithHardKb = "";
         }
     }
 
@@ -93,6 +95,7 @@ namespace SyncFrame.Core.Device
             s.BrightnessMode   = ExtractNumField(raw, "BM");
             s.Brightness       = ExtractNumField(raw, "BR");
             s.ShowTouches      = ExtractNumField(raw, "ST");
+            s.ShowImeWithHardKb = ExtractNumField(raw, "HK");
             s.Captured = (!string.IsNullOrEmpty(s.AutoRotate) || !string.IsNullOrEmpty(s.ScreenTimeout) || !string.IsNullOrEmpty(s.StayOnPlugged));
             return s;
         }
@@ -165,6 +168,12 @@ namespace SyncFrame.Core.Device
                 sb.Append("settings put system show_touches ").Append(orig.ShowTouches).Append(" 2>/dev/null; ");
             }
 
+            // 6. Soft keyboard with physical keyboard
+            if (!string.IsNullOrEmpty(orig.ShowImeWithHardKb) && (cur == null || !string.Equals(orig.ShowImeWithHardKb, cur.ShowImeWithHardKb, StringComparison.Ordinal)))
+            {
+                sb.Append("settings put secure show_ime_with_hard_keyboard ").Append(orig.ShowImeWithHardKb).Append(" 2>/dev/null; ");
+            }
+
             if (sb.Length > 0) sb.Append("true");
             return sb.ToString();
         }
@@ -177,7 +186,8 @@ namespace SyncFrame.Core.Device
             "echo SO=$(settings get global stay_on_while_plugged_in 2>/dev/null);" +
             "echo BM=$(settings get system screen_brightness_mode 2>/dev/null);" +
             "echo BR=$(settings get system screen_brightness 2>/dev/null);" +
-            "echo ST=$(settings get system show_touches 2>/dev/null)";
+            "echo ST=$(settings get system show_touches 2>/dev/null);" +
+            "echo HK=$(settings get secure show_ime_with_hard_keyboard 2>/dev/null)";
 
         /// <summary>
         /// Captures the phone's original system settings ONCE right before entering any SyncFrame session
@@ -252,6 +262,8 @@ namespace SyncFrame.Core.Device
             if (string.IsNullOrWhiteSpace(target)) return;
             CaptureOriginalPhoneState(target);
             _keepAwakeActive = true;
+            // Suppress on-screen soft keyboard popups while PC keyboard is active (auto-restored cleanly on exit!)
+            _adb.Shell(target, "settings put secure show_ime_with_hard_keyboard 0 2>/dev/null || true", 1200);
         }
 
         public void PulseKeepAwakeAndEnforceBlank(string target, DeviceCapabilities caps, bool wantScreenOff, bool isMediaPlaying = false)

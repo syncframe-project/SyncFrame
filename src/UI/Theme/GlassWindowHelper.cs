@@ -113,9 +113,39 @@ namespace SyncFrame.UI.Theme
                 Border shell = win.Content as Border;
                 if (shell != null)
                 {
-                    shell.Background = isGlass
-                        ? (Brush)ThemeTokens.GradientOf(tok.WinBg, tok.WinBg2)
-                        : (Brush)ThemeTokens.BrushOf(tok.WinBg);
+                    if (!isGlass)
+                    {
+                        shell.Background = ThemeTokens.BrushOf(tok.WinBg);
+                        shell.BorderBrush = ThemeTokens.BrushOf(tok.WinBorder);
+                        shell.BorderThickness = new Thickness(1.5);
+                    }
+                    else if (string.Equals(style, "Crystal", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Optical Crystal: ultra-clear luminous tint + bright diamond bevel rim!
+                        byte pr, pg, pb;
+                        ColorMath.ParseRgb(tok.Primary ?? "#38BDF8", out pr, out pg, out pb);
+                        byte bgA1 = (byte)Math.Max(28, Math.Min(138, (int)Math.Round(24 + op * 92)));
+                        byte bgA2 = (byte)Math.Max(42, Math.Min(164, (int)Math.Round(38 + op * 108)));
+                        LinearGradientBrush cBg = new LinearGradientBrush(
+                            Color.FromArgb(bgA1, 14, 18, 28),
+                            Color.FromArgb(bgA2, 6, 9, 16),
+                            new Point(0, 0), new Point(1, 1));
+                        cBg.Freeze();
+                        LinearGradientBrush cRim = new LinearGradientBrush(
+                            Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF),
+                            Color.FromArgb(0x88, pr, pg, pb),
+                            new Point(0, 0), new Point(1, 1));
+                        cRim.Freeze();
+                        shell.Background = cBg;
+                        shell.BorderBrush = cRim;
+                        shell.BorderThickness = new Thickness(1.55);
+                    }
+                    else
+                    {
+                        shell.Background = ThemeTokens.GradientOf(tok.WinBg, tok.WinBg2);
+                        shell.BorderBrush = ThemeTokens.GradientOf(tok.WinBorder, tok.WinBorder2);
+                        shell.BorderThickness = new Thickness(1.25);
+                    }
                 }
             }
             catch { }

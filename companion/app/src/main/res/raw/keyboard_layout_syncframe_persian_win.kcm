@@ -1,0 +1,253 @@
+type OVERLAY
+
+# Row 1: Numbers & Persian Digits
+key GRAVE {
+    label:                              '\u200d'
+    base:                               '\u200d'
+    shift:                              '\u00f7'
+}
+key 1 {
+    label:                              '\u06f1'
+    base:                               '\u06f1'
+    shift:                              '!'
+}
+key 2 {
+    label:                              '\u06f2'
+    base:                               '\u06f2'
+    shift:                              '\u066c'
+}
+key 3 {
+    label:                              '\u06f3'
+    base:                               '\u06f3'
+    shift:                              '\u066b'
+}
+key 4 {
+    label:                              '\u06f4'
+    base:                               '\u06f4'
+    shift:                              '\ufdfc'
+}
+key 5 {
+    label:                              '\u06f5'
+    base:                               '\u06f5'
+    shift:                              '\u066a'
+}
+key 6 {
+    label:                              '\u06f6'
+    base:                               '\u06f6'
+    shift:                              '\u00d7'
+}
+key 7 {
+    label:                              '\u06f7'
+    base:                               '\u06f7'
+    shift:                              '\u060c'
+}
+key 8 {
+    label:                              '\u06f8'
+    base:                               '\u06f8'
+    shift:                              '*'
+}
+key 9 {
+    label:                              '\u06f9'
+    base:                               '\u06f9'
+    shift:                              ')'
+}
+key 0 {
+    label:                              '\u06f0'
+    base:                               '\u06f0'
+    shift:                              '('
+}
+key MINUS {
+    label:                              '-'
+    base:                               '-'
+    shift:                              '\u0640'
+}
+key EQUALS {
+    label:                              '='
+    base:                               '='
+    shift:                              '+'
+}
+
+# Row 2: Q .. ] (ض ص ث ق ف غ ع ه خ ح ج چ)
+key Q {
+    label:                              '\u0636'
+    base:                               '\u0636'
+    shift:                              '\u0652'
+}
+key W {
+    label:                              '\u0635'
+    base:                               '\u0635'
+    shift:                              '\u064c'
+}
+key E {
+    label:                              '\u062b'
+    base:                               '\u062b'
+    shift:                              '\u064d'
+}
+key R {
+    label:                              '\u0642'
+    base:                               '\u0642'
+    shift:                              '\u064b'
+}
+key T {
+    label:                              '\u0641'
+    base:                               '\u0641'
+    shift:                              '\u064f'
+}
+key Y {
+    label:                              '\u063a'
+    base:                               '\u063a'
+    shift:                              '\u0650'
+}
+key U {
+    label:                              '\u0639'
+    base:                               '\u0639'
+    shift:                              '\u064e'
+}
+key I {
+    label:                              '\u0647'
+    base:                               '\u0647'
+    shift:                              '\u0651'
+}
+key O {
+    label:                              '\u062e'
+    base:                               '\u062e'
+    shift:                              ']'
+}
+key P {
+    label:                              '\u062d'
+    base:                               '\u062d'
+    shift:                              '['
+}
+key LEFT_BRACKET {
+    label:                              '\u062c'
+    base:                               '\u062c'
+    shift:                              '}'
+}
+key RIGHT_BRACKET {
+    label:                              '\u0686'
+    base:                               '\u0686'
+    shift:                              '{'
+}
+# BACKSLASH (\) -> پ (\u067e)!
+key BACKSLASH {
+    label:                              '\u067e'
+    base:                               '\u067e'
+    shift:                              '|'
+}
+
+# Row 3: A .. ' (ش س ی ب ل ا ت ن م ک گ)
+key A {
+    label:                              '\u0634'
+    base:                               '\u0634'
+    shift:                              '\u0624'
+}
+key S {
+    label:                              '\u0633'
+    base:                               '\u0633'
+    shift:                              '\u0626'
+}
+key D {
+    label:                              '\u06cc'
+    base:                               '\u06cc'
+    shift:                              '\u064a'
+}
+key F {
+    label:                              '\u0628'
+    base:                               '\u0628'
+    shift:                              '\u0625'
+}
+key G {
+    label:                              '\u0644'
+    base:                               '\u0644'
+    shift:                              '\u0623'
+}
+key H {
+    label:                              '\u0627'
+    base:                               '\u0627'
+    shift:                              '\u0622'
+}
+key J {
+    label:                              '\u062a'
+    base:                               '\u062a'
+    shift:                              '\u0629'
+}
+key K {
+    label:                              '\u0646'
+    base:                               '\u0646'
+    shift:                              '\u00bb'
+}
+key L {
+    label:                              '\u0645'
+    base:                               '\u0645'
+    shift:                              '\u00ab'
+}
+key SEMICOLON {
+    label:                              '\u06a9'
+    base:                               '\u06a9'
+    shift:                              ':'
+}
+# APOSTROPHE (') -> گ (\u06af)!
+key APOSTROPHE {
+    label:                              '\u06af'
+    base:                               '\u06af'
+    shift:                              '\u061b'
+}
+
+# Row 4: Z .. / (ظ ط ز ر ذ د پ/ئ و . /)
+key Z {
+    label:                              '\u0638'
+    base:                               '\u0638'
+    shift:                              '\u0643'
+}
+key X {
+    label:                              '\u0637'
+    base:                               '\u0637'
+    shift:                              '\u0653'
+}
+key C {
+    label:                              '\u0632'
+    base:                               '\u0632'
+    shift:                              '\u0698'
+}
+key V {
+    label:                              '\u0631'
+    base:                               '\u0631'
+    shift:                              '\u0670'
+}
+key B {
+    label:                              '\u0630'
+    base:                               '\u0630'
+    shift:                              '\u200c'
+}
+key N {
+    label:                              '\u062f'
+    base:                               '\u062f'
+    shift:                              '\u0654'
+}
+key M {
+    label:                              '\u0626'
+    base:                               '\u0626'
+    shift:                              '\u0621'
+}
+key COMMA {
+    label:                              '\u0648'
+    base:                               '\u0648'
+    shift:                              '>'
+}
+key PERIOD {
+    label:                              '.'
+    base:                               '.'
+    shift:                              '<'
+}
+key SLASH {
+    label:                              '/'
+    base:                               '/'
+    shift:                              '\u061f'
+}
+
+# Space + Shift+Space (ZWNJ نیم‌فاصله)
+key SPACE {
+    label:                              ' '
+    base:                               ' '
+    shift:                              '\u200c'
+}

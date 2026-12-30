@@ -1709,26 +1709,46 @@ namespace SyncFrame.UI.Windows
                 int animTok = ++_sheetAnimToken;
                 _morphSheetWin.BeginAnimation(Window.OpacityProperty, null);
                 _morphSheetWin.BeginAnimation(Window.TopProperty, null);
+                // Immediately hide old window BEFORE swapping content so switching menus NEVER flashes the previous menu!
                 _morphSheetWin.Opacity = 0.0;
-                GlassWindowHelper.ApplyGlassBackdrop(_morphSheetWin, _cfg);
-                if (!_morphSheetWin.IsVisible) _morphSheetWin.Show();
-                _morphSheetWin.UpdateLayout();
+                if (_morphSheetWin.IsVisible)
+                {
+                    try { _morphSheetWin.Hide(); } catch { }
+                }
+
+                // Measure new content to place window at its exact final coordinates BEFORE showing!
+                _morphSheet.Measure(new Size(SystemParameters.WorkArea.Width, SystemParameters.WorkArea.Height));
+                double preW = Math.Max(260.0, _morphSheet.DesiredSize.Width);
+                double preH = Math.Max(140.0, _morphSheet.DesiredSize.Height);
+                double initL, initT;
+                ComputeMorphSheetTargetPos(out initL, out initT, preW, preH);
+                _morphSheetWin.Left = initL;
+                _morphSheetWin.Top = initT;
+                _morphSheetWin.Show();
 
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
                 {
                     if (_isClosed || _morphSheetWin == null || !_morphSheetWin.IsVisible || animTok != _sheetAnimToken) return;
                     double targetL, targetT;
                     ComputeMorphSheetTargetPos(out targetL, out targetT);
-                    double startT = targetT + (isTop ? -18.0 : 18.0);
                     _morphSheetWin.Left = targetL;
-                    _morphSheetWin.Top = startT;
+                    _morphSheetWin.Top = targetT;
+                    GlassWindowHelper.ApplyGlassBackdrop(_morphSheetWin, _cfg);
                     GlassWindowHelper.RefreshClip(_morphSheetWin, _t.IsGlass ? 22.0 : 26.0);
 
-                    CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-                    DoubleAnimation opAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = easeOut };
-                    DoubleAnimation topAnim = new DoubleAnimation(startT, targetT, TimeSpan.FromMilliseconds(220)) { EasingFunction = easeOut };
+                    // Pure GPU-composited Fade + Internal Content Glide (ZERO Win32 Window.Top DWM stutter!)
+                    QuinticEase easeOut = new QuinticEase { EasingMode = EasingMode.EaseOut };
+                    DoubleAnimation opAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(185)) { EasingFunction = easeOut };
                     _morphSheetWin.BeginAnimation(Window.OpacityProperty, opAnim);
-                    _morphSheetWin.BeginAnimation(Window.TopProperty, topAnim);
+
+                    UIElement inner = _morphSheet.Child;
+                    if (inner != null)
+                    {
+                        TranslateTransform tt = new TranslateTransform(0.0, isTop ? -14.0 : 14.0);
+                        inner.RenderTransform = tt;
+                        DoubleAnimation slideAnim = new DoubleAnimation(isTop ? -14.0 : 14.0, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = easeOut };
+                        tt.BeginAnimation(TranslateTransform.YProperty, slideAnim);
+                    }
                 }));
             }
         }
@@ -1766,14 +1786,14 @@ namespace SyncFrame.UI.Windows
             _morphSheetWin = sw;
         }
 
-        private void ComputeMorphSheetTargetPos(out double clampedL, out double clampedT)
+        private void ComputeMorphSheetTargetPos(out double clampedL, out double clampedT, double overrideW = -1.0, double overrideH = -1.0)
         {
             double hostW = ActualWidth > 200 ? ActualWidth : SystemParameters.WorkArea.Width;
             double hostH = ActualHeight > 200 ? ActualHeight : SystemParameters.WorkArea.Height;
             double hostL = Left;
             double hostT = Top;
-            double swW = (_morphSheetWin != null && _morphSheetWin.ActualWidth > 40) ? _morphSheetWin.ActualWidth : 380;
-            double swH = (_morphSheetWin != null && _morphSheetWin.ActualHeight > 40) ? _morphSheetWin.ActualHeight : 420;
+            double swW = overrideW > 40 ? overrideW : ((_morphSheetWin != null && _morphSheetWin.ActualWidth > 40) ? _morphSheetWin.ActualWidth : 380);
+            double swH = overrideH > 40 ? overrideH : ((_morphSheetWin != null && _morphSheetWin.ActualHeight > 40) ? _morphSheetWin.ActualHeight : 420);
 
             double targetL;
             if (_morphSheetAlign == HorizontalAlignment.Left) targetL = hostL + 14.0;
@@ -1809,11 +1829,8 @@ namespace SyncFrame.UI.Windows
             if (_morphSheetWin != null && _morphSheetWin.IsVisible)
             {
                 int closeTok = ++_sheetAnimToken;
-                double curT = _morphSheetWin.Top;
-                double endT = curT + (_morphSheetTop ? -14.0 : 14.0);
                 CubicEase easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
-                DoubleAnimation opAnim = new DoubleAnimation(_morphSheetWin.Opacity, 0.0, TimeSpan.FromMilliseconds(135)) { EasingFunction = easeIn };
-                DoubleAnimation topAnim = new DoubleAnimation(curT, endT, TimeSpan.FromMilliseconds(135)) { EasingFunction = easeIn };
+                DoubleAnimation opAnim = new DoubleAnimation(_morphSheetWin.Opacity, 0.0, TimeSpan.FromMilliseconds(115)) { EasingFunction = easeIn };
                 opAnim.Completed += delegate
                 {
                     if (closeTok != _sheetAnimToken || _morphSheetWin == null) return;
@@ -1821,7 +1838,13 @@ namespace SyncFrame.UI.Windows
                     if (string.IsNullOrEmpty(_openSheetTag)) _morphSheet.Child = null;
                 };
                 _morphSheetWin.BeginAnimation(Window.OpacityProperty, opAnim);
-                _morphSheetWin.BeginAnimation(Window.TopProperty, topAnim);
+                UIElement inner = _morphSheet.Child;
+                if (inner != null)
+                {
+                    TranslateTransform tt = inner.RenderTransform as TranslateTransform;
+                    if (tt == null) { tt = new TranslateTransform(); inner.RenderTransform = tt; }
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, _morphSheetTop ? -10.0 : 10.0, TimeSpan.FromMilliseconds(115)) { EasingFunction = easeIn });
+                }
             }
             else
             {
@@ -3839,7 +3862,7 @@ namespace SyncFrame.UI.Windows
                     Width = w,
                     Height = h,
                     Background = _wallpaperLayer.Background,
-                    Effect = new BlurEffect { Radius = 20.0, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality }
+                    Effect = new BlurEffect { Radius = 28.0, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality }
                 };
                 sample.Measure(new Size(w, h));
                 sample.Arrange(new Rect(0, 0, w, h));

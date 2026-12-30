@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -307,11 +307,49 @@ namespace SyncFrame.UI.Dex
             }
         }
 
+        /// <summary>
+        /// Strips faint background compression noise (alpha &lt; 40 -> 0) and applies a crisp gamma edge curve
+        /// so raising light intensity to 150% NEVER introduces dark-background grain or softens sharp crystal edges!
+        /// </summary>
+        private static BitmapSource CleanCrystalMaskBitmap(BitmapSource src)
+        {
+            if (src == null) return null;
+            try
+            {
+                FormatConvertedBitmap bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                int w = bgra.PixelWidth;
+                int h = bgra.PixelHeight;
+                if (w < 16 || h < 16) return src;
+                int stride = w * 4;
+                byte[] pix = new byte[stride * h];
+                bgra.CopyPixels(pix, stride, 0);
+                for (int i = 0; i < pix.Length; i += 4)
+                {
+                    byte a = pix[i + 3];
+                    if (a < 40)
+                    {
+                        pix[i] = 0; pix[i + 1] = 0; pix[i + 2] = 0; pix[i + 3] = 0;
+                    }
+                    else
+                    {
+                        double t = (a - 40.0) / 215.0;
+                        byte na = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Math.Pow(t, 1.45) * 255.0)));
+                        pix[i] = 255; pix[i + 1] = 255; pix[i + 2] = 255; pix[i + 3] = na;
+                    }
+                }
+                BitmapSource cleaned = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pix, stride);
+                cleaned.Freeze();
+                return cleaned;
+            }
+            catch { return src; }
+        }
+
         private void ApplyMaskBitmap(BitmapSource maskSource)
         {
+            BitmapSource cleanMask = CleanCrystalMaskBitmap(maskSource);
             ImageBrush maskBrush = new ImageBrush
             {
-                ImageSource = maskSource,
+                ImageSource = cleanMask ?? maskSource,
                 Stretch = Stretch.UniformToFill,
                 AlignmentX = AlignmentX.Center,
                 AlignmentY = AlignmentY.Center
@@ -399,24 +437,26 @@ namespace SyncFrame.UI.Dex
                 _floorShadowRect.Opacity = Math.Min(0.85, 0.62 + 0.14 * mult);
                 _floorReflectRect.Opacity = Math.Min(0.90, (_isPlaying ? 0.56 : 0.40) * mult);
             }
+            // Keep crystal facet overlay translucent (<=0.38) so sharp silver crystal edges NEVER wash out;
+            // channel higher light intensity cleanly into ambient aura & floor reflection!
             if (!_motionEnabled)
             {
-                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.20 : 0.30) * mult);
-                _contourWaveRect.Opacity = Math.Min(1.0, 0.34 * mult);
-                _contourSpotRect.Opacity = Math.Min(1.0, 0.18 * mult);
+                _ambientRect.Opacity = Math.Min(0.75, (_hasContourMask ? 0.24 : 0.32) * mult);
+                _contourWaveRect.Opacity = Math.Min(0.32, 0.22 * mult);
+                _contourSpotRect.Opacity = Math.Min(0.20, 0.14 * mult);
                 return;
             }
             if (_isPlaying)
             {
-                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.32 : 0.42) * mult);
-                _contourWaveRect.Opacity = Math.Min(1.0, 0.56 * mult);
-                _contourSpotRect.Opacity = Math.Min(1.0, 0.34 * mult);
+                _ambientRect.Opacity = Math.Min(0.85, (_hasContourMask ? 0.38 : 0.46) * mult);
+                _contourWaveRect.Opacity = Math.Min(0.38, 0.28 * mult);
+                _contourSpotRect.Opacity = Math.Min(0.24, 0.18 * mult);
             }
             else
             {
-                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.22 : 0.32) * mult);
-                _contourWaveRect.Opacity = Math.Min(1.0, 0.38 * mult);
-                _contourSpotRect.Opacity = Math.Min(1.0, 0.20 * mult);
+                _ambientRect.Opacity = Math.Min(0.78, (_hasContourMask ? 0.28 : 0.36) * mult);
+                _contourWaveRect.Opacity = Math.Min(0.34, 0.24 * mult);
+                _contourSpotRect.Opacity = Math.Min(0.20, 0.15 * mult);
             }
         }
 

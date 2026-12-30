@@ -42,11 +42,11 @@ namespace SyncFrame.Core.Scrcpy
             }
             else if (picked == "High")
             {
-                bitrateFps = mode == "Desktop" ? "--video-bit-rate=16M --max-fps=60" : "--video-bit-rate=14M --max-fps=60";
+                bitrateFps = mode == "Desktop" ? "--video-bit-rate=24M --max-fps=60" : "--video-bit-rate=16M --max-fps=60";
             }
             else
             {
-                bitrateFps = mode == "Desktop" ? "--video-bit-rate=10M --max-fps=60" : "--video-bit-rate=8M --max-fps=60";
+                bitrateFps = mode == "Desktop" ? "--video-bit-rate=16M --max-fps=60" : "--video-bit-rate=10M --max-fps=60";
             }
 
             bool applyMtk = cfg.MtkAutoFix && dev.IsMediaTek;
@@ -60,8 +60,8 @@ namespace SyncFrame.Core.Scrcpy
             }
             else if (useH265)
             {
-                plan.PrimaryVideoArgs = bitrateFps + " --video-codec=h265";
-                plan.Label = picked + " (H.265)";
+                plan.PrimaryVideoArgs = bitrateFps + " --video-codec=h265 --video-codec-options=i-frame-interval=2";
+                plan.Label = picked + " (H.265 Crisp)";
             }
             else
             {

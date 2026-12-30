@@ -217,9 +217,9 @@ namespace SyncFrame.Core.Scrcpy
                                 ((sc != null && sc.HasDisplayImePolicy) ? " --display-ime-policy=local" : "");
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
             string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
-            // Individual app windows use a clean fixed virtual display + `--start-app=+pkg`
-            // so apps like Telegram/exteraGram NEVER inherit stale phone DPI or break their bottom nav bar on resize!
-            bool useFlex = false;
+            // True responsive dynamic reflow (`--flex-display` + `--start-app=+pkg`):
+            // Resizes Android virtual display 1:1 to exact Windows client pixels on drag or maximize (ZERO gray bars, 1:1 sharp fonts!)
+            bool useFlex = (cfg == null || cfg.DeskFlexDisplay) && (sc != null && sc.HasFlexDisplay);
 
             string winMode = !string.IsNullOrEmpty(forceWindowMode) ? forceWindowMode : (cfg != null ? cfg.ResolveAppWindowMode(packageName) : "Desktop");
             bool isPortrait = string.Equals(winMode, "Portrait", StringComparison.OrdinalIgnoreCase);
@@ -241,17 +241,16 @@ namespace SyncFrame.Core.Scrcpy
             else
             {
                 dpi = (cfg != null && cfg.DexAppDpi >= 100 && cfg.DexAppDpi <= 280) ? cfg.DexAppDpi : 160;
-                // Native monitor aspect ratio (capped at 1920x1080) -> ZERO left/right black bars & razor-sharp 1:1 maximized text!
-                dispW = (Math.Min(1920, Math.Max(1280, monW)) / 8) * 8;
-                dispH = (Math.Min(1080, Math.Max(720, monH)) / 8) * 8;
-                winW = (Math.Max(1024, (int)Math.Round(dispW * 0.68)) / 8) * 8;
-                winH = (Math.Max(576, (int)Math.Round(dispH * 0.68)) / 8) * 8;
+                winW = (Math.Max(1024, Math.Min(1360, (int)Math.Round(monW * 0.68))) / 8) * 8;
+                winH = (Math.Max(600, Math.Min(820, (int)Math.Round(monH * 0.72))) / 8) * 8;
+                dispW = useFlex ? winW : ((Math.Min(1920, Math.Max(1280, monW)) / 8) * 8);
+                dispH = useFlex ? winH : ((Math.Min(1080, Math.Max(720, monH)) / 8) * 8);
             }
 
             string dispPrimary = useFlex
                 ? ("--new-display=" + dispW + "x" + dispH + "/" + dpi + " --flex-display")
                 : ("--new-display=" + dispW + "x" + dispH + "/" + dpi);
-            string winSizeArg = useFlex ? "" : (" --window-width=" + winW + " --window-height=" + winH);
+            string winSizeArg = " --window-width=" + winW + " --window-height=" + winH;
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
             string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";

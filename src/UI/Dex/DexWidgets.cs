@@ -108,9 +108,14 @@ namespace SyncFrame.UI.Dex
             public bool UseOnPrimary;
         }
 
-        private readonly List<Border> _liveWidgetBorders = new List<Border>();
-        private readonly List<Border> _liveWidgetTintLayers = new List<Border>();
-        private readonly List<Border> _liveWidgetBlurLayers = new List<Border>();
+        private sealed class WidgetGlassBinding
+        {
+            public Border Outer;
+            public Border TintLayer;
+            public Border BlurLayer;
+        }
+        private readonly List<WidgetGlassBinding> _liveWidgets = new List<WidgetGlassBinding>();
+        private readonly Dictionary<Border, WidgetGlassBinding> _liveWidgetMap = new Dictionary<Border, WidgetGlassBinding>();
         private readonly List<TextBlock> _liveAccentHeaders = new List<TextBlock>();
         private readonly List<Button> _liveAccentPrimaryBtns = new List<Button>();
         private readonly List<LiveAccentIconSlot> _liveAccentIcons = new List<LiveAccentIconSlot>();
@@ -195,9 +200,8 @@ namespace SyncFrame.UI.Dex
             _lastCoverRef = null;
             _lastMediaPlaying = null;
             _lastMediaTitle = ""; _lastMediaArtist = ""; _lastLyricTop = ""; _lastLyricBot = ""; _lastDigMin = "";
-            _liveWidgetBorders.Clear();
-            _liveWidgetTintLayers.Clear();
-            _liveWidgetBlurLayers.Clear();
+            _liveWidgets.Clear();
+            _liveWidgetMap.Clear();
             _liveAccentHeaders.Clear();
             _liveAccentPrimaryBtns.Clear();
             _liveAccentIcons.Clear();
@@ -231,10 +235,12 @@ namespace SyncFrame.UI.Dex
 
                 Brush effRim = (_t != null && !_t.IsGlass) ? (Brush)ThemeTokens.BrushOf(_t.WinBorder) : (Brush)rim;
                 Brush effBg = ThemeTokens.BrushOf((_t == null || _t.IsGlass) ? _t.GlassWidgetBg : _t.SurfaceElevated);
-                for (int i = 0; i < _liveWidgetBorders.Count; i++)
+                for (int i = 0; i < _liveWidgets.Count; i++)
                 {
-                    if (_liveWidgetBorders[i] != null) _liveWidgetBorders[i].BorderBrush = effRim;
-                    if (i < _liveWidgetTintLayers.Count && _liveWidgetTintLayers[i] != null) _liveWidgetTintLayers[i].Background = effBg;
+                    WidgetGlassBinding wb = _liveWidgets[i];
+                    if (wb == null) continue;
+                    if (wb.Outer != null) wb.Outer.BorderBrush = effRim;
+                    if (wb.TintLayer != null) wb.TintLayer.Background = effBg;
                 }
                 SolidColorBrush onPriBrush = ThemeTokens.BrushOf(_t.OnPrimary);
                 for (int i = 0; i < _liveAccentHeaders.Count; i++)
@@ -539,9 +545,9 @@ namespace SyncFrame.UI.Dex
                 Child = layers
             };
             LuminaMotion.EnableGpuCache(bd);
-            _liveWidgetBorders.Add(bd);
-            _liveWidgetTintLayers.Add(tintLayer);
-            _liveWidgetBlurLayers.Add(blurLayer);
+            WidgetGlassBinding binding = new WidgetGlassBinding { Outer = bd, TintLayer = tintLayer, BlurLayer = blurLayer };
+            _liveWidgets.Add(binding);
+            _liveWidgetMap[bd] = binding;
             return bd;
         }
 
@@ -550,29 +556,29 @@ namespace SyncFrame.UI.Dex
             bool active = enableBlur && blurredWallpaper != null && rootRef != null && (_t == null || _t.IsGlass);
             double rootW = (rootRef != null) ? rootRef.ActualWidth : 0.0;
             double rootH = (rootRef != null) ? rootRef.ActualHeight : 0.0;
-
-            for (int i = 0; i < _liveWidgetBorders.Count && i < _liveWidgetBlurLayers.Count; i++)
+            for (int i = 0; i < _liveWidgets.Count; i++)
             {
-                UpdateBlurLayerForIndex(i, blurredWallpaper, rootRef, rootW, rootH, active);
+                UpdateBlurLayerForBinding(_liveWidgets[i], blurredWallpaper, rootRef, rootW, rootH, active);
             }
         }
 
         public void UpdateSingleWidgetBlurBackdrop(FrameworkElement widgetEl, BitmapSource blurredWallpaper, FrameworkElement rootRef, bool enableBlur)
         {
-            if (widgetEl == null) return;
-            int idx = _liveWidgetBorders.IndexOf(widgetEl as Border);
-            if (idx < 0 || idx >= _liveWidgetBlurLayers.Count) return;
+            Border key = widgetEl as Border;
+            if (key == null) return;
+            WidgetGlassBinding binding;
+            if (!_liveWidgetMap.TryGetValue(key, out binding) || binding == null) return;
             bool active = enableBlur && blurredWallpaper != null && rootRef != null && (_t == null || _t.IsGlass);
             double rootW = (rootRef != null) ? rootRef.ActualWidth : 0.0;
             double rootH = (rootRef != null) ? rootRef.ActualHeight : 0.0;
-            UpdateBlurLayerForIndex(idx, blurredWallpaper, rootRef, rootW, rootH, active);
+            UpdateBlurLayerForBinding(binding, blurredWallpaper, rootRef, rootW, rootH, active);
         }
 
-        private void UpdateBlurLayerForIndex(int idx, BitmapSource blurredWallpaper, FrameworkElement rootRef, double rootW, double rootH, bool active)
+        private void UpdateBlurLayerForBinding(WidgetGlassBinding binding, BitmapSource blurredWallpaper, FrameworkElement rootRef, double rootW, double rootH, bool active)
         {
-            Border wb = _liveWidgetBorders[idx];
-            Border bl = _liveWidgetBlurLayers[idx];
-            if (wb == null || bl == null) return;
+            if (binding == null || binding.Outer == null || binding.BlurLayer == null) return;
+            Border wb = binding.Outer;
+            Border bl = binding.BlurLayer;
             if (!active || rootW < 100.0 || rootH < 100.0 || wb.ActualWidth < 8.0 || wb.ActualHeight < 8.0 || !wb.IsLoaded)
             {
                 bl.Visibility = Visibility.Collapsed;
@@ -611,21 +617,13 @@ namespace SyncFrame.UI.Dex
             Brush bg = ThemeTokens.BrushOf(isGlass ? _t.GlassWidgetBg : _t.SurfaceElevated);
             Brush bdBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#4CFFFFFF") : _t.WinBorder);
             Thickness th = new Thickness(isGlass ? 1.0 : 1.45);
-            for (int i = 0; i < _liveWidgetBorders.Count; i++)
+            for (int i = 0; i < _liveWidgets.Count; i++)
             {
-                if (_liveWidgetBorders[i] != null)
-                {
-                    _liveWidgetBorders[i].BorderBrush = bdBrush;
-                    _liveWidgetBorders[i].BorderThickness = th;
-                }
-                if (i < _liveWidgetTintLayers.Count && _liveWidgetTintLayers[i] != null)
-                {
-                    _liveWidgetTintLayers[i].Background = bg;
-                }
-                if (!isGlass && i < _liveWidgetBlurLayers.Count && _liveWidgetBlurLayers[i] != null)
-                {
-                    _liveWidgetBlurLayers[i].Visibility = Visibility.Collapsed;
-                }
+                WidgetGlassBinding wb = _liveWidgets[i];
+                if (wb == null) continue;
+                if (wb.Outer != null) { wb.Outer.BorderBrush = bdBrush; wb.Outer.BorderThickness = th; }
+                if (wb.TintLayer != null) wb.TintLayer.Background = bg;
+                if (!isGlass && wb.BlurLayer != null) wb.BlurLayer.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -741,18 +739,10 @@ namespace SyncFrame.UI.Dex
             Canvas.SetLeft(pivot, cx - 4.25); Canvas.SetTop(pivot, cy - 4.25);
             face.Children.Add(pivot);
 
-            Border clkBd = new Border
-            {
-                Width = sz, Height = sz, CornerRadius = new CornerRadius(sz / 2.0),
-                Background = ThemeTokens.BrushOf(_t.IsGlass ? _t.GlassWidgetBg : _t.SurfaceElevated),
-                BorderBrush = ThemeTokens.BrushOf(_t.IsGlass ? (_t.LuminaRim ?? "#55FFFFFF") : _t.WinBorder),
-                BorderThickness = new Thickness(_t.IsGlass ? 1.15 : 1.6),
-                Cursor = Cursors.SizeAll,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 4, Opacity = 0.44, RenderingBias = RenderingBias.Performance },
-                Child = face
-            };
-            LuminaMotion.EnableGpuCache(clkBd);
-            _liveWidgetBorders.Add(clkBd);
+            Border clkBd = WrapLuminaWidget(face, sz / 2.0, new Thickness(0));
+            clkBd.Width = sz;
+            clkBd.Height = sz;
+            clkBd.CornerRadius = new CornerRadius(sz / 2.0);
             return clkBd;
         }
 

@@ -312,14 +312,14 @@ namespace SyncFrame.Tests
             });
 
             // 9. Jetpack Compose Android v0.5.1 (versionCode=43, compileSdk 37.1, Custom Wallpaper, 10dp Card Blur, UDP Magic, 1MB STP/2)
-            AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=49, compileSdk 37.1, Custom DeX Wallpaper, 10dp Card Blur, UDP Magic & STP/2)", delegate
+            AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=50, compileSdk 37.1, Persian KCM, Custom DeX Wallpaper, UDP Magic & STP/2)", delegate
             {
-                if (CompanionBridgeService.ExpectedCompanionVersionCode != 49) return false;
+                if (CompanionBridgeService.ExpectedCompanionVersionCode != 50) return false;
                 string gr = File.ReadAllText(Path.Combine(root, "companion", "app", "build.gradle.kts"));
                 string th = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "LuminaComposeTheme.kt"));
                 string sv = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
                 string st = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "Stp2TransferClient.kt"));
-                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 49") && gr.Contains("compose = true")
+                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 50") && gr.Contains("compose = true")
                     && th.Contains("CUSTOM_WALLPAPER_FILE") && th.Contains("Modifier.blur(10.dp)") && th.Contains("Color(0x9E000000)")
                     && sv.Contains("dex_wallpaper_sync") && sv.Contains("trySendUdpMagic") && sv.Contains("PREF_PC_LAN_HOST")
                     && st.Contains("SOCKET_BUF = 2 * 1024 * 1024") && !File.Exists(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameBridgeImeService.kt"));
@@ -346,7 +346,10 @@ namespace SyncFrame.Tests
                 bool gyroAboveTrackpad = miTxt.IndexOf("// Gyro Air-Mouse") > 0 && miTxt.IndexOf("// Gyro Air-Mouse") < miTxt.IndexOf("// Large Precision Touchpad") && miTxt.Contains(".height(310.dp)");
                 string dcTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Dex", "DexDynamicCenter.cs"));
                 string scTxt = File.ReadAllText(Path.Combine(root, "src", "Core", "Scrcpy", "ScrcpySessionManager.cs"));
-                bool cleanChecks = defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && stpTxt.Contains("HandlePcToPhoneDownload") && dcTxt.Contains("UpdateTransferRing") && scTxt.Contains("--start-app=+")
+                string wdTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Dex", "DexWidgets.cs"));
+                string lgaTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Dex", "LuminaGlassAtmosphere.cs"));
+                bool hasKcm = File.Exists(Path.Combine(root, "companion", "app", "src", "main", "res", "raw", "keyboard_layout_syncframe_persian_win.kcm")) && manTxt.Contains("QUERY_KEYBOARD_LAYOUTS");
+                bool cleanChecks = defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && stpTxt.Contains("HandlePcToPhoneDownload") && dcTxt.Contains("UpdateTransferRing") && scTxt.Contains("--start-app=+") && scTxt.Contains("sc.HasFlexDisplay") && wdTxt.Contains("WidgetGlassBinding") && lgaTxt.Contains("CleanCrystalMaskBitmap") && hasKcm
                     && !manTxt.Contains("SyncFrameBridgeImeService") && caTxt.Contains("BackHandler") && caTxt.Contains("onToggleLaser") && gyroAboveTrackpad;
                 return winCount >= 20 && gradOk && blk && otp == "739120" && extractedUrl == "https://syncframe.dev/test?a=1" && cleanChecks && hasWps;
             });

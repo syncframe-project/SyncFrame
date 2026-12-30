@@ -98,6 +98,18 @@
         </service>
 
         <receiver
+            android:name=".SyncFrameKeyboardLayoutsReceiver"
+            android:exported="true"
+            android:label="SyncFrame Persian (Windows ISIRI-9147)">
+            <intent-filter>
+                <action android:name="android.hardware.input.action.QUERY_KEYBOARD_LAYOUTS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.input.metadata.KEYBOARD_LAYOUTS"
+                android:resource="@xml/keyboard_layouts" />
+        </receiver>
+
+        <receiver
             android:name=".BridgeControlReceiver"
             android:enabled="true"
             android:exported="true">

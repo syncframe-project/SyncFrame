@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using SyncFrame.Core.Adb;
 using SyncFrame.Core.Logging;
 using SyncFrame.Core.Models;
@@ -297,7 +298,7 @@ namespace SyncFrame.Core.Device
                         _adb.Shell(target, "input keyevent 224 2>/dev/null || true", 1500);
                     return;
                 }
-                if (cur.IsAwake.HasValue && !cur.IsAwake.Value)
+                if (cur.IsAwake.HasValue && !cur.IsAwake.Value && !_panelBlankedBySyncFrame)
                 {
                     _adb.Shell(target, "input keyevent 224 2>/dev/null || true", 1500);
                     if (wantScreenOff && caps != null && caps.HasDisplayPowerCmd)
@@ -329,11 +330,24 @@ namespace SyncFrame.Core.Device
                 AcquireSessionKeepAwake(target);
                 if (hasDisplayCmd)
                 {
+                    // Prevent 30s timeout sleep -> wake-flash loop while panel is blanked (restored cleanly on exit!)
+                    _adb.Shell(target, "settings put global stay_on_while_plugged_in 7 2>/dev/null || true", 1200);
                     AdbResult r = _adb.Shell(target, "cmd display power-off 0 2>&1", 2000);
                     if (r.Success && r.Output.IndexOf("Exception", StringComparison.OrdinalIgnoreCase) < 0)
                     {
                         _panelBlankedBySyncFrame = true;
                         AppLogger.Info("DisplayPower", "Main panel powered off via cmd display power-off 0 (device stays awake)");
+                        string capTarget = target;
+                        DeviceCapabilities capDev = caps;
+                        ThreadPool.QueueUserWorkItem(delegate
+                        {
+                            try
+                            {
+                                Thread.Sleep(1400);
+                                if (_panelBlankedBySyncFrame) EnforceBlankedPanelIfNeeded(capTarget, capDev);
+                            }
+                            catch { }
+                        });
                         return true;
                     }
                 }

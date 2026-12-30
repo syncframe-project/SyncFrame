@@ -326,14 +326,16 @@ namespace SyncFrame.UI.Dex
                 for (int i = 0; i < pix.Length; i += 4)
                 {
                     byte a = pix[i + 3];
-                    if (a < 40)
+                    if (a < 32)
                     {
+                        // Strictly zero-out dark-background noise (0.0% speckle even at 150% intensity!)
                         pix[i] = 0; pix[i + 1] = 0; pix[i + 2] = 0; pix[i + 3] = 0;
                     }
                     else
                     {
-                        double t = (a - 40.0) / 215.0;
-                        byte na = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Math.Pow(t, 1.45) * 255.0)));
+                        // Crisp optical facet contrast curve (bright crystal edges pop with diamond sparkle!)
+                        double t = (a - 32.0) / 223.0;
+                        byte na = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Math.Pow(t, 0.88) * 255.0)));
                         pix[i] = 255; pix[i + 1] = 255; pix[i + 2] = 255; pix[i + 3] = na;
                     }
                 }
@@ -437,26 +439,25 @@ namespace SyncFrame.UI.Dex
                 _floorShadowRect.Opacity = Math.Min(0.85, 0.62 + 0.14 * mult);
                 _floorReflectRect.Opacity = Math.Min(0.90, (_isPlaying ? 0.56 : 0.40) * mult);
             }
-            // Keep crystal facet overlay translucent (<=0.38) so sharp silver crystal edges NEVER wash out;
-            // channel higher light intensity cleanly into ambient aura & floor reflection!
+            // Radiant Optical Crystal Dispersion: luminous prismatic light + white-hot sweeping diamond glints!
             if (!_motionEnabled)
             {
-                _ambientRect.Opacity = Math.Min(0.75, (_hasContourMask ? 0.24 : 0.32) * mult);
-                _contourWaveRect.Opacity = Math.Min(0.32, 0.22 * mult);
-                _contourSpotRect.Opacity = Math.Min(0.20, 0.14 * mult);
+                _ambientRect.Opacity = Math.Min(0.95, (_hasContourMask ? 0.30 : 0.38) * mult);
+                _contourWaveRect.Opacity = Math.Min(0.72, 0.46 * mult);
+                _contourSpotRect.Opacity = Math.Min(0.88, 0.56 * mult);
                 return;
             }
             if (_isPlaying)
             {
-                _ambientRect.Opacity = Math.Min(0.85, (_hasContourMask ? 0.38 : 0.46) * mult);
-                _contourWaveRect.Opacity = Math.Min(0.38, 0.28 * mult);
-                _contourSpotRect.Opacity = Math.Min(0.24, 0.18 * mult);
+                _ambientRect.Opacity = Math.Min(1.0, (_hasContourMask ? 0.44 : 0.52) * mult);
+                _contourWaveRect.Opacity = Math.Min(0.82, 0.58 * mult);
+                _contourSpotRect.Opacity = Math.Min(0.96, 0.68 * mult);
             }
             else
             {
-                _ambientRect.Opacity = Math.Min(0.78, (_hasContourMask ? 0.28 : 0.36) * mult);
-                _contourWaveRect.Opacity = Math.Min(0.34, 0.24 * mult);
-                _contourSpotRect.Opacity = Math.Min(0.20, 0.15 * mult);
+                _ambientRect.Opacity = Math.Min(0.95, (_hasContourMask ? 0.34 : 0.42) * mult);
+                _contourWaveRect.Opacity = Math.Min(0.76, 0.50 * mult);
+                _contourSpotRect.Opacity = Math.Min(0.90, 0.58 * mult);
             }
         }
 

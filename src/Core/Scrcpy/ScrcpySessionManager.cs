@@ -187,7 +187,10 @@ namespace SyncFrame.Core.Scrcpy
 
             int wbW, wbH, wbX, wbY;
             ComputeFittedDesktopBounds(profile, out wbW, out wbH, out wbX, out wbY);
-            string boundsArg = string.Format(" --window-width={0} --window-height={1} --window-x={2} --window-y={3}", wbW, wbH, wbX, wbY);
+            // scrcpy 5.2 forbids --window-width/--window-height when --flex-display is enabled!
+            string boundsArg = string.IsNullOrEmpty(flexArg)
+                ? string.Format(" --window-width={0} --window-height={1} --window-x={2} --window-y={3}", wbW, wbH, wbX, wbY)
+                : string.Format(" --window-x={0} --window-y={1}", wbX, wbY);
 
             int physW = Win32Native.GetSystemMetrics(0);
             string maxSizeArg = (profile.StartsWith("2560x") && physW >= 1280 && physW < 2560) ? (" --max-size=" + physW) : "";
@@ -198,8 +201,8 @@ namespace SyncFrame.Core.Scrcpy
             {
                 Mode = "Desktop",
                 PrimaryArgs = connFlag + " --new-display=" + profile + vdName + vdDesktop + flexArg + keepApps + isolateVd + imeLocal + " " + q.PrimaryVideoArgs + " " + tail + uhid,
-                FallbackArgs = connFlag + " --new-display=" + profile + isolateVd + " " + q.SafeH264Args + " " + tail,
-                RescueArgs = connFlag + " --new-display=1280x720/160" + isolateVd + " " + q.Rescue720Args + " " + tail,
+                FallbackArgs = connFlag + " --new-display=" + profile + isolateVd + " " + q.SafeH264Args + " " + tail + uhid,
+                RescueArgs = connFlag + " --new-display=1280x720/160" + isolateVd + " " + q.Rescue720Args + " " + tail + uhid,
                 HideWindow = false,
                 ProbeMs = 520
             };
@@ -250,7 +253,8 @@ namespace SyncFrame.Core.Scrcpy
             string dispPrimary = useFlex
                 ? ("--new-display=" + dispW + "x" + dispH + "/" + dpi + " --flex-display")
                 : ("--new-display=" + dispW + "x" + dispH + "/" + dpi);
-            string winSizeArg = " --window-width=" + winW + " --window-height=" + winH;
+            // CRITICAL: scrcpy 5.2 rejects --window-width/--window-height when --flex-display is active!
+            string winSizeArg = useFlex ? "" : (" --window-width=" + winW + " --window-height=" + winH);
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
             string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";
@@ -262,7 +266,7 @@ namespace SyncFrame.Core.Scrcpy
                 Mode = "AppWindow",
                 PrimaryArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=+" + packageName + " " + q.PrimaryVideoArgs + " " + tail,
                 FallbackArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=+" + packageName + " " + q.SafeH264Args + " " + tail,
-                RescueArgs = connFlag + " --new-display=" + (isPortrait ? "544x904/240" : ("1280x720/" + dpi)) + isolateApp + " --start-app=+" + packageName + " " + q.Rescue720Args + " " + awake + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
+                RescueArgs = connFlag + " --new-display=" + (isPortrait ? "544x904/240" : ("1280x720/" + dpi)) + isolateApp + " --start-app=+" + packageName + " " + q.Rescue720Args + " " + awake + uhid + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
                 HideWindow = false,
                 ProbeMs = 650
             };

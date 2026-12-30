@@ -190,6 +190,7 @@ namespace SyncFrame.UI.Windows
         private List<LrcLine> _mediaLyrics = new List<LrcLine>();
         private ImageSource _lastCoverImg;
         private string _lastMediaTitle = "";
+        private string _lastKnownMediaPkg = "";
         private string _lastNotifSig = "";
         private string _lastLyrDispSig = "";
         private string _lastClockMin = "";
@@ -951,6 +952,15 @@ namespace SyncFrame.UI.Windows
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (_isClosed) return;
+                    if (!string.IsNullOrWhiteSpace(ms.PackageName))
+                    {
+                        _lastKnownMediaPkg = ms.PackageName.Trim();
+                        if (!string.Equals(_cfg.AudioPhonePlayerPkg, _lastKnownMediaPkg, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _cfg.AudioPhonePlayerPkg = _lastKnownMediaPkg;
+                            ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                        }
+                    }
                     bool trackChanged = !string.Equals(_lastMediaTitle, ms.Title, StringComparison.OrdinalIgnoreCase);
                     _lastMedia = new PhoneNowPlaying
                     {
@@ -4725,31 +4735,26 @@ namespace SyncFrame.UI.Windows
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                // First-Click Cold Start Fix: if NO media session is active yet on the phone, wake the preferred
-                // (or first installed) phone music app first so Android registers a MediaSession and starts playing!
-                if (wantPlay && !hasActive)
-                {
-                    string playerPkg = _cfg.AudioPhonePlayerPkg;
-                    if (string.IsNullOrWhiteSpace(playerPkg))
-                    {
-                        try
-                        {
-                            List<AudioPlayerChoice> apps = PlayerPickerService.DetectPhoneMusicApps(_adb, _target);
-                            if (apps != null && apps.Count > 0) playerPkg = apps[0].PathOrPackage;
-                        }
-                        catch { }
-                    }
-                    if (!string.IsNullOrWhiteSpace(playerPkg))
-                    {
-                        _adb.Shell(_target, "monkey -p " + playerPkg + " -c android.intent.category.LAUNCHER 1 2>/dev/null", 1800);
-                        Thread.Sleep(550);
-                    }
-                }
-
+                // Smart Resume: always try resuming the active/last-used MediaSession FIRST (never force AIMP!)
                 bool ok = (_companion.IsConnected && _companion.SendMediaControl(wantPlay ? "play" : "pause"));
                 if (!ok || !_companion.HasMediaSessionAccess || !hasActive)
                 {
                     _adb.Shell(_target, wantPlay ? "cmd media_session dispatch play 2>/dev/null || input keyevent 126" : "cmd media_session dispatch pause 2>/dev/null || input keyevent 127", 1500);
+                }
+
+                // Cold-start fallback ONLY if user explicitly had a remembered last-used player and playback didn't resume
+                if (wantPlay && !hasActive)
+                {
+                    Thread.Sleep(380);
+                    bool resumedNow = (_lastMedia != null && _lastMedia.IsPlaying);
+                    string lastPkg = !string.IsNullOrWhiteSpace(_lastKnownMediaPkg) ? _lastKnownMediaPkg : _cfg.AudioPhonePlayerPkg;
+                    if (!resumedNow && !string.IsNullOrWhiteSpace(lastPkg))
+                    {
+                        _adb.Shell(_target, "monkey -p " + lastPkg + " -c android.intent.category.LAUNCHER 1 2>/dev/null", 1600);
+                        Thread.Sleep(450);
+                        if (_companion.IsConnected) _companion.SendMediaControl("play");
+                        else _adb.Shell(_target, "cmd media_session dispatch play 2>/dev/null || input keyevent 126", 1500);
+                    }
                 }
 
                 if (wantPlay && !hasActive)

@@ -3,5 +3,6 @@
     <keyboard-layout
         android:name="keyboard_layout_syncframe_persian_win"
         android:label="SyncFrame Persian (Windows ISIRI-9147 — گ و پ)"
-        android:keyboardLayout="@raw/keyboard_layout_syncframe_persian_win" />
+        android:keyboardLayout="@raw/keyboard_layout_syncframe_persian_win"
+        android:keyboardLocale="fa-IR,fa" />
 </keyboard-layouts>

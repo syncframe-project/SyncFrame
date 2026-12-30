@@ -67,7 +67,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 50;
+        public const int ExpectedCompanionVersionCode = 51;
         public const int UdpMagicPort = 27191;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
@@ -1498,7 +1498,18 @@ namespace SyncFrame.Services
                     }
                     _hasMediaSessionAccess = true;
                     _lastMediaReceivedUtc = DateTime.UtcNow;
-                    lock (_writeLock) { _lastMediaState = ms; }
+                    lock (_writeLock)
+                    {
+                        // Preserve already-received album cover bytes across progress ticks for the same track (0ms instant Audio Studio cover!)
+                        if ((ms.ArtBytes == null || ms.ArtBytes.Length <= 128) &&
+                            _lastMediaState != null &&
+                            _lastMediaState.ArtBytes != null && _lastMediaState.ArtBytes.Length > 128 &&
+                            string.Equals(_lastMediaState.Title, ms.Title, StringComparison.OrdinalIgnoreCase))
+                        {
+                            ms.ArtBytes = _lastMediaState.ArtBytes;
+                        }
+                        _lastMediaState = ms;
+                    }
                     if (MediaStateReceived != null) MediaStateReceived(ms);
                 }
             }

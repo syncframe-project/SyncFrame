@@ -70,6 +70,7 @@ class SyncFrameLinkService : Service() {
         const val PREFS_NAME = "syncframe_link_prefs"
         const val PREF_LANG = "lang"
         const val PREF_PC_LAN_HOST = "pc_lan_host"
+        const val PREF_LAST_MEDIA_PKG = "last_media_pkg"
         const val CUSTOM_WALLPAPER_FILE = "custom_dex_wallpaper.jpg"
         @Volatile var activePcLanIp: String = ""
         @Volatile var activeUdpMagicPort: Int = 27191
@@ -753,13 +754,29 @@ class SyncFrameLinkService : Service() {
                 }
             }
         } else {
-            when (act) {
-                "play" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY)
-                "pause" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PAUSE)
-                "next" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_NEXT)
-                "prev" -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                else -> dispatchMediaKeyFallback(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            val keyCode = when (act) {
+                "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
             }
+            val lastPkg = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_LAST_MEDIA_PKG, "")?.trim() ?: ""
+            if (lastPkg.isNotEmpty() && (act == "play" || act == "play_pause")) {
+                try {
+                    val now = System.currentTimeMillis()
+                    sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                        setPackage(lastPkg)
+                        putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                    })
+                    sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                        setPackage(lastPkg)
+                        putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0))
+                    })
+                    return
+                } catch (_: Throwable) {}
+            }
+            dispatchMediaKeyFallback(keyCode)
         }
     }
 
@@ -1030,6 +1047,12 @@ class SyncFrameLinkService : Service() {
 
     private fun pushActiveMediaState(forceArt: Boolean) {
         val c = getPrimaryMediaController() ?: return
+        try {
+            val pkg = c.packageName?.trim() ?: ""
+            if (pkg.isNotEmpty() && pkg != packageName) {
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(PREF_LAST_MEDIA_PKG, pkg).apply()
+            }
+        } catch (_: Throwable) {}
         try {
             val meta = c.metadata ?: return
             val st = c.playbackState

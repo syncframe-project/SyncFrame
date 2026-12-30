@@ -67,7 +67,7 @@ namespace SyncFrame.Services
     public sealed class CompanionBridgeService : IDisposable
     {
         public const int BridgePort = 27189;
-        public const int ExpectedCompanionVersionCode = 48;
+        public const int ExpectedCompanionVersionCode = 49;
         public const int UdpMagicPort = 27191;
         public const string CompanionPackage = "com.syncframe.link";
         public const string SharedExtFilesDir = "/sdcard/Android/data/com.syncframe.link/files/shared";
@@ -221,6 +221,7 @@ namespace SyncFrame.Services
         public event Action<string> MonetAccentReceived;
         public event Action<List<PhoneNotificationItem>> NotificationsPushReceived;
         public event Action<string, string> ShareToPcReceived;
+        public event Action<string, string, int, double> Stp2TransferProgress;
         public event Action<Dictionary<string, object>> MagicInputReceived;
         public event Action<Dictionary<string, byte[]>> ThumbnailBatchReceived;
         public event Action<List<PhoneRecentPhotoItem>> RecentPhotosReceived;
@@ -611,7 +612,12 @@ namespace SyncFrame.Services
                         _stp2Server.FileReceived += delegate(string kind, string savedPath)
                         {
                             AppLogger.Info("STP2", "Delivered file over STP/2 (Port 27190): " + Path.GetFileName(savedPath));
-                    if (ShareToPcReceived != null) { try { ShareToPcReceived("stp2_" + kind, savedPath); } catch { } }
+                            if (ShareToPcReceived != null) { try { ShareToPcReceived("stp2_" + kind, savedPath); } catch { } }
+                        };
+                        _stp2Server.TransferProgress += delegate(string dir, string fname, int pct, double mbps)
+                        {
+                            Action<string, string, int, double> th = Stp2TransferProgress;
+                            if (th != null) { try { th(dir, fname, pct, mbps); } catch { } }
                         };
                         _stp2Server.Start();
                     }

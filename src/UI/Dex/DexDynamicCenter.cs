@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
@@ -13,6 +13,7 @@ using SyncFrame.Core.Models;
 using SyncFrame.Core.Native;
 using SyncFrame.Services;
 using SyncFrame.UI.Theme;
+using WinShapes = System.Windows.Shapes;
 
 namespace SyncFrame.UI.Dex
 {
@@ -73,6 +74,11 @@ namespace SyncFrame.UI.Dex
 
         // Ultra-thin 7-Bar Lumina Gradient Spectrum Visualizer (RIGHT-aligned!)
         private readonly StackPanel _eqHost;
+        private readonly Grid _transferRingHost;
+        private readonly WinShapes.Path _transferArcPath;
+        private readonly TextBlock _transferArrowTxt;
+        private bool _transferRingActive = false;
+        private DateTime _transferDoneUntilUtc = DateTime.MinValue;
         private readonly Border[] _eqBars = new Border[7];
         private readonly DispatcherTimer _vizTimer;
         private static readonly double[] VizWeights = new double[] { 0.54, 0.78, 0.94, 1.0, 0.92, 0.76, 0.52 };
@@ -362,6 +368,48 @@ namespace SyncFrame.UI.Dex
                 _eqHost.Children.Add(bar);
             }
             row.Children.Add(_eqHost);
+
+            // Live Circular Upload/Download Progress Ring (replaces visualizer bars during STP/2 file transfer!)
+            _transferRingHost = new Grid
+            {
+                Width = 26,
+                Height = 26,
+                Margin = new Thickness(7, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            _transferRingHost.Children.Add(new WinShapes.Ellipse
+            {
+                Width = 24, Height = 24,
+                Stroke = ThemeTokens.BrushOf("#38FFFFFF"),
+                StrokeThickness = 2.2,
+                Fill = ThemeTokens.BrushOf("#20000000"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            _transferArcPath = new WinShapes.Path
+            {
+                Stroke = ThemeTokens.BrushOf(_t.Primary),
+                StrokeThickness = 2.4,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Width = 24, Height = 24,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _transferArrowTxt = new TextBlock
+            {
+                Text = "↓",
+                Foreground = Brushes.White,
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, -1, 0, 0)
+            };
+            _transferRingHost.Children.Add(_transferArcPath);
+            _transferRingHost.Children.Add(_transferArrowTxt);
+            row.Children.Add(_transferRingHost);
 
             _contentHost = new Grid();
             _contentHost.Children.Add(row);
@@ -752,6 +800,78 @@ namespace SyncFrame.UI.Dex
             if (!expanded) ClearHubRefs();
         }
 
+        /// <summary>
+        /// Replaces the Dynamic Bar visualizer with a crisp circular progress ring + Upload (↑) / Download (↓) icon
+        /// during live STP/2 transfers, then automatically restores the visualizer after completion!
+        /// </summary>
+        public void UpdateTransferRing(string direction, string fileName, int percent, double mbps)
+        {
+            if (percent < 0)
+            {
+                _transferRingActive = false;
+                _transferDoneUntilUtc = DateTime.MinValue;
+                _transferRingHost.Visibility = Visibility.Collapsed;
+                RefreshState();
+                return;
+            }
+
+            int clamped = Math.Max(0, Math.Min(100, percent));
+            bool isUpload = string.Equals(direction, "up", StringComparison.OrdinalIgnoreCase);
+            _transferRingActive = true;
+            _transferArrowTxt.Text = isUpload ? "↑" : "↓";
+            _transferArcPath.Stroke = ThemeTokens.BrushOf(clamped >= 100 ? _t.OkGreen : _t.Primary);
+            _transferArrowTxt.Foreground = ThemeTokens.BrushOf(clamped >= 100 ? _t.OkGreen : "#FFFFFFFF");
+            _transferArcPath.Data = BuildProgressArcGeometry(12.0, 12.0, 10.8, clamped);
+            _transferRingHost.ToolTip = string.Format("{0} {1} — {2}% ({3:F1} MB/s)",
+                isUpload ? "↑" : "↓", fileName ?? "File", clamped, mbps);
+
+            _eqHost.Visibility = Visibility.Collapsed;
+            _vizTimer.Stop();
+            _transferRingHost.Visibility = Visibility.Visible;
+
+            if (clamped >= 100)
+            {
+                _transferDoneUntilUtc = DateTime.UtcNow.AddSeconds(1.6);
+                DispatcherTimer hideT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1650) };
+                hideT.Tick += delegate
+                {
+                    hideT.Stop();
+                    if (DateTime.UtcNow >= _transferDoneUntilUtc)
+                    {
+                        _transferRingActive = false;
+                        _transferRingHost.Visibility = Visibility.Collapsed;
+                        RefreshState();
+                    }
+                };
+                hideT.Start();
+            }
+            else
+            {
+                _transferDoneUntilUtc = DateTime.MaxValue;
+            }
+        }
+
+        private static Geometry BuildProgressArcGeometry(double cx, double cy, double r, int percent)
+        {
+            if (percent <= 0) return Geometry.Empty;
+            if (percent >= 100)
+            {
+                EllipseGeometry full = new EllipseGeometry(new Point(cx, cy), r, r);
+                full.Freeze();
+                return full;
+            }
+            double angleRad = (percent / 100.0) * 2.0 * Math.PI;
+            double endX = cx + r * Math.Sin(angleRad);
+            double endY = cy - r * Math.Cos(angleRad);
+            bool isLarge = percent > 50;
+            PathFigure fig = new PathFigure { StartPoint = new Point(cx, cy - r), IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new ArcSegment(new Point(endX, endY), new Size(r, r), 0.0, isLarge, SweepDirection.Clockwise, true));
+            PathGeometry geo = new PathGeometry();
+            geo.Figures.Add(fig);
+            geo.Freeze();
+            return geo;
+        }
+
         public void SetLyricsActive(bool open)
         {
             _hubLyricsOpen = open;
@@ -1079,7 +1199,8 @@ namespace SyncFrame.UI.Dex
                 _txtSub.Text = string.IsNullOrWhiteSpace(_lastMedia.Artist) ? (fa ? "پخش زنده گوشی" : "Phone Audio") : _lastMedia.Artist;
                 _btnPlay.Content = VectorIcons.Create(_lastMedia.IsPlaying ? "Pause" : "Play", 11, _t.OnPrimary);
 
-                if (_lastMedia.IsPlaying) { if (!_vizTimer.IsEnabled) _vizTimer.Start(); }
+                if (_transferRingActive) { _eqHost.Visibility = Visibility.Collapsed; _vizTimer.Stop(); }
+                else if (_lastMedia.IsPlaying) { _eqHost.Visibility = Visibility.Visible; if (!_vizTimer.IsEnabled) _vizTimer.Start(); }
                 else { _vizTimer.Stop(); for (int i = 0; i < _eqBars.Length; i++) _eqBars[i].Height = 3.5; }
 
                 if (changed) LuminaMotion.AnimateCrossFade(_contentHost, 220);
@@ -1216,14 +1337,14 @@ namespace SyncFrame.UI.Dex
             StackPanel cardSp = new StackPanel { FlowDirection = FlowDirection.LeftToRight };
 
             Grid topRow = new Grid();
-            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
             topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             _hubCoverBox = new Border
             {
-                Width = 56, Height = 56,
-                CornerRadius = new CornerRadius(isGlass ? 13 : 16),
+                Width = 44, Height = 44,
+                CornerRadius = new CornerRadius(isGlass ? 11 : 14),
                 Background = ThemeTokens.BrushOf(_t.PrimaryCont),
                 BorderBrush = ThemeTokens.BrushOf(_t.Primary),
                 BorderThickness = new Thickness(1.2),
@@ -1313,7 +1434,7 @@ namespace SyncFrame.UI.Dex
 
             double durSec = (_lastMedia != null && _lastMedia.DurationMs > 1000) ? (_lastMedia.DurationMs / 1000.0) : 180.0;
             double posSec = (_lastMedia != null && _lastMedia.PositionMs > 0) ? Math.Min(durSec, _lastMedia.PositionMs / 1000.0) : 0.0;
-            Grid seekRow = new Grid { Margin = new Thickness(0, 8, 0, 6) };
+            Grid seekRow = new Grid { Margin = new Thickness(0, 6, 0, 4) };
             seekRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
             seekRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             seekRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
@@ -1337,14 +1458,14 @@ namespace SyncFrame.UI.Dex
             cardSp.Children.Add(seekRow);
 
             StackPanel midCtrl = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            Button bmP = UiFactory.CreateIconButton("Prev", 12, "#FFFFFFFF", isGlass ? "#22FFFFFF" : _t.SurfaceHigh, 30, fa ? "قبلی" : "Previous");
+            Button bmP = UiFactory.CreateIconButton("Prev", 11, "#FFFFFFFF", isGlass ? "#1EFFFFFF" : _t.SurfaceHigh, 26, fa ? "قبلی" : "Previous");
             bmP.Click += delegate { if (_cb.MediaPrev != null) _cb.MediaPrev(); };
 
-            _hubPlayBtn = UiFactory.CreateIconButton((_lastMedia != null && _lastMedia.IsPlaying) ? "Pause" : "Play", 14, _t.OnPrimary, _t.Primary, 36, fa ? "پخش / مکث" : "Play / Pause");
-            _hubPlayBtn.Margin = new Thickness(12, 0, 12, 0);
+            _hubPlayBtn = UiFactory.CreateIconButton((_lastMedia != null && _lastMedia.IsPlaying) ? "Pause" : "Play", 12.5, _t.OnPrimary, _t.Primary, 31, fa ? "پخش / مکث" : "Play / Pause");
+            _hubPlayBtn.Margin = new Thickness(10, 0, 10, 0);
             _hubPlayBtn.Click += delegate { if (_cb.MediaPlayPause != null) _cb.MediaPlayPause(); };
 
-            Button bmN = UiFactory.CreateIconButton("Next", 12, "#FFFFFFFF", isGlass ? "#22FFFFFF" : _t.SurfaceHigh, 30, fa ? "بعدی" : "Next");
+            Button bmN = UiFactory.CreateIconButton("Next", 11, "#FFFFFFFF", isGlass ? "#1EFFFFFF" : _t.SurfaceHigh, 26, fa ? "بعدی" : "Next");
             bmN.Click += delegate { if (_cb.MediaNext != null) _cb.MediaNext(); };
             midCtrl.Children.Add(bmP); midCtrl.Children.Add(_hubPlayBtn); midCtrl.Children.Add(bmN);
             cardSp.Children.Add(midCtrl);
@@ -1354,9 +1475,9 @@ namespace SyncFrame.UI.Dex
                 Background = heroTint,
                 BorderBrush = heroRim,
                 BorderThickness = new Thickness(1.0),
-                CornerRadius = new CornerRadius(isGlass ? 16 : 20),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(0, 0, 0, 9),
+                CornerRadius = new CornerRadius(isGlass ? 15 : 18),
+                Padding = new Thickness(11, 8, 11, 8),
+                Margin = new Thickness(0, 0, 0, 8),
                 Child = cardSp
             };
             sp.Children.Add(_hubHeroCard);

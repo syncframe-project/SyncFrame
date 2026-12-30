@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Environment
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -13,8 +15,8 @@ import java.net.Socket
 
 object Stp2TransferClient {
     private const val DATA_PORT = 27190
-    private const val CHUNK_SIZE = 512 * 1024
-    private const val SOCKET_BUF = 1024 * 1024
+    private const val CHUNK_SIZE = 1024 * 1024
+    private const val SOCKET_BUF = 2 * 1024 * 1024
 
     /**
      * Single-pass high-speed STP/2 Upload (Phone -> PC) with real-time progress & MB/s callback!
@@ -57,8 +59,8 @@ object Stp2TransferClient {
                 sock.sendBufferSize = SOCKET_BUF
                 sock.receiveBufferSize = SOCKET_BUF
                 sock.connect(InetSocketAddress(host, port), 3500)
-                val out = DataOutputStream(sock.getOutputStream())
-                val inp = DataInputStream(sock.getInputStream())
+                val out = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), CHUNK_SIZE))
+                val inp = DataInputStream(BufferedInputStream(sock.getInputStream(), 65536))
 
                 val hdrJson = JSONObject().apply {
                     put("mode", "PUT")
@@ -154,8 +156,8 @@ object Stp2TransferClient {
                 sock.receiveBufferSize = SOCKET_BUF
                 sock.sendBufferSize = SOCKET_BUF
                 sock.connect(InetSocketAddress(host, port), 3500)
-                val out = DataOutputStream(sock.getOutputStream())
-                val inp = DataInputStream(sock.getInputStream())
+                val out = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 65536))
+                val inp = DataInputStream(BufferedInputStream(sock.getInputStream(), CHUNK_SIZE))
 
                 val hdrJson = JSONObject().apply {
                     put("mode", "GET")

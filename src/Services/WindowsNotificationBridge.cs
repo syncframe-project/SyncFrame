@@ -1,14 +1,14 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Forms;
 using SyncFrame.Core.Models;
 
 namespace SyncFrame.Services
 {
     /// <summary>
-    /// Bridges incoming Android phone notifications into the native Windows 10/11 Notification Center
-    /// showing SyncFrame's custom logo icon, app name, title, body & OTP badge.
-    /// Supports 1-click launch of the notifying app in a new DeX window when clicked!
+    /// Bridges incoming Android phone notifications (SMS, WhatsApp, Telegram, OTP) into the native Windows 10/11
+    /// Notification Center on the UI thread, properly seeding empty initial states so the very first SMS is never dropped.
     /// </summary>
     public static class WindowsNotificationBridge
     {
@@ -85,20 +85,28 @@ namespace SyncFrame.Services
 
         public static int PublishBatch(List<PhoneNotificationItem> items)
         {
-            if (items == null || items.Count == 0) return 0;
+            if (items == null) return 0;
+            List<KeyValuePair<string, string>> toShow = new List<KeyValuePair<string, string>>();
+            NotifyIcon trayRef;
+
             lock (_lock)
             {
+                // CRITICAL FIX: Always mark seeded on the very first batch EVEN IF empty (items.Count == 0),
+                // otherwise the first incoming SMS after connecting is silently swallowed!
                 if (!_seeded)
                 {
                     _seeded = true;
                     for (int i = 0; i < items.Count; i++)
                     {
-                        if (!string.IsNullOrEmpty(items[i].Signature)) _seen.Add(items[i].Signature);
+                        if (items[i] != null && !string.IsNullOrEmpty(items[i].Signature))
+                            _seen.Add(items[i].Signature);
                     }
                     return 0;
                 }
 
-                int sent = 0;
+                if (items.Count == 0) return 0;
+                trayRef = _tray;
+
                 for (int i = 0; i < items.Count; i++)
                 {
                     PhoneNotificationItem n = items[i];
@@ -107,25 +115,44 @@ namespace SyncFrame.Services
                     if (!_seen.Add(n.Signature)) continue;
                     if (_seen.Count > 250) _seen.Clear();
 
-                    if (PrivacyShieldMuted || _cfg == null || !_cfg.WinNotifBridge || _tray == null) continue;
-                    if (sent >= 3) break;
+                    if (PrivacyShieldMuted || _cfg == null || !_cfg.WinNotifBridge || trayRef == null) continue;
+                    if (toShow.Count >= 3) break;
 
                     _lastNotifPkg = n.PackageName ?? "";
                     _lastNotifApp = n.AppName ?? "";
-                    string title = FormatToastTitle(n);
-                    string body = FormatToastBody(n);
+                    toShow.Add(new KeyValuePair<string, string>(FormatToastTitle(n), FormatToastBody(n)));
+                }
+            }
+
+            if (toShow.Count > 0 && trayRef != null)
+            {
+                Action showOnUi = delegate
+                {
                     try
                     {
-                        _tray.BalloonTipIcon = ToolTipIcon.None;
-                        _tray.BalloonTipTitle = title;
-                        _tray.BalloonTipText = body;
-                        _tray.ShowBalloonTip(5000);
-                        sent++;
+                        if (!trayRef.Visible) trayRef.Visible = true;
+                        for (int i = 0; i < toShow.Count; i++)
+                        {
+                            trayRef.BalloonTipIcon = ToolTipIcon.Info;
+                            trayRef.BalloonTipTitle = toShow[i].Key;
+                            trayRef.BalloonTipText = toShow[i].Value;
+                            trayRef.ShowBalloonTip(5000);
+                        }
                     }
                     catch { }
+                };
+
+                try
+                {
+                    System.Windows.Application app = System.Windows.Application.Current;
+                    if (app != null && app.Dispatcher != null && !app.Dispatcher.HasShutdownStarted)
+                        app.Dispatcher.BeginInvoke(showOnUi);
+                    else
+                        showOnUi();
                 }
-                return sent;
+                catch { }
             }
+            return toShow.Count;
         }
 
         public static string FormatToastTitle(PhoneNotificationItem n)

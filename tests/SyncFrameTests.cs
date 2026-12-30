@@ -305,24 +305,24 @@ namespace SyncFrame.Tests
                 string au = File.ReadAllText(Path.Combine(root, "src", "UI", "Windows", "AudioStudioWindow.cs"));
                 string cb = File.ReadAllText(Path.Combine(root, "src", "Services", "CompanionBridgeService.cs"));
                 return dw.Contains("ScrollUnit.Pixel") && dw.Contains("AttachSmoothInertiaWheelScroll")
-                    && dw.Contains("PushDexWallpaperToPhone") && !dw.Contains("Grid profRow") && !dw.Contains("Slider sFrost") && !dw.Contains("Slider sBl") && dw.Contains("_dexSheetBlurFx.Radius =")
-                    && dw.Contains("RefreshGlassVisualsOnly") && dw.Contains("RxImeSubtype1") && lo.Contains("SetSpotlightMode") && lo.Contains("SetInkMode") && lo.Contains("_lastCurX")
-                    && au.Contains("BITPERFECT")
+                    && dw.Contains("PushDexWallpaperToPhone") && !dw.Contains("Grid profRow") && !dw.Contains("Slider sFrost") && !dw.Contains("Slider sBl") && dw.Contains("EnsureMorphSheetWindow") && dw.Contains("_privacyShieldWin")
+                    && dw.Contains("RefreshGlassVisualsOnly") && dw.Contains("RebuildWidgetBlurredWallpaper") && dw.Contains("ComputeMorphSheetTargetPos") && dw.Contains("RxImeSubtype1") && lo.Contains("SetSpotlightMode") && lo.Contains("SetInkMode") && lo.Contains("_lastCurX")
+                    && au.Contains("BITPERFECT") && au.Contains("master, -1, false)")
                     && cb.Contains("UdpMagicPort = 27191") && cb.Contains("dex_wallpaper_sync");
             });
 
             // 9. Jetpack Compose Android v0.5.1 (versionCode=43, compileSdk 37.1, Custom Wallpaper, 10dp Card Blur, UDP Magic, 1MB STP/2)
-            AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=48, compileSdk 37.1, Custom DeX Wallpaper, 10dp Card Blur, UDP Magic & STP/2)", delegate
+            AssertTest("9. Android Jetpack Compose v0.5.1 (vCode=49, compileSdk 37.1, Custom DeX Wallpaper, 10dp Card Blur, UDP Magic & STP/2)", delegate
             {
-                if (CompanionBridgeService.ExpectedCompanionVersionCode != 48) return false;
+                if (CompanionBridgeService.ExpectedCompanionVersionCode != 49) return false;
                 string gr = File.ReadAllText(Path.Combine(root, "companion", "app", "build.gradle.kts"));
                 string th = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "LuminaComposeTheme.kt"));
                 string sv = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameLinkService.kt"));
                 string st = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "Stp2TransferClient.kt"));
-                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 48") && gr.Contains("compose = true")
+                return gr.Contains("minorApiLevel = 1") && gr.Contains("versionCode = 49") && gr.Contains("compose = true")
                     && th.Contains("CUSTOM_WALLPAPER_FILE") && th.Contains("Modifier.blur(10.dp)") && th.Contains("Color(0x9E000000)")
                     && sv.Contains("dex_wallpaper_sync") && sv.Contains("trySendUdpMagic") && sv.Contains("PREF_PC_LAN_HOST")
-                    && st.Contains("SOCKET_BUF = 1024 * 1024") && !File.Exists(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameBridgeImeService.kt"));
+                    && st.Contains("SOCKET_BUF = 2 * 1024 * 1024") && !File.Exists(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "SyncFrameBridgeImeService.kt"));
             });
 
             // 10. All 20 WPF Windows, SensitiveClipboardGuard, OtpDetector, UpdateCheckService & Bespoke Wallpapers Intact
@@ -344,7 +344,9 @@ namespace SyncFrame.Tests
                 string caTxt = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "ui", "SyncFrameComposeApp.kt"));
                 string miTxt = File.ReadAllText(Path.Combine(root, "companion", "app", "src", "main", "java", "com", "syncframe", "link", "MagicInputActivity.kt"));
                 bool gyroAboveTrackpad = miTxt.IndexOf("// Gyro Air-Mouse") > 0 && miTxt.IndexOf("// Gyro Air-Mouse") < miTxt.IndexOf("// Large Precision Touchpad") && miTxt.Contains(".height(310.dp)");
-                bool cleanChecks = defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && stpTxt.Contains("HandlePcToPhoneDownload")
+                string dcTxt = File.ReadAllText(Path.Combine(root, "src", "UI", "Dex", "DexDynamicCenter.cs"));
+                string scTxt = File.ReadAllText(Path.Combine(root, "src", "Core", "Scrcpy", "ScrcpySessionManager.cs"));
+                bool cleanChecks = defCfg.AutoBackupToAppData && defCfg.EnableMediaHotkeys && stpTxt.Contains("HandlePcToPhoneDownload") && dcTxt.Contains("UpdateTransferRing") && scTxt.Contains("--start-app=+")
                     && !manTxt.Contains("SyncFrameBridgeImeService") && caTxt.Contains("BackHandler") && caTxt.Contains("onToggleLaser") && gyroAboveTrackpad;
                 return winCount >= 20 && gradOk && blk && otp == "739120" && extractedUrl == "https://syncframe.dev/test?a=1" && cleanChecks && hasWps;
             });

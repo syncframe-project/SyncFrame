@@ -52,6 +52,32 @@ namespace SyncFrame.Services
             return unique;
         }
 
+        public static string FormatSizeSmart(double mb)
+        {
+            if (mb <= 0.0005) return "0 KB";
+            if (mb < 1.0) return string.Format("{0:F0} KB", mb * 1024.0);
+            if (mb < 1024.0) return string.Format("{0:F2} MB", mb);
+            return string.Format("{0:F2} GB", mb / 1024.0);
+        }
+
+        public static double MeasureTotalDataMB(string customAudioCacheDir = null)
+        {
+            long sum = MeasureDirBytes(UserDataPaths.GetActiveDataRoot());
+            sum += MeasureDirBytes(UserDataPaths.GetAppDataBackupDir());
+            if (!string.IsNullOrWhiteSpace(customAudioCacheDir))
+            {
+                try
+                {
+                    string normRoot = Path.GetFullPath(UserDataPaths.GetActiveDataRoot()).TrimEnd('\\', '/');
+                    string normCust = Path.GetFullPath(customAudioCacheDir).TrimEnd('\\', '/');
+                    if (!normCust.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))
+                        sum += MeasureDirBytes(normCust);
+                }
+                catch { }
+            }
+            return sum / 1048576.0;
+        }
+
         public static double MeasureTotalCacheMB(string customAudioCacheDir = null)
         {
             long sum = 0;

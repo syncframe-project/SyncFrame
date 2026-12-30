@@ -217,7 +217,9 @@ namespace SyncFrame.Core.Scrcpy
                                 ((sc != null && sc.HasDisplayImePolicy) ? " --display-ime-policy=local" : "");
             bool useSdkKb = (cfg != null && string.Equals(cfg.KeyboardMode, "SDK", StringComparison.OrdinalIgnoreCase));
             string uhid = useSdkKb ? " --keyboard=sdk --prefer-text" : ((dev != null && dev.HasUhid) ? " --keyboard=uhid" : " --keyboard=sdk --prefer-text");
-            bool useFlex = (sc != null && sc.HasFlexDisplay);
+            // Individual app windows use a clean fixed virtual display + `--start-app=+pkg`
+            // so apps like Telegram/exteraGram NEVER inherit stale phone DPI or break their bottom nav bar on resize!
+            bool useFlex = false;
 
             string winMode = !string.IsNullOrEmpty(forceWindowMode) ? forceWindowMode : (cfg != null ? cfg.ResolveAppWindowMode(packageName) : "Desktop");
             bool isPortrait = string.Equals(winMode, "Portrait", StringComparison.OrdinalIgnoreCase);
@@ -226,26 +228,30 @@ namespace SyncFrame.Core.Scrcpy
             int monH = Win32Native.GetSystemMetrics(1);
             if (monW < 1280 || monH < 720) { monW = 1920; monH = 1080; }
 
-            int initW, initH, dpi;
+            int dispW, dispH, winW, winH, dpi;
             if (isPortrait)
             {
-                // Crisp Phone-Proportion Portrait Window (zero oversized text wrapping or black letterbox bars!)
-                initW = 544;
-                initH = Math.Min(920, Math.Max(780, (int)(monH * 0.84)));
-                initH = (initH / 8) * 8;
+                dispW = 544;
+                dispH = Math.Min(960, Math.Max(800, (int)(monH * 0.86)));
+                dispH = (dispH / 8) * 8;
+                winW = dispW;
+                winH = dispH;
                 dpi = 240;
             }
             else
             {
                 dpi = (cfg != null && cfg.DexAppDpi >= 100 && cfg.DexAppDpi <= 280) ? cfg.DexAppDpi : 160;
-                initW = (Math.Max(1024, Math.Min(1360, (int)(monW * 0.68))) / 8) * 8;
-                initH = (Math.Max(640, Math.Min(860, (int)(monH * 0.72))) / 8) * 8;
+                // Native monitor aspect ratio (capped at 1920x1080) -> ZERO left/right black bars & razor-sharp 1:1 maximized text!
+                dispW = (Math.Min(1920, Math.Max(1280, monW)) / 8) * 8;
+                dispH = (Math.Min(1080, Math.Max(720, monH)) / 8) * 8;
+                winW = (Math.Max(1024, (int)Math.Round(dispW * 0.68)) / 8) * 8;
+                winH = (Math.Max(576, (int)Math.Round(dispH * 0.68)) / 8) * 8;
             }
 
             string dispPrimary = useFlex
-                ? ("--new-display=" + initW + "x" + initH + "/" + dpi + " --flex-display")
-                : ("--new-display=" + initW + "x" + initH + "/" + dpi);
-            string winSizeArg = useFlex ? "" : (" --window-width=" + initW + " --window-height=" + initH);
+                ? ("--new-display=" + dispW + "x" + dispH + "/" + dpi + " --flex-display")
+                : ("--new-display=" + dispW + "x" + dispH + "/" + dpi);
+            string winSizeArg = useFlex ? "" : (" --window-width=" + winW + " --window-height=" + winH);
 
             // CRITICAL: Child Multi-App windows MUST pass --no-audio because the main DeX workspace runs ONE dedicated audio bridge!
             string gpArg = (cfg != null && cfg.GamingGamepadUhid && sc != null && sc.HasGamepadUhid) ? " --gamepad=uhid" : "";
@@ -255,9 +261,9 @@ namespace SyncFrame.Core.Scrcpy
             return new ScrcpyLaunchPlan
             {
                 Mode = "AppWindow",
-                PrimaryArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=" + packageName + " " + q.PrimaryVideoArgs + " " + tail,
-                FallbackArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=" + packageName + " " + q.SafeH264Args + " " + tail,
-                RescueArgs = connFlag + " --new-display=" + (isPortrait ? "544x904/240" : ("1280x720/" + dpi)) + isolateApp + " --start-app=" + packageName + " " + q.Rescue720Args + " " + awake + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
+                PrimaryArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=+" + packageName + " " + q.PrimaryVideoArgs + " " + tail,
+                FallbackArgs = connFlag + " " + dispPrimary + isolateApp + " --start-app=+" + packageName + " " + q.SafeH264Args + " " + tail,
+                RescueArgs = connFlag + " --new-display=" + (isPortrait ? "544x904/240" : ("1280x720/" + dpi)) + isolateApp + " --start-app=+" + packageName + " " + q.Rescue720Args + " " + awake + " --no-audio --window-title=\"" + safeLabel + " (SyncFrame)\"",
                 HideWindow = false,
                 ProbeMs = 650
             };

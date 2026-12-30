@@ -49,8 +49,7 @@ namespace SyncFrame.UI.Windows
 
         private readonly Slider _sldGlassOpacity;
         private readonly TextBlock _txtGlassOpacity;
-        private readonly Slider _sldGlassBlur;
-        private readonly TextBlock _txtGlassBlur;
+        private readonly CheckBox _chkGlassBlur;
         private readonly TextBlock _txtMsg;
 
         public bool ThemeChanged { get; private set; }
@@ -256,29 +255,15 @@ namespace SyncFrame.UI.Windows
             _sldGlassOpacity.LostMouseCapture += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
             pGen.Children.Add(_sldGlassOpacity);
 
-            DockPanel blHdr = new DockPanel { Margin = new Thickness(2, 0, 2, 2) };
-            _txtGlassBlur = new TextBlock { Text = cfg.DexGlassBlurRadius + "px", Foreground = ThemeTokens.BrushOf(_t.Primary), FontSize = 9.0, FontWeight = FontWeights.Bold };
-            DockPanel.SetDock(_txtGlassBlur, Dock.Right);
-            blHdr.Children.Add(_txtGlassBlur);
-            blHdr.Children.Add(new TextBlock { Text = _fa ? "شدت بلور پس‌زمینه پنل‌های DeX (0..36px)" : "DeX Sheet Backdrop Blur Strength (0..36px)", Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar), FontSize = 9.2 });
-            pGen.Children.Add(blHdr);
-
-            _sldGlassBlur = new Slider { Minimum = 0, Maximum = 36, Value = cfg.DexGlassBlurRadius, IsSnapToTickEnabled = true, TickFrequency = 2, Style = UiFactory.BuildSlimSliderStyle(_t), Margin = new Thickness(2, 0, 2, 10) };
-            _sldGlassBlur.ValueChanged += delegate
+            _chkGlassBlur = UiFactory.CreateToggleSwitch(_t, _fa ? "بلور سخت‌افزاری شیشه پنجره‌ها و منوهای DeX (Windows DWM)" : "Hardware Frosted Glass Blur on Windows & DeX Menus (DWM)", cfg.DexGlassBlurRadius > 0, true);
+            _chkGlassBlur.Margin = new Thickness(2, 2, 2, 10);
+            _chkGlassBlur.Click += delegate
             {
-                _cfg.DexGlassBlurRadius = (int)Math.Round(_sldGlassBlur.Value);
-                _txtGlassBlur.Text = _cfg.DexGlassBlurRadius + "px";
+                _cfg.DexGlassBlurRadius = (_chkGlassBlur.IsChecked == true) ? 24 : 0;
                 ConfigSyncManifest.MarkKeyUpdated(_cfg, "DexGlassBlurRadius");
-                long nowTick = Environment.TickCount;
-                if (Math.Abs(nowTick - _lastGlassNotifyTick) >= 35)
-                {
-                    _lastGlassNotifyTick = nowTick;
-                    GlassWindowHelper.NotifyGlassAppearanceChanged();
-                }
+                GlassWindowHelper.NotifyGlassAppearanceChanged();
             };
-            _sldGlassBlur.PreviewMouseLeftButtonUp += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
-            _sldGlassBlur.LostMouseCapture += delegate { GlassWindowHelper.NotifyGlassAppearanceChanged(); };
-            pGen.Children.Add(_sldGlassBlur);
+            pGen.Children.Add(_chkGlassBlur);
 
             // Received Shared Files Save Location Picker (Default: Windows Downloads!)
             pGen.Children.Add(new TextBlock
@@ -683,11 +668,14 @@ namespace SyncFrame.UI.Windows
 
             StackPanel cacheCard = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
             double curCacheMb = SyncFrame.Services.CacheCleanerService.MeasureTotalCacheMB(_cfg.AudioCacheFolder);
+            double curTotalDataMb = SyncFrame.Services.CacheCleanerService.MeasureTotalDataMB(_cfg.AudioCacheFolder);
+            string cacheFmt = SyncFrame.Services.CacheCleanerService.FormatSizeSmart(curCacheMb);
+            string dataFmt = SyncFrame.Services.CacheCleanerService.FormatSizeSmart(curTotalDataMb);
             TextBlock txtCacheInfo = new TextBlock
             {
                 Text = _fa
-                    ? string.Format("حجم کش‌های SyncFrame (پوشه SyncFrameData + کش‌های قدیم درایو C): {0:F1} MB", curCacheMb)
-                    : string.Format("Total SyncFrame Cache (SyncFrameData + legacy Drive C): {0:F1} MB", curCacheMb),
+                    ? string.Format("کش قابل پاک‌سازی: {0}  •  کل دیتای SyncFrameData و AppData: {1}", cacheFmt, dataFmt)
+                    : string.Format("Cleanable Cache: {0}  •  Total SyncFrameData & AppData: {1}", cacheFmt, dataFmt),
                 Foreground = ThemeTokens.BrushOf(_t.OnSurfaceVar),
                 FontSize = 9.0, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6)
             };
@@ -697,9 +685,12 @@ namespace SyncFrame.UI.Windows
                 int cnt;
                 double freed = SyncFrame.Services.CacheCleanerService.CleanAllCaches(out cnt, _cfg.AudioCacheFolder);
                 double rem = SyncFrame.Services.CacheCleanerService.MeasureTotalCacheMB(_cfg.AudioCacheFolder);
+                double remData = SyncFrame.Services.CacheCleanerService.MeasureTotalDataMB(_cfg.AudioCacheFolder);
                 txtCacheInfo.Text = _fa
-                    ? string.Format("✓ {0:F1} MB آزاد شد ({1} مورد). باقیمانده: {2:F1} MB", freed, cnt, rem)
-                    : string.Format("✓ Reclaimed {0:F1} MB ({1} items). Remaining: {2:F1} MB", freed, cnt, rem);
+                    ? string.Format("✓ {0} آزاد شد ({1} مورد) • کش باقیمانده: {2} • کل دیتا: {3}",
+                        CacheCleanerService.FormatSizeSmart(freed), cnt, CacheCleanerService.FormatSizeSmart(rem), CacheCleanerService.FormatSizeSmart(remData))
+                    : string.Format("✓ Reclaimed {0} ({1} items) • Cache: {2} • Total Data: {3}",
+                        CacheCleanerService.FormatSizeSmart(freed), cnt, CacheCleanerService.FormatSizeSmart(rem), CacheCleanerService.FormatSizeSmart(remData));
                 _txtMsg.Text = txtCacheInfo.Text;
             };
             cacheCard.Children.Add(txtCacheInfo);

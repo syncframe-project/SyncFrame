@@ -146,7 +146,7 @@ namespace SyncFrame.Services
             return true;
         }
 
-        public bool MapToScreenNormalized(Quat4 qCur, double dtSec, out double normX, out double normY, long sensorTsMs = 0)
+        public bool MapToScreenNormalized(Quat4 qCur, double dtSec, out double normX, out double normY, long sensorTsMs = 0, double sensitivity = 1.0)
         {
             normX = 0.5; normY = 0.5;
             if (!IsCalibrated) return false;
@@ -169,8 +169,9 @@ namespace SyncFrame.Services
             double tx, ty;
             ComputeAngles(qCur, out tx, out ty);
 
-            double rawX = tx < 0.0 ? 0.5 + 0.5 * (tx / _leftSpan) : 0.5 + 0.5 * (tx / _rightSpan);
-            double rawY = ty < 0.0 ? 0.5 + 0.5 * (ty / _topSpan) : 0.5 + 0.5 * (ty / _bottomSpan);
+            double effSens = Math.Max(0.4, Math.Min(2.5, sensitivity <= 0.0 ? 1.0 : sensitivity));
+            double rawX = tx < 0.0 ? 0.5 + 0.5 * (tx / _leftSpan) * effSens : 0.5 + 0.5 * (tx / _rightSpan) * effSens;
+            double rawY = ty < 0.0 ? 0.5 + 0.5 * (ty / _topSpan) * effSens : 0.5 + 0.5 * (ty / _bottomSpan) * effSens;
 
             // Surgical edge-snap fix: clamp BEFORE FilterAxis so edges stay smooth (exact Unified-v2 speed & curve untouched!)
             double clampedX = Math.Max(0.0, Math.Min(1.0, rawX));

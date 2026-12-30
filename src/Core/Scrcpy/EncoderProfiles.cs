@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using SyncFrame.Core.Models;
 
 namespace SyncFrame.Core.Scrcpy
@@ -30,7 +30,7 @@ namespace SyncFrame.Core.Scrcpy
                 }
                 else
                 {
-                    picked = "Balanced";
+                    picked = (mode == "Desktop") ? "High" : "Balanced";
                 }
             }
             plan.Preset = picked;

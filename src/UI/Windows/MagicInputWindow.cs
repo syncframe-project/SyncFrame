@@ -287,7 +287,7 @@ namespace SyncFrame.UI.Windows
                 Quat4 q = new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]));
                 _homography.LastQuat = q;
                 double nx, ny;
-                if (_homography.Enabled && _homography.IsCalibrated && _homography.MapToScreenNormalized(q, 0.016, out nx, out ny, evt.ContainsKey("ts") ? Convert.ToInt64(evt["ts"]) : 0L))
+                if (_homography.Enabled && _homography.IsCalibrated && _homography.MapToScreenNormalized(q, 0.016, out nx, out ny, evt.ContainsKey("ts") ? Convert.ToInt64(evt["ts"]) : 0L, _cfg != null ? _cfg.MagicSensitivity : 1.0))
                 {
                     MagicInputInjector.MoveAbsoluteNormalized(nx, ny);
                     if (_laserOn || _laser.IsSpotlightActive || _laser.IsInkActive) Dispatcher.BeginInvoke(new Action(delegate { _laser.UpdateOverlayCursorPosition(); }));

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -109,6 +109,8 @@ namespace SyncFrame.UI.Dex
         }
 
         private readonly List<Border> _liveWidgetBorders = new List<Border>();
+        private readonly List<Border> _liveWidgetTintLayers = new List<Border>();
+        private readonly List<Border> _liveWidgetBlurLayers = new List<Border>();
         private readonly List<TextBlock> _liveAccentHeaders = new List<TextBlock>();
         private readonly List<Button> _liveAccentPrimaryBtns = new List<Button>();
         private readonly List<LiveAccentIconSlot> _liveAccentIcons = new List<LiveAccentIconSlot>();
@@ -194,6 +196,8 @@ namespace SyncFrame.UI.Dex
             _lastMediaPlaying = null;
             _lastMediaTitle = ""; _lastMediaArtist = ""; _lastLyricTop = ""; _lastLyricBot = ""; _lastDigMin = "";
             _liveWidgetBorders.Clear();
+            _liveWidgetTintLayers.Clear();
+            _liveWidgetBlurLayers.Clear();
             _liveAccentHeaders.Clear();
             _liveAccentPrimaryBtns.Clear();
             _liveAccentIcons.Clear();
@@ -229,11 +233,8 @@ namespace SyncFrame.UI.Dex
                 Brush effBg = ThemeTokens.BrushOf((_t == null || _t.IsGlass) ? _t.GlassWidgetBg : _t.SurfaceElevated);
                 for (int i = 0; i < _liveWidgetBorders.Count; i++)
                 {
-                    if (_liveWidgetBorders[i] != null)
-                    {
-                        _liveWidgetBorders[i].BorderBrush = effRim;
-                        _liveWidgetBorders[i].Background = effBg;
-                    }
+                    if (_liveWidgetBorders[i] != null) _liveWidgetBorders[i].BorderBrush = effRim;
+                    if (i < _liveWidgetTintLayers.Count && _liveWidgetTintLayers[i] != null) _liveWidgetTintLayers[i].Background = effBg;
                 }
                 SolidColorBrush onPriBrush = ThemeTokens.BrushOf(_t.OnPrimary);
                 for (int i = 0; i < _liveAccentHeaders.Count; i++)
@@ -503,20 +504,103 @@ namespace SyncFrame.UI.Dex
         {
             bool isGlass = (_t == null || _t.IsGlass);
             double rad = isGlass ? outerRadius : Math.Min(28.0, outerRadius + 4.0);
+            CornerRadius cr = new CornerRadius(rad);
+
+            // Layer 0: Exact coordinate-aligned blurred wallpaper crop behind THIS widget (zero miniature repetition!)
+            Border blurLayer = new Border
+            {
+                CornerRadius = cr,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
+            };
+            // Layer 1: Smoked frosted glass tint controlled by Frosty Glass Opacity slider
+            Border tintLayer = new Border
+            {
+                CornerRadius = cr,
+                Background = ThemeTokens.BrushOf(isGlass ? _t.GlassWidgetBg : _t.SurfaceElevated),
+                IsHitTestVisible = false
+            };
+            // Layer 2: Crisp widget content
+            Border contentPad = new Border { Padding = pad, Child = child };
+
+            Grid layers = new Grid();
+            layers.Children.Add(blurLayer);
+            layers.Children.Add(tintLayer);
+            layers.Children.Add(contentPad);
+
             Border bd = new Border
             {
-                CornerRadius = new CornerRadius(rad),
-                Padding = pad,
-                Background = ThemeTokens.BrushOf(isGlass ? _t.GlassWidgetBg : _t.SurfaceElevated),
+                CornerRadius = cr,
+                Background = Brushes.Transparent,
                 BorderBrush = ThemeTokens.BrushOf(isGlass ? (_t.LuminaRim ?? "#4CFFFFFF") : _t.WinBorder),
                 BorderThickness = new Thickness(isGlass ? 1.0 : 1.45),
                 Cursor = Cursors.SizeAll,
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlass ? 18 : 22, ShadowDepth = isGlass ? 4 : 5, Opacity = isGlass ? 0.40 : 0.52, RenderingBias = RenderingBias.Performance },
-                Child = child
+                Child = layers
             };
             LuminaMotion.EnableGpuCache(bd);
             _liveWidgetBorders.Add(bd);
+            _liveWidgetTintLayers.Add(tintLayer);
+            _liveWidgetBlurLayers.Add(blurLayer);
             return bd;
+        }
+
+        public void UpdateAllWidgetBlurBackdrops(BitmapSource blurredWallpaper, FrameworkElement rootRef, bool enableBlur)
+        {
+            bool active = enableBlur && blurredWallpaper != null && rootRef != null && (_t == null || _t.IsGlass);
+            double rootW = (rootRef != null) ? rootRef.ActualWidth : 0.0;
+            double rootH = (rootRef != null) ? rootRef.ActualHeight : 0.0;
+
+            for (int i = 0; i < _liveWidgetBorders.Count && i < _liveWidgetBlurLayers.Count; i++)
+            {
+                UpdateBlurLayerForIndex(i, blurredWallpaper, rootRef, rootW, rootH, active);
+            }
+        }
+
+        public void UpdateSingleWidgetBlurBackdrop(FrameworkElement widgetEl, BitmapSource blurredWallpaper, FrameworkElement rootRef, bool enableBlur)
+        {
+            if (widgetEl == null) return;
+            int idx = _liveWidgetBorders.IndexOf(widgetEl as Border);
+            if (idx < 0 || idx >= _liveWidgetBlurLayers.Count) return;
+            bool active = enableBlur && blurredWallpaper != null && rootRef != null && (_t == null || _t.IsGlass);
+            double rootW = (rootRef != null) ? rootRef.ActualWidth : 0.0;
+            double rootH = (rootRef != null) ? rootRef.ActualHeight : 0.0;
+            UpdateBlurLayerForIndex(idx, blurredWallpaper, rootRef, rootW, rootH, active);
+        }
+
+        private void UpdateBlurLayerForIndex(int idx, BitmapSource blurredWallpaper, FrameworkElement rootRef, double rootW, double rootH, bool active)
+        {
+            Border wb = _liveWidgetBorders[idx];
+            Border bl = _liveWidgetBlurLayers[idx];
+            if (wb == null || bl == null) return;
+            if (!active || rootW < 100.0 || rootH < 100.0 || wb.ActualWidth < 8.0 || wb.ActualHeight < 8.0 || !wb.IsLoaded)
+            {
+                bl.Visibility = Visibility.Collapsed;
+                return;
+            }
+            try
+            {
+                Point pt = wb.TranslatePoint(new Point(0, 0), rootRef);
+                double vx = Math.Max(0.0, Math.Min(0.99, pt.X / rootW));
+                double vy = Math.Max(0.0, Math.Min(0.99, pt.Y / rootH));
+                double vw = Math.Max(0.005, Math.Min(1.0 - vx, wb.ActualWidth / rootW));
+                double vh = Math.Max(0.005, Math.Min(1.0 - vy, wb.ActualHeight / rootH));
+
+                ImageBrush ib = bl.Background as ImageBrush;
+                if (ib == null || !ReferenceEquals(ib.ImageSource, blurredWallpaper))
+                {
+                    ib = new ImageBrush
+                    {
+                        ImageSource = blurredWallpaper,
+                        ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                        Stretch = Stretch.Fill
+                    };
+                    bl.Background = ib;
+                }
+                ib.Viewbox = new Rect(vx, vy, vw, vh);
+                bl.Visibility = Visibility.Visible;
+            }
+            catch { bl.Visibility = Visibility.Collapsed; }
         }
 
         public void ApplySkinTokens(ThemeTokens tokens)
@@ -531,9 +615,16 @@ namespace SyncFrame.UI.Dex
             {
                 if (_liveWidgetBorders[i] != null)
                 {
-                    _liveWidgetBorders[i].Background = bg;
                     _liveWidgetBorders[i].BorderBrush = bdBrush;
                     _liveWidgetBorders[i].BorderThickness = th;
+                }
+                if (i < _liveWidgetTintLayers.Count && _liveWidgetTintLayers[i] != null)
+                {
+                    _liveWidgetTintLayers[i].Background = bg;
+                }
+                if (!isGlass && i < _liveWidgetBlurLayers.Count && _liveWidgetBlurLayers[i] != null)
+                {
+                    _liveWidgetBlurLayers[i].Visibility = Visibility.Collapsed;
                 }
             }
         }

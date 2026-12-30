@@ -677,7 +677,7 @@ namespace SyncFrame.UI.Windows
             Grid.SetRow(cols, 1);
             master.Children.Add(cols);
 
-            _shellRoot = UiFactory.CreateGlassShell(_t, new Thickness(16, 14, 16, 14), master);
+            _shellRoot = UiFactory.CreateGlassShell(_t, new Thickness(16, 14, 16, 14), master, -1, false);
             Content = _shellRoot;
             GlassWindowHelper.AttachGlass(this, cfg, _t.CardRadius);
 

@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -80,6 +81,13 @@ namespace SyncFrame.UI.Windows
         private CalibrationOverlayWindow _dexCalWin;
         private readonly MagicHomographySolver _dexHomography = new MagicHomographySolver();
         private Border _privacyShieldOverlay;
+        private Window _privacyShieldWin;
+        private Window _morphSheetWin;
+        private HorizontalAlignment _morphSheetAlign = HorizontalAlignment.Left;
+        private bool _morphSheetTop = false;
+        private int _sheetAnimToken = 0;
+        private BitmapSource _dexWidgetBlurBmp;
+        private Action<string, string, int, double> _compStp2ProgHandler;
         private bool _privacyShieldActive = false;
         private Action<bool> _compPrivacyHandler;
         private Action<string> _compScrcpyDropHandler;
@@ -313,9 +321,8 @@ namespace SyncFrame.UI.Windows
                 BorderThickness = new Thickness(isGlassInit ? 1.0 : 1.55),
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = isGlassInit ? 24 : 28, ShadowDepth = 6, Opacity = isGlassInit ? 0.52 : 0.64, RenderingBias = RenderingBias.Performance }
             };
-            LuminaMotion.EnableGpuCache(_morphSheet);
-            Panel.SetZIndex(_morphSheet, 80);
-            _rootGrid.Children.Add(_morphSheet);
+            _morphSheet.Visibility = Visibility.Visible;
+            _morphSheet.Effect = null;
 
             // Layer 3: 3 SEPARATE FLOATING GLASS CAPSULES (TOP OR BOTTOM!)
             _dockOverlay = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -643,7 +650,7 @@ namespace SyncFrame.UI.Windows
             {
                 if (_glassAtmosphere != null) _glassAtmosphere.SetPaused(WindowState == WindowState.Minimized);
             };
-            SizeChanged += delegate { RebuildDesktopCanvas(false); };
+            SizeChanged += delegate { RebuildDesktopCanvas(false); Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { if (!_isClosed) { RebuildWidgetBlurredWallpaper(); RefreshAllWidgetBlurCrops(); } })); };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.Key == Key.Escape) { CloseActiveSheet(); CloseContextPopup(); return; }
@@ -714,6 +721,8 @@ namespace SyncFrame.UI.Windows
                 if (_supervisor != null) { try { _supervisor.Dispose(); } catch { } _supervisor = null; }
                 CloseContextPopup();
                 CloseLyricsCapsule();
+                if (_morphSheetWin != null) { Window sw = _morphSheetWin; _morphSheetWin = null; try { sw.Close(); } catch { } }
+                if (_privacyShieldWin != null) { Window pw = _privacyShieldWin; _privacyShieldWin = null; try { pw.Close(); } catch { } }
                 if (_floatingAudioWin != null) { try { _floatingAudioWin.Close(); } catch { } _floatingAudioWin = null; }
                 if (_floatingFilesWin != null) { try { _floatingFilesWin.Close(); } catch { } _floatingFilesWin = null; }
                 if (_chromaticHandler != null) GlobalChromaticSyncService.PaletteChanged -= _chromaticHandler;
@@ -1145,7 +1154,7 @@ namespace SyncFrame.UI.Windows
                     Quat4 q = new Quat4(Convert.ToDouble(evt["qx"]), Convert.ToDouble(evt["qy"]), Convert.ToDouble(evt["qz"]), Convert.ToDouble(evt["qw"]));
                     _dexHomography.LastQuat = q;
                     double nx, ny;
-                    if (_dexHomography.Enabled && _dexHomography.IsCalibrated && _dexHomography.MapToScreenNormalized(q, 0.016, out nx, out ny, evt.ContainsKey("ts") ? Convert.ToInt64(evt["ts"]) : 0L))
+                    if (_dexHomography.Enabled && _dexHomography.IsCalibrated && _dexHomography.MapToScreenNormalized(q, 0.016, out nx, out ny, evt.ContainsKey("ts") ? Convert.ToInt64(evt["ts"]) : 0L, _cfg != null ? _cfg.MagicSensitivity : 1.0))
                     {
                         MagicInputInjector.MoveAbsoluteNormalized(nx, ny);
                         if (_dexLaserWin != null && _dexLaserWin.IsLaserActive)
@@ -1168,6 +1177,16 @@ namespace SyncFrame.UI.Windows
 
             };
             _companion.ShareToPcReceived += _compShareHandler;
+            _compStp2ProgHandler = delegate(string dir, string fname, int pct, double mbps)
+            {
+                if (_isClosed) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!_isClosed && _dynamicCenter != null)
+                        _dynamicCenter.UpdateTransferRing(dir, fname, pct, mbps);
+                }));
+            };
+            _companion.Stp2TransferProgress += _compStp2ProgHandler;
             _compPrivacyHandler = delegate(bool on)
             {
                 if (_isClosed) return;
@@ -1230,6 +1249,7 @@ namespace SyncFrame.UI.Windows
             if (_compMonetHandler != null) _companion.MonetAccentReceived -= _compMonetHandler;
             if (_compNotifsHandler != null) _companion.NotificationsPushReceived -= _compNotifsHandler;
             if (_compShareHandler != null) _companion.ShareToPcReceived -= _compShareHandler;
+            if (_compStp2ProgHandler != null) _companion.Stp2TransferProgress -= _compStp2ProgHandler;
             if (_dexMagicHandler != null) _companion.MagicInputReceived -= _dexMagicHandler;
             if (_compPrivacyHandler != null) _companion.PrivacyShieldRequested -= _compPrivacyHandler;
             if (_compScrcpyDropHandler != null) _companion.ScrcpyDropDetected -= _compScrcpyDropHandler;
@@ -1288,11 +1308,75 @@ namespace SyncFrame.UI.Windows
         {
             _privacyShieldActive = active;
             WindowsNotificationBridge.PrivacyShieldMuted = active;
-            if (_privacyShieldOverlay != null)
+            if (_privacyShieldOverlay != null) _privacyShieldOverlay.Visibility = Visibility.Collapsed;
+            if (active)
             {
-                _privacyShieldOverlay.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                CloseActiveSheet();
+                CloseContextPopup();
+                if (_privacyShieldWin == null)
+                {
+                    bool fa = (_cfg.Lang == "FA");
+                    StackPanel sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                    sp.Children.Add(new Border
+                    {
+                        Width = 72, Height = 72, CornerRadius = new CornerRadius(36),
+                        Background = ThemeTokens.BrushOf("#20FFFFFF"),
+                        BorderBrush = ThemeTokens.BrushOf(_t.Primary),
+                        BorderThickness = new Thickness(1.6),
+                        Margin = new Thickness(0, 0, 0, 16),
+                        Child = VectorIcons.Create("Shield", 34, _t.Primary)
+                    });
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = fa ? "پرده حریم خصوصی فعال است" : "Privacy Shield Active",
+                        Foreground = Brushes.White, FontSize = 22, FontWeight = FontWeights.Bold,
+                        HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6)
+                    });
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = fa ? "تمامی پنجره‌های DeX و برنامه‌های باز پنهان شدند • برای بازگشت کلیک کنید یا Esc بزنید" : "All DeX windows and open apps are shielded • Click Unlock or press Esc",
+                        Foreground = ThemeTokens.BrushOf("#B8CBD5E1"), FontSize = 12,
+                        HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 20)
+                    });
+                    Button bUnl = UiFactory.CreatePillButton(fa ? "باز کردن صفحه" : "Unlock Screen", _t.Primary, _t.OnPrimary, 38, 19, 12.0);
+                    bUnl.Padding = new Thickness(24, 0, 24, 0);
+                    bUnl.HorizontalAlignment = HorizontalAlignment.Center;
+                    bUnl.Click += delegate { SetPrivacyShield(false, true); };
+                    sp.Children.Add(bUnl);
+
+                    Window pw = new Window
+                    {
+                        Title = "SyncFrame Privacy Shield",
+                        WindowStyle = WindowStyle.None,
+                        AllowsTransparency = false,
+                        Background = ThemeTokens.BrushOf("#FF04060C"),
+                        Topmost = true,
+                        ShowInTaskbar = false,
+                        ResizeMode = ResizeMode.NoResize,
+                        Left = Left, Top = Top, Width = ActualWidth > 100 ? ActualWidth : SystemParameters.PrimaryScreenWidth,
+                        Height = ActualHeight > 100 ? ActualHeight : SystemParameters.PrimaryScreenHeight,
+                        FontFamily = new FontFamily("Segoe UI, Tahoma"),
+                        Content = new Grid { Background = ThemeTokens.BrushOf("#FF04060C"), Children = { sp } }
+                    };
+                    pw.KeyDown += delegate(object ks, KeyEventArgs ke)
+                    {
+                        if (ke.Key == Key.Escape) { ke.Handled = true; SetPrivacyShield(false, true); }
+                    };
+                    pw.Closed += delegate { if (_privacyShieldWin == pw) _privacyShieldWin = null; };
+                    _privacyShieldWin = pw;
+                    pw.Show();
+                    pw.Activate();
+                }
             }
-            if (active) CloseActiveSheet();
+            else
+            {
+                if (_privacyShieldWin != null)
+                {
+                    Window pw = _privacyShieldWin;
+                    _privacyShieldWin = null;
+                    try { pw.Close(); } catch { }
+                }
+            }
             if (notifyPhone && _companion != null && _companion.IsConnected)
             {
                 _companion.SendPrivacyShieldState(active);
@@ -1416,17 +1500,8 @@ namespace SyncFrame.UI.Windows
         {
             bool sheetOpen = !string.IsNullOrEmpty(_openSheetTag);
             if (_glassAtmosphere != null) _glassAtmosphere.SetInteractionBusy(sheetOpen);
-            if (_wallpaperLayer == null) return;
-
-            bool wantBlur = sheetOpen && _t != null && _t.IsGlass && _cfg != null && _cfg.DexGlassBlurRadius > 0;
-            if (wantBlur)
-            {
-                _dexSheetBlurFx.Radius = Math.Max(0.0, Math.Min(36.0, (double)_cfg.DexGlassBlurRadius));
-                if (!ReferenceEquals(_wallpaperLayer.Effect, _dexSheetBlurFx))
-                    _wallpaperLayer.Effect = _dexSheetBlurFx;
-                LuminaMotion.EnableGpuCache(_wallpaperLayer);
-            }
-            else
+            // Keep full-screen DeX wallpaper 100% sharp; real hardware DWM blur runs on _morphSheetWin itself!
+            if (_wallpaperLayer != null)
             {
                 if (_wallpaperLayer.Effect != null) _wallpaperLayer.Effect = null;
                 LuminaMotion.EnableGpuCache(_wallpaperLayer);
@@ -1619,13 +1694,109 @@ namespace SyncFrame.UI.Windows
             _openSheetTag = tag;
             _openSheetOrigin = origin;
             _openSheetSlideY = slideY;
-            _morphSheet.HorizontalAlignment = hAlign;
-            _morphSheet.VerticalAlignment = isTop ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-            _morphSheet.Margin = margin;
+            _morphSheetAlign = hAlign;
+            _morphSheetTop = isTop;
+
+            EnsureMorphSheetWindow();
+            _morphSheet.Margin = new Thickness(0);
+            _morphSheet.CornerRadius = new CornerRadius(_t.IsGlass ? 22 : 26);
             _morphSheet.Child = content;
             _dynamicCenter.SetExpandedHighlight(tag == "DynamicHub");
             UpdateAtmosphereBusyState();
-            LuminaMotion.AnimateCapsuleExpand(_morphSheet, origin, slideY, 225);
+
+            if (_morphSheetWin != null)
+            {
+                int animTok = ++_sheetAnimToken;
+                _morphSheetWin.BeginAnimation(Window.OpacityProperty, null);
+                _morphSheetWin.BeginAnimation(Window.TopProperty, null);
+                _morphSheetWin.Opacity = 0.0;
+                GlassWindowHelper.ApplyGlassBackdrop(_morphSheetWin, _cfg);
+                if (!_morphSheetWin.IsVisible) _morphSheetWin.Show();
+                _morphSheetWin.UpdateLayout();
+
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+                {
+                    if (_isClosed || _morphSheetWin == null || !_morphSheetWin.IsVisible || animTok != _sheetAnimToken) return;
+                    double targetL, targetT;
+                    ComputeMorphSheetTargetPos(out targetL, out targetT);
+                    double startT = targetT + (isTop ? -18.0 : 18.0);
+                    _morphSheetWin.Left = targetL;
+                    _morphSheetWin.Top = startT;
+                    GlassWindowHelper.RefreshClip(_morphSheetWin, _t.IsGlass ? 22.0 : 26.0);
+
+                    CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    DoubleAnimation opAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = easeOut };
+                    DoubleAnimation topAnim = new DoubleAnimation(startT, targetT, TimeSpan.FromMilliseconds(220)) { EasingFunction = easeOut };
+                    _morphSheetWin.BeginAnimation(Window.OpacityProperty, opAnim);
+                    _morphSheetWin.BeginAnimation(Window.TopProperty, topAnim);
+                }));
+            }
+        }
+
+        private void EnsureMorphSheetWindow()
+        {
+            if (_morphSheetWin != null) return;
+            double rad = (_t != null && _t.IsGlass) ? 22.0 : 26.0;
+            Window sw = new Window
+            {
+                Title = "SyncFrame DeX Menu",
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ShowInTaskbar = false,
+                ResizeMode = ResizeMode.NoResize,
+                Opacity = 0.0,
+                Tag = "NoEntranceAnim",
+                FontFamily = new FontFamily("Segoe UI, Tahoma"),
+                Owner = this,
+                Content = _morphSheet
+            };
+            GlassWindowHelper.AttachGlass(sw, _cfg, rad);
+            sw.SizeChanged += delegate
+            {
+                if (sw.IsVisible && sw.Opacity > 0.5)
+                {
+                    RepositionMorphSheetWindow();
+                    GlassWindowHelper.RefreshClip(sw, (_t != null && _t.IsGlass) ? 22.0 : 26.0);
+                }
+            };
+            sw.KeyDown += delegate(object ks, KeyEventArgs ke) { if (ke.Key == Key.Escape) { ke.Handled = true; CloseActiveSheet(); } };
+            sw.Closed += delegate { if (_morphSheetWin == sw) { _morphSheetWin = null; _openSheetTag = ""; } };
+            _morphSheetWin = sw;
+        }
+
+        private void ComputeMorphSheetTargetPos(out double clampedL, out double clampedT)
+        {
+            double hostW = ActualWidth > 200 ? ActualWidth : SystemParameters.WorkArea.Width;
+            double hostH = ActualHeight > 200 ? ActualHeight : SystemParameters.WorkArea.Height;
+            double hostL = Left;
+            double hostT = Top;
+            double swW = (_morphSheetWin != null && _morphSheetWin.ActualWidth > 40) ? _morphSheetWin.ActualWidth : 380;
+            double swH = (_morphSheetWin != null && _morphSheetWin.ActualHeight > 40) ? _morphSheetWin.ActualHeight : 420;
+
+            double targetL;
+            if (_morphSheetAlign == HorizontalAlignment.Left) targetL = hostL + 14.0;
+            else if (_morphSheetAlign == HorizontalAlignment.Right) targetL = hostL + hostW - swW - 14.0;
+            else targetL = hostL + (hostW - swW) * 0.5;
+
+            double targetT = _morphSheetTop ? (hostT + 66.0) : (hostT + hostH - swH - 66.0);
+            clampedL = Math.Max(hostL + 8.0, Math.Min(hostL + hostW - swW - 8.0, targetL));
+            clampedT = Math.Max(hostT + 8.0, Math.Min(hostT + hostH - swH - 8.0, targetT));
+        }
+
+        private void RepositionMorphSheetWindow()
+        {
+            if (_morphSheetWin == null || !_morphSheetWin.IsVisible) return;
+            try
+            {
+                double clL, clT;
+                ComputeMorphSheetTargetPos(out clL, out clT);
+                _morphSheetWin.BeginAnimation(Window.TopProperty, null);
+                _morphSheetWin.Left = clL;
+                _morphSheetWin.Top = clT;
+            }
+            catch { }
         }
 
         private void CloseActiveSheet()
@@ -1635,10 +1806,27 @@ namespace SyncFrame.UI.Windows
             _calLiveClockTxt = null;
             _dynamicCenter.SetExpandedHighlight(false);
             UpdateAtmosphereBusyState();
-            LuminaMotion.AnimateCapsuleCollapse(_morphSheet, _openSheetOrigin, _openSheetSlideY * 0.8, 150, delegate
+            if (_morphSheetWin != null && _morphSheetWin.IsVisible)
             {
-                if (string.IsNullOrEmpty(_openSheetTag)) _morphSheet.Child = null;
-            });
+                int closeTok = ++_sheetAnimToken;
+                double curT = _morphSheetWin.Top;
+                double endT = curT + (_morphSheetTop ? -14.0 : 14.0);
+                CubicEase easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+                DoubleAnimation opAnim = new DoubleAnimation(_morphSheetWin.Opacity, 0.0, TimeSpan.FromMilliseconds(135)) { EasingFunction = easeIn };
+                DoubleAnimation topAnim = new DoubleAnimation(curT, endT, TimeSpan.FromMilliseconds(135)) { EasingFunction = easeIn };
+                opAnim.Completed += delegate
+                {
+                    if (closeTok != _sheetAnimToken || _morphSheetWin == null) return;
+                    try { _morphSheetWin.Hide(); } catch { }
+                    if (string.IsNullOrEmpty(_openSheetTag)) _morphSheet.Child = null;
+                };
+                _morphSheetWin.BeginAnimation(Window.OpacityProperty, opAnim);
+                _morphSheetWin.BeginAnimation(Window.TopProperty, topAnim);
+            }
+            else
+            {
+                _morphSheet.Child = null;
+            }
         }
 
         private void FocusOpenAppByPackage(string pkg)
@@ -2351,7 +2539,8 @@ namespace SyncFrame.UI.Windows
                 Brush effRim = isGlassNow ? (Brush)capRim : (Brush)ThemeTokens.BrushOf(_t.WinBorder);
                 _leftCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
                 _rightCapsule.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassCapsuleBg : _t.WinBg);
-                _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
+                if (_morphSheetWin != null) GlassWindowHelper.ApplyGlassBackdrop(_morphSheetWin, _cfg);
+                else _morphSheet.Background = ThemeTokens.BrushOf(isGlassNow ? _t.GlassSheetBg : _t.SurfaceOverlay);
                 _leftCapsule.BorderBrush = effRim;
                 _rightCapsule.BorderBrush = effRim;
                 _morphSheet.BorderBrush = effRim;
@@ -2413,6 +2602,8 @@ namespace SyncFrame.UI.Windows
                 GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
                 GlobalChromaticSyncService.IsMusicPlaying);
             UpdateAtmosphereBusyState();
+            RebuildWidgetBlurredWallpaper();
+            RefreshAllWidgetBlurCrops();
         }
 
         private void ApplySkinToWorkspace()
@@ -2432,6 +2623,7 @@ namespace SyncFrame.UI.Windows
                 GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg),
                 GlobalChromaticSyncService.IsMusicPlaying);
             UpdateAtmosphereBusyState();
+            RebuildWidgetBlurredWallpaper();
             RebuildDesktopCanvas(false);
         }
 
@@ -3624,6 +3816,50 @@ namespace SyncFrame.UI.Windows
         // =========================================================================
         private void ApplyWallpaper()
         {
+            ApplyWallpaperCore();
+            RebuildWidgetBlurredWallpaper();
+            RefreshAllWidgetBlurCrops();
+        }
+
+        private void RebuildWidgetBlurredWallpaper()
+        {
+            try
+            {
+                if (_wallpaperLayer == null || _wallpaperLayer.Background == null || _cfg == null || _cfg.Theme == "Material" || _cfg.DexGlassBlurRadius <= 0)
+                {
+                    _dexWidgetBlurBmp = null;
+                    return;
+                }
+                double rw = (_rootGrid != null && _rootGrid.ActualWidth > 200.0) ? _rootGrid.ActualWidth : 1920.0;
+                double rh = (_rootGrid != null && _rootGrid.ActualHeight > 200.0) ? _rootGrid.ActualHeight : 1080.0;
+                int w = Math.Max(320, (int)Math.Round(rw * 0.5));
+                int h = Math.Max(180, (int)Math.Round(rh * 0.5));
+                Border sample = new Border
+                {
+                    Width = w,
+                    Height = h,
+                    Background = _wallpaperLayer.Background,
+                    Effect = new BlurEffect { Radius = 20.0, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality }
+                };
+                sample.Measure(new Size(w, h));
+                sample.Arrange(new Rect(0, 0, w, h));
+                RenderTargetBitmap rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(sample);
+                rtb.Freeze();
+                _dexWidgetBlurBmp = rtb;
+            }
+            catch { _dexWidgetBlurBmp = null; }
+        }
+
+        private void RefreshAllWidgetBlurCrops()
+        {
+            if (_widgetHost == null || _isClosed) return;
+            bool wantBlur = (_t != null && _t.IsGlass && _cfg != null && _cfg.DexGlassBlurRadius > 0 && _dexWidgetBlurBmp != null);
+            _widgetHost.UpdateAllWidgetBlurBackdrops(_dexWidgetBlurBmp, _rootGrid, wantBlur);
+        }
+
+        private void ApplyWallpaperCore()
+        {
             _wallpaperDimLayer.Opacity = Math.Max(0.0, Math.Min(0.70, _cfg.DexWallpaperDim));
             string wp = _cfg.DexWallpaper ?? "DEFAULT";
             if (_companion != null && _companion.IsConnected) _companion.PushDexWallpaperToPhone(wp);
@@ -3782,6 +4018,12 @@ namespace SyncFrame.UI.Windows
             UpdateClockVisuals();
             PushSnapshotToWidgets();
             _widgetHost.ApplyChromaticAccent(GlobalChromaticSyncService.EffectiveSeedHex(_cfg), GlobalChromaticSyncService.EffectiveSecondaryHex(_cfg));
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+            {
+                if (_isClosed) return;
+                if (_dexWidgetBlurBmp == null && _cfg != null && _cfg.DexGlassBlurRadius > 0 && _t != null && _t.IsGlass) RebuildWidgetBlurredWallpaper();
+                RefreshAllWidgetBlurCrops();
+            }));
         }
 
         private Border BuildRealPhoneWidgetElement(DexPhoneWidgetPin pin)
@@ -4009,6 +4251,8 @@ namespace SyncFrame.UI.Windows
                 double ch = ActualHeight > 200 ? ActualHeight : Height;
                 Canvas.SetLeft(el, Math.Max(8, Math.Min(cw - Math.Max(120, el.ActualWidth), origLeft + (cur.X - origin.X))));
                 Canvas.SetTop(el, Math.Max(8, Math.Min(ch - Math.Max(90, el.ActualHeight + 70), origTop + (cur.Y - origin.Y))));
+                if (_dexWidgetBlurBmp != null && _t != null && _t.IsGlass && _cfg.DexGlassBlurRadius > 0)
+                    _widgetHost.UpdateSingleWidgetBlurBackdrop(el, _dexWidgetBlurBmp, _rootGrid, true);
             };
             el.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
@@ -4017,6 +4261,7 @@ namespace SyncFrame.UI.Windows
                 UpdateAtmosphereBusyState();
                 wc.X = Canvas.GetLeft(el); wc.Y = Canvas.GetTop(el);
                 ConfigStore.SaveAtomic(_cfgPath, _cfg);
+                if (_dexWidgetBlurBmp != null && _t != null && _t.IsGlass && _cfg.DexGlassBlurRadius > 0) _widgetHost.UpdateSingleWidgetBlurBackdrop(el, _dexWidgetBlurBmp, _rootGrid, true);
             };
             el.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
             {

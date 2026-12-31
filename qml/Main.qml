@@ -92,7 +92,7 @@ Window {
                     Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: netState.daemonRunning ? "#10B981" : (netState.isConnected ? "#38BDF8" : lumina.primary) }
                     Text { text: "SyncFrame 2.0"; color: lumina.textPrimary; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold }
                     Text { text: "•"; color: lumina.textSecondary; font.pixelSize: 11 }
-                    Text { text: "v2.0.3"; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 11 }
+                    Text { text: "v2.0.4"; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 11 }
                 }
             }
 
@@ -135,6 +135,8 @@ Window {
             active: win.uiReady && win.activeView === "launcher" && win.openSheet.length === 0
             onEnterDexRequested: { win.openSheet = ""; win.activeView = "dex"; }
             onEnterMirrorRequested: { win.openSheet = ""; win.activeView = "mirror"; }
+            onEnterWebcamRequested: { win.openSheet = ""; win.activeView = "webcam"; }
+            onEnterSyncHubRequested: { win.openSheet = ""; win.activeView = "synchub"; }
             onOpenSettingsTab: function(idx) { win.openSettingsAt(idx); }
             onOpenWallpaperStudio: { win.openSheet = "wallpaper"; }
         }
@@ -218,6 +220,24 @@ Window {
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
             active: win.activeView === "mirror"
             onExitMirrorRequested: { win.openSheet = ""; win.activeView = "launcher"; }
+            onOpenConnectSettings: { win.openSettingsAt(2); }
+        }
+
+        // VIEW 4: PHASE 4 VIRTUAL WEBCAM MODE
+        WebcamView {
+            anchors.fill: parent; anchors.topMargin: titleBar.height
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            active: win.activeView === "webcam"
+            onExitWebcamRequested: { win.openSheet = ""; win.activeView = "launcher"; }
+            onOpenConnectSettings: { win.openSettingsAt(2); }
+        }
+
+        // VIEW 5: PHASE 4 SYNC HUB & CONTINUITY SUITE
+        SyncHubView {
+            anchors.fill: parent; anchors.topMargin: titleBar.height
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            active: win.activeView === "synchub"
+            onExitSyncHubRequested: { win.openSheet = ""; win.activeView = "launcher"; }
             onOpenConnectSettings: { win.openSettingsAt(2); }
         }
 

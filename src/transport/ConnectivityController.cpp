@@ -236,7 +236,7 @@ void ConnectivityController::enableWirelessFromUsb() {
         emit toastRequested(QStringLiteral("Connect phone via USB first, then click Enable Wireless 5555"));
         return;
     }
-    m_statusMessage = QStringLiteral("Enabling Wireless ADB on port 5555 via USB...");
+    m_statusMessage = QStringLiteral("Switching seamlessly from USB to Wireless 5555...");
     emit stateChanged();
 
     std::thread([this]() {
@@ -245,23 +245,49 @@ void ConnectivityController::enableWirelessFromUsb() {
         std::string wifiIp = syncframe::daemon::DaemonProtocol::extractWlanIpv4(ipOut);
 
         std::string rep, err;
-        bool ok = m_transport.enableTcpIp5555(rep, err);
-        QMetaObject::invokeMethod(this, [this, ok, wifiIp, err]() {
-            if (ok) {
-                if (!wifiIp.empty()) m_detectedWifiIp = QString::fromStdString(wifiIp);
-                m_statusMessage = wifiIp.empty()
-                    ? QStringLiteral("Wireless TCP/IP 5555 enabled! Unplug USB & connect to phone IP:5555")
-                    : QStringLiteral("Wireless 5555 ready at %1:5555 — unplug USB and connect!").arg(m_detectedWifiIp);
-                appendLog(QStringLiteral("Enabled tcpip:5555 via WinUSB -> %1").arg(m_detectedWifiIp));
+        m_transport.enableTcpIp5555(rep, err);
+
+        // Give adbd ~1.2s to restart cleanly on TCP port 5555, close USB handle, and auto-connect over Wi-Fi!
+        m_transport.disconnect();
+        if (wifiIp.empty()) {
+            QMetaObject::invokeMethod(this, [this]() {
+                m_statusMessage = QStringLiteral("Wireless 5555 enabled! Enter phone Wi-Fi IP & click Connect.");
                 emit stateChanged();
                 emit toastRequested(m_statusMessage);
-            } else {
-                QString msg = QStringLiteral("Failed to enable Wireless 5555: %1").arg(QString::fromStdString(err));
-                m_statusMessage = msg;
-                emit stateChanged();
-                emit toastRequested(msg);
+            }, Qt::QueuedConnection);
+            return;
+        }
+
+        std::string banner, wErr;
+        bool wifiOk = false;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(attempt == 0 ? 1200 : 850));
+            if (m_transport.connectTcpOrTls(wifiIp, 5555, m_crypto, 3500, banner, wErr)) {
+                wifiOk = true;
+                break;
             }
-        }, Qt::QueuedConnection);
+        }
+
+        if (wifiOk) {
+            m_lastHost = QString::fromStdString(wifiIp);
+            m_lastPort = 5555;
+            finalizeConnectedDeviceOnWorker(banner, false);
+            QMetaObject::invokeMethod(this, [this, wifiIp]() {
+                m_detectedWifiIp = QString::fromStdString(wifiIp);
+                m_statusMessage = QStringLiteral("Switched seamlessly to Wi-Fi %1:5555 — you can unplug USB now!").arg(m_detectedWifiIp);
+                appendLog(m_statusMessage);
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            }, Qt::QueuedConnection);
+        } else {
+            QMetaObject::invokeMethod(this, [this, wifiIp, wErr]() {
+                m_detectedWifiIp = QString::fromStdString(wifiIp);
+                m_statusMessage = QStringLiteral("Wi-Fi 5555 enabled at %1 — tap Connect once USB is unplugged (%2)")
+                                      .arg(m_detectedWifiIp, QString::fromStdString(wErr));
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            }, Qt::QueuedConnection);
+        }
     }).detach();
 }
 
@@ -463,6 +489,16 @@ void ConnectivityController::stopDaemon() {
     }).detach();
 }
 
+bool ConnectivityController::runShellSync(const std::string& cmd, std::string& outOut, std::string& outErr) {
+    return m_transport.runShellCommand(cmd, outOut, outErr);
+}
+bool ConnectivityController::pushBytesSync(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outErr) {
+    return m_transport.pushBytes(data, remotePath, outErr);
+}
+bool ConnectivityController::pullBytesSync(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outErr) {
+    return m_transport.pullBytes(remotePath, outData, outErr);
+}
+
 void ConnectivityController::sendDaemonCommandDirect(const QString& cmd) {
     if (!isConnected() || cmd.isEmpty()) return;
     std::thread([this, cmd]() {
@@ -507,10 +543,13 @@ void ConnectivityController::togglePhoneScreenOff() {
         bool ok = m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket,
                                                        wantOff ? "SCREEN_OFF" : "SCREEN_ON", rep, err);
         QMetaObject::invokeMethod(this, [this, ok, wantOff, rep, err]() {
-            if (ok) {
+            bool daemonOk = ok && (rep.find("\"ok\":true") != std::string::npos);
+            if (daemonOk) {
                 m_phonePanelOff = wantOff;
                 emit daemonChanged();
                 emit toastRequested(wantOff ? QStringLiteral("Phone panel turned OFF (device stays awake)") : QStringLiteral("Phone panel restored ON"));
+            } else {
+                emit toastRequested(QStringLiteral("Screen power rejected by ROM: %1").arg(QString::fromStdString(ok ? rep : err)));
             } else {
                 emit toastRequested(QStringLiteral("Display power command failed: %1").arg(QString::fromStdString(err)));
             }

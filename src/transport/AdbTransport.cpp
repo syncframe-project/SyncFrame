@@ -593,6 +593,100 @@ bool AdbTransport::sendLocalAbstractRequest(const std::string& socketName,
 }
 
 
+int AdbTransport::pollReadableMs(int timeoutMs) {
+#ifdef SYNCFRAME_HAS_OPENSSL
+    if (m_impl->ssl && SSL_pending(m_impl->ssl) > 0) return 1;
+#endif
+#ifdef _WIN32
+    if (m_impl->winUsb) {
+        return 1; // WinUSB uses short pipe timeout policy during mirror loop
+    }
+    if (m_impl->sock == INVALID_SOCKET) return -1;
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(m_impl->sock, &rfds);
+    timeval tv{ timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
+    int r = ::select(0, &rfds, nullptr, nullptr, &tv);
+    return (r > 0) ? 1 : ((r == 0) ? 0 : -1);
+#else
+    (void)timeoutMs;
+    return -1;
+#endif
+}
+
+bool AdbTransport::pullBytes(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outError) {
+    std::lock_guard<std::mutex> lk(m_ioMutex);
+    outData.clear();
+    if (!m_connected) { outError = "Not connected"; return false; }
+
+    uint32_t lid = m_nextLocalId++, rid = 0;
+    if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "sync:", true))) {
+        outError = "OPEN sync: failed";
+        return false;
+    }
+    AdbPacket okP;
+    while (true) {
+        if (!recvPacket(okP)) { outError = "sync: OKAY wait failed"; return false; }
+        if (okP.cmd() == AdbCommand::OKAY && okP.header.arg1 == lid) { rid = okP.header.arg0; break; }
+        if (okP.cmd() == AdbCommand::CLSE && okP.header.arg1 == lid) { outError = "sync: rejected"; return false; }
+    }
+
+    // Send RECV "<remotePath>"
+    if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncRequest("RECV", remotePath)))) {
+        outError = "SYNC RECV send failed";
+        return false;
+    }
+
+    std::vector<uint8_t> streamBuf;
+    bool finished = false;
+    bool failed = false;
+
+    auto readLe32 = [](const uint8_t* p) -> uint32_t {
+        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    };
+
+    AdbPacket pkt;
+    while (!finished && !failed && recvPacket(pkt)) {
+        if (pkt.header.arg1 != lid) continue;
+        if (pkt.cmd() == AdbCommand::OKAY) continue;
+        if (pkt.cmd() == AdbCommand::CLSE) break;
+        if (pkt.cmd() == AdbCommand::WRTE) {
+            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
+            streamBuf.insert(streamBuf.end(), pkt.payload.begin(), pkt.payload.end());
+
+            // Parse SYNC DATA / DONE / FAIL chunks from streamBuf
+            size_t pos = 0;
+            while (streamBuf.size() - pos >= 8) {
+                const uint8_t* h = streamBuf.data() + pos;
+                uint32_t len = readLe32(h + 4);
+                if (std::memcmp(h, "DATA", 4) == 0) {
+                    if (streamBuf.size() - pos < 8 + len) break;
+                    outData.insert(outData.end(), h + 8, h + 8 + len);
+                    pos += 8 + len;
+                } else if (std::memcmp(h, "DONE", 4) == 0) {
+                    pos += 8;
+                    finished = true;
+                    break;
+                } else if (std::memcmp(h, "FAIL", 4) == 0) {
+                    if (streamBuf.size() - pos < 8 + len) break;
+                    outError = "SYNC RECV FAIL: " + std::string(reinterpret_cast<const char*>(h + 8), len);
+                    failed = true;
+                    break;
+                } else {
+                    outError = "Unknown ADB SYNC chunk";
+                    failed = true;
+                    break;
+                }
+            }
+            if (pos > 0) streamBuf.erase(streamBuf.begin(), streamBuf.begin() + static_cast<ptrdiff_t>(pos));
+        }
+    }
+
+    sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncQuit()));
+    sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
+    return finished && !failed;
+}
+
 bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
                                               const std::string& ctrlSocket,
                                               const std::atomic<bool>& stopFlag,
@@ -608,6 +702,14 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
         outError = "Failed to open video stream";
         return false;
     }
+
+#ifdef _WIN32
+    // Use short WinUSB read timeout (40ms) during mirror so queued touch/key commands flush rapidly!
+    if (m_impl->winUsb) {
+        ULONG fastTmo = 40;
+        WinUsb_SetPipePolicy(m_impl->winUsb, m_impl->bulkInPipe, PIPE_TRANSFER_TIMEOUT, sizeof(fastTmo), &fastTmo);
+    }
+#endif
 
     uint32_t ctrlLid = 0;
     uint32_t ctrlRid = 0;
@@ -628,11 +730,27 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
 
     while (!stopFlag.load()) {
         maybeStartCtrl();
+
+        // Non-blocking 15ms poll on TCP/Wi-Fi so idle screens NEVER time out AND touch flushes in <15ms!
+        if (!m_usbActive.load()) {
+            int pr = pollReadableMs(15);
+            if (pr == 0) continue; // Idle — loop immediately to check stopFlag & touch queue!
+            if (pr < 0) {
+                outError = "Socket error during video stream";
+                break;
+            }
+        }
+
         AdbPacket pkt;
         if (!recvPacket(pkt)) {
             if (stopFlag.load()) break;
-            outError = "Video stream closed or timed out";
-            return false;
+#ifdef _WIN32
+            if (m_impl->winUsb && GetLastError() == ERROR_SEM_TIMEOUT) {
+                continue; // Short 40ms WinUSB idle poll — keep streaming smoothly!
+            }
+#endif
+            outError = "Video stream closed";
+            break;
         }
 
         if (pkt.header.arg1 == vidLid) {
@@ -647,7 +765,7 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
             } else if (pkt.cmd() == AdbCommand::CLSE) {
                 if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
                 outError = "Daemon ended video stream";
-                return false;
+                break;
             }
         } else if (ctrlLid != 0 && pkt.header.arg1 == ctrlLid) {
             if (pkt.cmd() == AdbCommand::OKAY) {
@@ -668,9 +786,15 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
         }
     }
 
+#ifdef _WIN32
+    if (m_impl->winUsb) {
+        ULONG normTmo = 6000;
+        WinUsb_SetPipePolicy(m_impl->winUsb, m_impl->bulkInPipe, PIPE_TRANSFER_TIMEOUT, sizeof(normTmo), &normTmo);
+    }
+#endif
     if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
     if (ctrlLid && ctrlRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, ctrlLid, ctrlRid));
-    return true;
+    return stopFlag.load();
 }
 
 } // namespace syncframe::transport

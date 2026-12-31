@@ -37,10 +37,9 @@ public:
     bool runShellCommand(const std::string& cmd, std::string& outOutput, std::string& outError);
     bool enableTcpIp5555(std::string& outReply, std::string& outError);
     bool pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError, uint32_t posixMode = 33188u);
+    bool pullBytes(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outError);
     bool sendLocalAbstractRequest(const std::string& socketName, const std::string& requestLine, std::string& outResponseLine, std::string& outError);
 
-    // Multiplexed Phase 3 Mirror loop: streams video over `videoSocket` while interleaving control/touch commands on `ctrlSocket`
-    // Works identically over BOTH single-handle WinUSB AND Wi-Fi TCP/TLS with zero lock contention!
     bool runMultiplexedVideoSession(const std::string& videoSocket,
                                     const std::string& ctrlSocket,
                                     const std::atomic<bool>& stopFlag,
@@ -52,6 +51,7 @@ private:
     bool performAdbHandshake(const AdbCrypto& crypto, bool allowTlsUpgrade, std::string& outBanner, std::string& outError);
     bool writeRaw(const uint8_t* data, size_t len);
     bool readExact(uint8_t* dst, size_t len);
+    int pollReadableMs(int timeoutMs); // 1=ready, 0=idle timeout, -1=error
     bool sendPacket(const AdbPacket& pkt);
     bool recvPacket(AdbPacket& outPkt);
     bool upgradeToTls13(const AdbCrypto& crypto, std::string& outError);

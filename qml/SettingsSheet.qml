@@ -59,6 +59,7 @@ LuminaMorphSheet {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            interactive: !lightSliderInSettings.dragging
             currentIndex: root.currentTab
             onCurrentIndexChanged: root.currentTab = currentIndex
 
@@ -152,7 +153,7 @@ LuminaMorphSheet {
                             Text { text: appState.isRtl ? "شدت نور کریستال" : "Crystal Light Intensity"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 12; Layout.fillWidth: true }
                             Text { LayoutMirroring.enabled: false; text: Math.round(appState.lightIntensity * 100) + "%"; color: root.theme.primary; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold }
                         }
-                        LuminaSlider { Layout.fillWidth: true; theme: root.theme; motion: root.motion; from: 0.0; to: 1.5; value: appState.lightIntensity; onMoved: function(v) { appState.lightIntensity = v; } }
+                        LuminaSlider { id: lightSliderInSettings; Layout.fillWidth: true; theme: root.theme; motion: root.motion; from: 0.0; to: 1.5; value: appState.lightIntensity; onMoved: function(v) { appState.lightIntensity = v; } }
                     }
                 }
             }

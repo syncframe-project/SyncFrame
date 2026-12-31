@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.0.3 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.0.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +32,10 @@ enable_testing()
 add_test(NAME Phase0CoreTests COMMAND SyncFramePhase0Tests "${CMAKE_SOURCE_DIR}/assets/wallpapers")
 add_test(NAME Phase1TransportTests COMMAND SyncFramePhase1Tests)
 add_test(NAME Phase2DaemonTests COMMAND SyncFramePhase2Tests)
+add_executable(SyncFramePhase4Tests src/sync/ContinuityEngines.cpp tests/test_phase4_continuity.cpp)
+target_include_directories(SyncFramePhase4Tests PRIVATE src)
 add_test(NAME Phase3VideoMagicTests COMMAND SyncFramePhase3Tests)
+add_test(NAME Phase4ContinuityTests COMMAND SyncFramePhase4Tests)
 
 if(WIN32)
     add_executable(SyncFrame WIN32 src/launcher/SyncFrameLauncher.cpp assets/app.rc)
@@ -53,7 +56,7 @@ find_library(AVUTIL_LIB   NAMES avutil   HINTS "${FFMPEG_ROOT}/lib")
 find_library(SWSCALE_LIB  NAMES swscale  HINTS "${FFMPEG_ROOT}/lib")
 
 set(SYNCFRAME_QML_FILES
-    qml/Main.qml qml/LauncherHomeView.qml qml/MirrorView.qml qml/LuminaTheme.qml qml/LuminaMotion.qml
+    qml/Main.qml qml/LauncherHomeView.qml qml/MirrorView.qml qml/WebcamView.qml qml/SyncHubView.qml qml/LuminaTheme.qml qml/LuminaMotion.qml
     qml/CrystalWallpaperCanvas.qml qml/LuminaSurface.qml qml/LuminaButton.qml qml/LuminaCardButton.qml
     qml/LuminaSlider.qml qml/SlidingPillToggle.qml qml/StaggeredReveal.qml qml/LuminaMorphSheet.qml
     qml/DynamicBar.qml qml/LauncherDeck.qml qml/ConnectionHubSheet.qml
@@ -80,6 +83,9 @@ set(CORE_SOURCES
     src/video/VideoDecoder.hpp src/video/VideoDecoder.cpp
     src/video/MirrorVideoItem.hpp src/video/MirrorVideoItem.cpp
     src/video/MirrorController.hpp src/video/MirrorController.cpp
+    src/video/WebcamController.hpp src/video/WebcamController.cpp
+    src/sync/ContinuityEngines.hpp src/sync/ContinuityEngines.cpp
+    src/sync/SyncHubController.hpp src/sync/SyncHubController.cpp
     src/transport/AdbPacket.hpp src/transport/AdbPacket.cpp
     src/transport/AdbCrypto.hpp src/transport/AdbCrypto.cpp
     src/transport/AdbTransport.hpp src/transport/AdbTransport.cpp

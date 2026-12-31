@@ -1,12 +1,12 @@
-name: Build SyncFrame 2.0 (Phase 3 Windows + FFmpeg GPU + Daemon JAR)
+name: Build SyncFrame 2.0 (Phase 4 Windows + FFmpeg GPU + Daemon JAR)
 
 on:
   push:
-    branches: [ "v2-phase0", "v2-phase1", "v2-phase2", "v2-phase3", "v2*" ]
+    branches: [ "v2-phase0", "v2-phase1", "v2-phase2", "v2-phase3", "v2-phase4", "v2*" ]
   workflow_dispatch:
 
 jobs:
-  build-phase3:
+  build-phase4:
     runs-on: windows-latest
     defaults:
       run:
@@ -102,10 +102,10 @@ jobs:
             "-DOPENSSL_ROOT_DIR=$osslRoot" `
             "-DFFMPEG_ROOT=$env:FFMPEG_ROOT_RESOLVED"
 
-      - name: Build SyncFrame 2.0 (Phase 3 Native Core + FFmpeg + GPU Shaders)
+      - name: Build SyncFrame 2.0 (Phase 4 Native Core + FFmpeg + GPU Shaders)
         run: cmake --build build --parallel
 
-      - name: Run All 59 C++20 Unit Tests (Phase 0 + 1 + 2 + 3)
+      - name: Run All 69 C++20 Unit Tests (Phase 0 + 1 + 2 + 3)
         run: ctest --test-dir build --output-on-failure
 
       - name: Package Clean Portable Win64 Build + Live Smoke, Crypto, FFmpeg & JAR Self-Test
@@ -161,7 +161,7 @@ jobs:
           Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
           Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase3_Win64.zip" -Force
 
-      - name: Upload Windows Phase 3 Build Artifact
+      - name: Upload Windows Phase 4 Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SyncFrame_v2_Phase3_Win64

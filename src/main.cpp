@@ -6,6 +6,8 @@
 #include "video/MirrorController.hpp"
 #include "video/MirrorVideoItem.hpp"
 #include "video/VideoDecoder.hpp"
+#include "video/WebcamController.hpp"
+#include "sync/SyncHubController.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -79,7 +81,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame 2.0"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.0.3"));
+    app.setApplicationVersion(QStringLiteral("2.0.4"));
 
     QFont df(QStringLiteral("Segoe UI Variable Text"));
     df.setStyleHint(QFont::SansSerif);
@@ -116,9 +118,13 @@ int main(int argc, char* argv[]) {
     syncframe::core::AppState appState(imgProv, appDir, dataDir);
     syncframe::transport::ConnectivityController netState(imgProv, appDir, dataDir);
     syncframe::video::MirrorController mirrorState(&netState);
+    syncframe::video::WebcamController webcamState(&netState, &mirrorState);
+    syncframe::sync::SyncHubController syncState(&netState);
 
     QObject::connect(&netState, &syncframe::transport::ConnectivityController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&mirrorState, &syncframe::video::MirrorController::toastRequested, &appState, &syncframe::core::AppState::showToast);
+    QObject::connect(&webcamState, &syncframe::video::WebcamController::toastRequested, &appState, &syncframe::core::AppState::showToast);
+    QObject::connect(&syncState, &syncframe::sync::SyncHubController::toastRequested, &appState, &syncframe::core::AppState::showToast);
 
     if (smokeTest) {
         QString jarPath = netState.resolveDaemonDexPath();
@@ -135,6 +141,8 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("appState"), &appState);
     engine.rootContext()->setContextProperty(QStringLiteral("netState"), &netState);
     engine.rootContext()->setContextProperty(QStringLiteral("mirrorState"), &mirrorState);
+    engine.rootContext()->setContextProperty(QStringLiteral("webcamState"), &webcamState);
+    engine.rootContext()->setContextProperty(QStringLiteral("syncState"), &syncState);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&]() {
         reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"), warns.isEmpty() ? QStringLiteral("Main failed") : warns.join('\n'), smokeTest);
@@ -150,6 +158,7 @@ int main(int argc, char* argv[]) {
     if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst())) {
         if (!smokeTest) {
             appState.attachWindow(win, graphicsApiLabel(QQuickWindow::graphicsApi()));
+            syncState.attachWindow(win);
             QObject::connect(win, &QQuickWindow::frameSwapped, &appState, &syncframe::core::AppState::recordFrameTick, Qt::QueuedConnection);
         }
     }

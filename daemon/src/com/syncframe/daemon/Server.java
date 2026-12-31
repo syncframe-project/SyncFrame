@@ -10,16 +10,10 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 
-/**
- * SyncFrame 2.0 Custom Android Daemon (Phase 2 + Phase 3 Native Video & Input!)
- * Runs under UID 2000 via Native Windows ADB (WinUSB / Wi-Fi) or Shizuku.
- * Control socket: localabstract:syncframe_daemon_v2
- * Video socket  : localabstract:syncframe_video_v2
- */
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.3-phase3";
+    public static final String DAEMON_VERSION = "2.0.4-phase4";
 
     private static volatile boolean running = true;
 
@@ -40,6 +34,15 @@ public final class Server {
         } catch (Throwable ignored) {}
         double tempC = tempDeci >= 0 ? (tempDeci / 10.0) : 0.0;
         return "{\"battery\":" + level + ",\"tempC\":" + tempC + "}";
+    }
+
+    private static boolean runSimpleCmd(String... args) {
+        try {
+            java.lang.Process p = new ProcessBuilder(args).start();
+            return p.waitFor() == 0;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static String escapeJson(String s) {
@@ -63,14 +66,12 @@ public final class Server {
             powerService.restoreAll();
         }));
 
-        // Start Phase 3 hardware H.264 mirror server socket immediately so Mirror connects in <100ms!
-        streamer.startServer(1280, 8_000_000, 60, caps.isMediaTek);
+        streamer.startServer(1280, 6_000_000, 60, caps.isMediaTek);
 
         try (LocalServerSocket serverSocket = new LocalServerSocket(SOCKET_NAME)) {
             System.out.println("SYNCFRAME_DAEMON_READY v=" + DAEMON_VERSION +
                     " uid=" + Process.myUid() +
-                    " sdk=" + Build.VERSION.SDK_INT +
-                    " screen=" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight());
+                    " sdk=" + Build.VERSION.SDK_INT);
             System.out.flush();
 
             while (running) {
@@ -93,6 +94,7 @@ public final class Server {
                                     ",\"av1\":" + caps.hasAv1 +
                                     ",\"mtk\":" + caps.isMediaTek +
                                     ",\"encoder\":\"" + escapeJson(caps.hwEncoderName) +
+                                    "\",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
                                     "\",\"screenW\":" + streamer.getScreenWidth() +
                                     ",\"screenH\":" + streamer.getScreenHeight() +
                                     ",\"panelOff\":" + powerService.isPanelOff() + "}";
@@ -100,7 +102,8 @@ public final class Server {
                             reply = "{\"ok\":true,\"pong\":true}";
                         } else if ("TELEMETRY".equals(cmd)) {
                             reply = "{\"ok\":true,\"panelOff\":" + powerService.isPanelOff() +
-                                    ",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
+                                    ",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
+                                    "\",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
                                     "\",\"power\":" + readBatteryTelemetry() + "}";
                         } else if (cmd.startsWith("INJECT_TEXT ")) {
                             String payload = cmd.substring(12);
@@ -132,10 +135,23 @@ public final class Server {
                             reply = "{\"ok\":" + injected + "}";
                         } else if ("SCREEN_OFF".equals(cmd)) {
                             boolean ok = powerService.setDisplayPowerMode(false);
-                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + "}";
+                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
                         } else if ("SCREEN_ON".equals(cmd)) {
                             boolean ok = powerService.setDisplayPowerMode(true);
-                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + "}";
+                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
+                        } else if (cmd.startsWith("QUICK_BRIGHTNESS ")) {
+                            int val = Math.max(10, Math.min(255, Integer.parseInt(cmd.substring(17).trim())));
+                            runSimpleCmd("settings", "put", "system", "screen_brightness_mode", "0");
+                            boolean ok = runSimpleCmd("settings", "put", "system", "screen_brightness", String.valueOf(val));
+                            reply = "{\"ok\":" + ok + ",\"brightness\":" + val + "}";
+                        } else if (cmd.startsWith("QUICK_WIFI ")) {
+                            boolean on = "1".equals(cmd.substring(11).trim());
+                            boolean ok = runSimpleCmd("svc", "wifi", on ? "enable" : "disable");
+                            reply = "{\"ok\":" + ok + ",\"wifi\":" + on + "}";
+                        } else if (cmd.startsWith("QUICK_DND ")) {
+                            boolean on = "1".equals(cmd.substring(10).trim());
+                            boolean ok = runSimpleCmd("cmd", "notification", "set_dnd", on ? "priority" : "off");
+                            reply = "{\"ok\":" + ok + ",\"dnd\":" + on + "}";
                         } else if ("RESTORE_STATE".equals(cmd)) {
                             powerService.restoreAll();
                             reply = "{\"ok\":true,\"restored\":true}";

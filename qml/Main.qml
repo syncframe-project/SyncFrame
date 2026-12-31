@@ -1,194 +1,148 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 
 Window {
     id: win
-    width: 1360; height: 780; minimumWidth: 960; minimumHeight: 600
-    visible: true; color: "#000000"
+    width: 472; height: 632
+    minimumWidth: 440; minimumHeight: 590
+    maximumWidth: 540; maximumHeight: 720
+    visible: true
+    color: "transparent"
     title: "SyncFrame 2.0"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
+    flags: Qt.Window | Qt.FramelessWindowHint
 
-    property string activeView: "launcher" // "launcher" | "dex" | "mirror"
-    property string openSheet: ""
-    property int settingsTab: 0
     property bool uiReady: false
-
     Component.onCompleted: Qt.callLater(function() { win.uiReady = true; })
-    function toggleSheet(name) { openSheet = (openSheet === name) ? "" : name; }
-    function openSettingsAt(tabIdx) {
-        settingsTab = tabIdx;
-        openSheet = "settings";
-    }
 
     LuminaTheme { id: lumina }
     LuminaMotion { id: luminaMotion }
 
-    Item {
-        id: rootLayout
+    function openSettingsFromItem(tabIdx, anchorItem) {
+        if (anchorItem) {
+            var pt = anchorItem.mapToItem(rootItem, anchorItem.width * 0.5, anchorItem.height);
+            settingsWin.openAtTab(tabIdx, win.x + pt.x, win.y + pt.y);
+        } else {
+            settingsWin.openAtTab(tabIdx, win.x + win.width * 0.5, win.y + 60);
+        }
+    }
+
+    Connections {
+        target: netState
+        function onStateChanged() {
+            if (netState.detectedWifiIp.length > 0 && quickIp.text.trim().length === 0) {
+                quickIp.text = netState.detectedWifiIp;
+                quickPort.text = "5555";
+            }
+        }
+    }
+
+    // Independent Compact Floating Acrylic Shell (exact v0.5.1 ergonomic footprint!)
+    AcrylicShell {
+        id: rootItem
         anchors.fill: parent
+        theme: lumina
+        cornerRadius: 18
         LayoutMirroring.enabled: appState.isRtl
         LayoutMirroring.childrenInherit: true
 
-        CrystalWallpaperCanvas { id: wallpaperCanvas; anchors.fill: parent }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 11
 
-        // SINGLE Shared Dual-Pass Gaussian Blur Pipeline at 1/4 resolution (~48px creamy Frosty Glass)
-        readonly property int blurW: Math.max(64, Math.round(rootLayout.width * 0.25))
-        readonly property int blurH: Math.max(36, Math.round(rootLayout.height * 0.25))
+            // TOP BAR (Draggable): Logo + SyncFrame 2.0 + v2.0.5 + Language + Theme + Settings Gear + Min/Close
+            Item {
+                Layout.fillWidth: true; Layout.preferredHeight: 36
+                MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
 
-        function refreshFrostedBackdrop() {
-            if (!appState.isLiquidGlass) return;
-            rawGlassBackdrop.scheduleUpdate();
-            Qt.callLater(function() {
-                blurHSrc.scheduleUpdate();
-                Qt.callLater(function() {
-                    sharedGlassBackdrop.scheduleUpdate();
-                });
-            });
-        }
-
-        ShaderEffectSource { id: rawGlassBackdrop; sourceItem: wallpaperCanvas; hideSource: false; visible: false; smooth: true; live: appState.isLiquidGlass && appState.graphicsMode === "High"; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
-        ShaderEffect { id: blurPassH; width: rootLayout.blurW; height: rootLayout.blurH; property var srcTex: rawGlassBackdrop; property real uPad0: 0.0; property vector2d uTexelStep: Qt.vector2d(2.35 / Math.max(64, rootLayout.blurW), 0.0); fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb" }
-        ShaderEffectSource { id: blurHSrc; sourceItem: blurPassH; hideSource: true; visible: false; smooth: true; live: appState.isLiquidGlass && appState.graphicsMode === "High"; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
-        ShaderEffect { id: blurPassV; width: rootLayout.blurW; height: rootLayout.blurH; property var srcTex: blurHSrc; property real uPad0: 0.0; property vector2d uTexelStep: Qt.vector2d(0.0, 2.35 / Math.max(36, rootLayout.blurH)); fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb" }
-        ShaderEffectSource { id: sharedGlassBackdrop; sourceItem: blurPassV; hideSource: true; visible: false; smooth: true; live: appState.isLiquidGlass && appState.graphicsMode === "High"; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
-
-        Timer { interval: 48; repeat: true; running: appState.isLiquidGlass && appState.graphicsMode === "Balanced"; onTriggered: rootLayout.refreshFrostedBackdrop() }
-        Connections {
-            target: appState
-            function onWallpaperChanged() { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
-            function onPaletteChanged()   { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
-            function onDesignModeChanged(){ Qt.callLater(rootLayout.refreshFrostedBackdrop); }
-            function onControlsChanged()  { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
-        }
-        Component.onCompleted: Qt.callLater(rootLayout.refreshFrostedBackdrop)
-
-        // Click outside to smoothly retract any open sheet
-        MouseArea { anchors.fill: parent; enabled: win.openSheet.length > 0; onClicked: win.openSheet = "" }
-
-        // Frameless Top Titlebar (Fixed Brand Pill width so text NEVER clips in RTL!)
-        Item {
-            id: titleBar
-            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; height: 46
-            opacity: win.uiReady ? 1.0 : 0.0
-            transform: Translate {
-                y: win.uiReady ? 0.0 : -14.0
-                Behavior on y { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
-            }
-            Behavior on opacity { NumberAnimation { duration: luminaMotion.opticalFadeMs } }
-
-            MouseArea {
-                anchors.fill: parent
-                onPressed: win.startSystemMove()
-                onDoubleClicked: { if (win.visibility === Window.Maximized) win.showNormal(); else win.showMaximized(); }
-            }
-
-            LuminaSurface {
-                anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 16
-                width: brandRow.implicitWidth + 32; height: 32; radius: 16
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
                 RowLayout {
-                    id: brandRow; anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 8
-                    Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: netState.daemonRunning ? "#10B981" : (netState.isConnected ? "#38BDF8" : lumina.primary) }
-                    Text { text: "SyncFrame 2.0"; color: lumina.textPrimary; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold }
-                    Text { text: "•"; color: lumina.textSecondary; font.pixelSize: 11 }
-                    Text { text: "v2.0.4"; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 11 }
-                }
-            }
+                    anchors.fill: parent; spacing: 6
 
-            LuminaSurface {
-                anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 16
-                width: ctrlRow.implicitWidth + 16; height: 32; radius: 16
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
-                Row {
-                    id: ctrlRow; anchors.centerIn: parent; spacing: 4
-                    Repeater {
-                        model: [ { action: "min", danger: false }, { action: "max", danger: false }, { action: "cls", danger: true } ]
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: 30; height: 24; radius: 12
-                            color: cMa.containsMouse ? (modelData.danger ? "#DC2626" : Qt.rgba(1, 1, 1, 0.16)) : "transparent"
-                            Behavior on color { ColorAnimation { duration: 140 } }
-                            transform: Scale {
-                                origin.x: 15; origin.y: 12
-                                xScale: cMa.pressed ? 0.86 : 1.0; yScale: cMa.pressed ? 0.86 : 1.0
-                                Behavior on xScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.buttonSpring; damping: luminaMotion.buttonDamping } }
-                                Behavior on yScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.buttonSpring; damping: luminaMotion.buttonDamping } }
-                            }
-                            Rectangle { visible: modelData.action === "min"; anchors.centerIn: parent; width: 10; height: 2; radius: 1; color: "#F1F5F9" }
-                            Rectangle { visible: modelData.action === "max"; anchors.centerIn: parent; width: 10; height: 10; radius: 2; color: "transparent"; border.width: 1; border.color: "#F1F5F9" }
-                            Text { visible: modelData.action === "cls"; anchors.centerIn: parent; text: "✕"; color: "#F1F5F9"; font.pixelSize: 12 }
-                            MouseArea {
-                                id: cMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { if (modelData.action === "min") win.showMinimized(); else if (modelData.action === "max") { if (win.visibility === Window.Maximized) win.showNormal(); else win.showMaximized(); } else Qt.quit(); }
-                            }
+                    Rectangle {
+                        Layout.preferredWidth: 32; Layout.preferredHeight: 32; radius: 10
+                        gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
+                        Text { anchors.centerIn: parent; text: "◈"; color: "#FFFFFF"; font.pixelSize: 16; font.weight: Font.Bold }
+                    }
+
+                    Row {
+                        spacing: 6; Layout.fillWidth: true
+                        Text { text: "SyncFrame"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 16; font.weight: Font.Bold; anchors.verticalCenter: parent.verticalCenter }
+                        Rectangle {
+                            implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 18; radius: 9
+                            color: lumina.primaryContainer; anchors.verticalCenter: parent.verticalCenter
+                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.5"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold }
                         }
                     }
+
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "FA" : "EN"; onClicked: appState.toggleLanguage() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconGlyph: "◈"; text: ""; active: appState.isLiquidGlass; onClicked: appState.toggleDesignMode() }
+                    LuminaButton { id: gearBtn; theme: lumina; motion: luminaMotion; compact: true; iconGlyph: "⚙"; text: ""; onClicked: win.openSettingsFromItem(0, gearBtn) }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "—"; onClicked: win.showMinimized() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "✕"; onClicked: Qt.quit() }
                 }
             }
-        }
 
-        // VIEW 1: REDESIGNED LAUNCHER HOME
-        LauncherHomeView {
-            anchors.fill: parent; anchors.topMargin: titleBar.height
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-            active: win.uiReady && win.activeView === "launcher" && win.openSheet.length === 0
-            onEnterDexRequested: { win.openSheet = ""; win.activeView = "dex"; }
-            onEnterMirrorRequested: { win.openSheet = ""; win.activeView = "mirror"; }
-            onEnterWebcamRequested: { win.openSheet = ""; win.activeView = "webcam"; }
-            onEnterSyncHubRequested: { win.openSheet = ""; win.activeView = "synchub"; }
-            onOpenSettingsTab: function(idx) { win.openSettingsAt(idx); }
-            onOpenWallpaperStudio: { win.openSheet = "wallpaper"; }
-        }
+            // ROW 1: Compact Connection Strip (IP/Port + Connect/Daemon + Guide -> Tab 2!)
+            StaggeredReveal {
+                motion: luminaMotion; active: win.uiReady; orderIndex: 1
+                Layout.fillWidth: true; Layout.preferredHeight: 82
 
-        // VIEW 2: DeX DESKTOP WORKSPACE
-        Item {
-            id: dexLayer
-            anchors.fill: parent; anchors.topMargin: titleBar.height
-            visible: opacity > 0.015; opacity: win.activeView === "dex" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: luminaMotion.opticalFadeMs; easing.type: Easing.OutCubic } }
+                Rectangle {
+                    anchors.fill: parent; radius: 14
+                    color: Qt.rgba(0, 0, 0, 0.28); border.width: 1
+                    border.color: netState.daemonRunning ? Qt.rgba(0.06, 0.72, 0.50, 0.60) : Qt.rgba(1, 1, 1, 0.12)
 
-            Column {
-                anchors.left: parent.left; anchors.leftMargin: 22; anchors.top: parent.top; anchors.topMargin: 22; spacing: 14
-                Repeater {
-                    model: [
-                        { id: "settings",  icon: "⚙", fa: "تنظیمات",    en: "Settings"   },
-                        { id: "mirror",    icon: "▣", fa: "حالت آینه",  en: "Mirror"     },
-                        { id: "wallpaper", icon: "✦", fa: "والپیپر 4K", en: "Wallpapers" },
-                        { id: "home",      icon: "⌂", fa: "منوی اصلی",  en: "Launcher"   }
-                    ]
-                    delegate: StaggeredReveal {
-                        required property var modelData
-                        required property int index
-                        motion: luminaMotion; active: win.activeView === "dex"; orderIndex: index + 1
-                        width: 82; height: 84
-                        Item {
-                            id: deskIcon; anchors.fill: parent
-                            transform: Scale {
-                                origin.x: deskIcon.width * 0.5; origin.y: deskIcon.height * 0.5
-                                xScale: diMa.pressed ? 0.90 : (diMa.containsMouse ? 1.06 : 1.0)
-                                yScale: diMa.pressed ? 0.88 : (diMa.containsMouse ? 1.06 : 1.0)
-                                Behavior on xScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.buttonSpring; damping: luminaMotion.buttonDamping } }
-                                Behavior on yScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.buttonSpring; damping: luminaMotion.buttonDamping } }
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: 9; spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            Rectangle { width: 8; height: 8; radius: 4; color: netState.daemonRunning ? "#10B981" : (netState.isConnected ? "#38BDF8" : "#F59E0B") }
+                            Text {
+                                text: netState.isConnected
+                                    ? (netState.deviceModel + (netState.daemonRunning ? (" • " + netState.daemonBattery + "%") : ""))
+                                    : (appState.isRtl ? "اتصال بومی (آی‌پی یا کابل USB)" : "Native Connect (IP or USB)")
+                                color: netState.daemonRunning ? "#6EE7B7" : "#E2E8F0"
+                                font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Bold
+                                Layout.fillWidth: true; elide: Text.ElideRight
                             }
-                            Column {
-                                anchors.centerIn: parent; spacing: 6
-                                Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter; width: 52; height: 52; radius: lumina.isLiquidGlass ? 16 : 18
-                                    color: diMa.containsMouse ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.34) : Qt.rgba(0.08, 0.09, 0.14, 0.72)
-                                    border.width: 1; border.color: diMa.containsMouse ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.85) : Qt.rgba(1, 1, 1, 0.18)
-                                    Behavior on color { ColorAnimation { duration: luminaMotion.opticalColorMs } }
-                                    Text { anchors.centerIn: parent; text: modelData.icon; color: "#FFFFFF"; font.pixelSize: 22 }
-                                }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: appState.isRtl ? modelData.fa : modelData.en; color: "#F8FAFC"; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
+                            LuminaButton { id: guideBtn; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "راهنما" : "Guide"; onClicked: win.openSettingsFromItem(2, guideBtn) }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 5
+                            TextField {
+                                id: quickIp; Layout.fillWidth: true; LayoutMirroring.enabled: false
+                                placeholderText: "192.168.1.99"
+                                color: "#FFFFFF"; placeholderTextColor: "#7F8BA3"; font.family: "Consolas"; font.pixelSize: 11
+                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.34); border.width: 1; border.color: quickIp.activeFocus ? lumina.primary : Qt.rgba(1,1,1,0.14) }
                             }
-                            MouseArea {
-                                id: diMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            TextField {
+                                id: quickPort; Layout.preferredWidth: 56; LayoutMirroring.enabled: false; text: "5555"
+                                color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 11
+                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.34); border.width: 1; border.color: Qt.rgba(1,1,1,0.14) }
+                            }
+                            LuminaButton {
+                                visible: netState.isConnected && netState.isUsbActive
+                                theme: lumina; motion: luminaMotion; compact: true; active: true
+                                text: "Wi-Fi"; onClicked: netState.enableWirelessFromUsb()
+                            }
+                            LuminaButton {
+                                id: connBtn; theme: lumina; motion: luminaMotion; compact: true; active: !netState.isConnected || !netState.daemonRunning
+                                text: !netState.isConnected ? (appState.isRtl ? "اتصال" : "Connect")
+                                    : (!netState.daemonRunning ? (appState.isRtl ? "دیمن" : "Daemon") : (appState.isRtl ? "مدیریت" : "Manage"))
                                 onClicked: {
-                                    if (modelData.id === "home") { win.openSheet = ""; win.activeView = "launcher"; }
-                                    else if (modelData.id === "mirror") { win.openSheet = ""; win.activeView = "mirror"; }
-                                    else if (modelData.id === "settings") win.openSettingsAt(0);
-                                    else win.toggleSheet(modelData.id);
+                                    if (!netState.isConnected) {
+                                        if (quickIp.text.trim().length > 0) { var p = parseInt(quickPort.text); netState.connectWireless(quickIp.text, isNaN(p) ? 5555 : p); }
+                                        else if (netState.usbDevices.length > 0) netState.connectUsb("");
+                                        else win.openSettingsFromItem(2, connBtn);
+                                    } else if (!netState.daemonRunning) {
+                                        netState.deployAndStartDaemon();
+                                    } else {
+                                        win.openSettingsFromItem(2, connBtn);
+                                    }
                                 }
                             }
                         }
@@ -196,101 +150,149 @@ Window {
                 }
             }
 
-            DynamicBar {
-                id: dynamicBar
-                anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 18
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-                activeSheet: win.openSheet
-                transform: Translate {
-                    y: win.activeView === "dex" ? 0.0 : 34.0
-                    Behavior on y { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
+            // Compact Graphics Mode Strip (High / Balanced / Low)
+            SlidingPillToggle {
+                Layout.fillWidth: true; implicitHeight: 32
+                theme: lumina; motion: luminaMotion
+                options: appState.isRtl ? ["بالا", "متعادل", "کم‌مصرف"] : ["High", "Balanced", "Low"]
+                selectedIndex: appState.graphicsModeIndex
+                onSelected: function(idx) { appState.setGraphicsModeByIndex(idx); }
+            }
+
+            // ROW 2: Full-Width Featured DeX Card (Opens Fullscreen DeX Window lazily!)
+            StaggeredReveal {
+                motion: luminaMotion; active: win.uiReady; orderIndex: 2
+                Layout.fillWidth: true; Layout.preferredHeight: 92
+                LuminaCardButton {
+                    anchors.fill: parent; theme: lumina; motion: luminaMotion
+                    iconGlyph: "⊞"; featured: true; ready: true
+                    titleText: appState.isRtl ? "محیط دسکتاپ DeX" : "DeX Workspace"
+                    subText: appState.isRtl ? "پنجره تمام‌صفحه، کریستال 4K و داینامیک بار" : "Fullscreen desktop, 4K Crystal & Dynamic Bar"
+                    badgeText: "LIVE"
+                    onClicked: dexLoader.active = true
                 }
-                onToggleSheet: function(name) {
-                    if (name === "connect") win.openSettingsAt(2);
-                    else if (name === "settings") win.openSettingsAt(0);
-                    else win.toggleSheet(name);
+            }
+
+            // ROW 3: Mirror (Compact Phone Window + Side Dock) + Webcam (Compact 16:9 Window)
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredHeight: 96; spacing: 10
+                StaggeredReveal {
+                    motion: luminaMotion; active: win.uiReady; orderIndex: 3
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    LuminaCardButton {
+                        anchors.fill: parent; theme: lumina; motion: luminaMotion
+                        iconGlyph: "▣"; ready: true; featured: false
+                        titleText: appState.isRtl ? "آینه" : "Mirror"
+                        subText: appState.isRtl ? "H.265/AV1 + نوار کناری" : "H.265/AV1 + Side Dock"
+                        badgeText: "LIVE"
+                        onClicked: mirrorLoader.active = true
+                    }
                 }
-                onReturnHomeRequested: { win.openSheet = ""; win.activeView = "launcher"; }
+                StaggeredReveal {
+                    motion: luminaMotion; active: win.uiReady; orderIndex: 4
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    LuminaCardButton {
+                        anchors.fill: parent; theme: lumina; motion: luminaMotion
+                        iconGlyph: "◉"; ready: true; featured: false
+                        titleText: appState.isRtl ? "وب‌کم" : "Webcam"
+                        subText: appState.isRtl ? "پنجره دوربین + OBS" : "Camera window + OBS"
+                        badgeText: "4.5"
+                        onClicked: webcamLoader.active = true
+                    }
+                }
+            }
+
+            // ROW 4: Sync Hub (Compact Drag & Drop Window) + Audio Studio (Phase 6)
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredHeight: 96; spacing: 10
+                StaggeredReveal {
+                    motion: luminaMotion; active: win.uiReady; orderIndex: 5
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    LuminaCardButton {
+                        anchors.fill: parent; theme: lumina; motion: luminaMotion
+                        iconGlyph: "⇄"; ready: true; featured: false
+                        titleText: appState.isRtl ? "سینک" : "Sync Hub"
+                        subText: appState.isRtl ? "فایل، SuperHub، OTP" : "Files, SuperHub, OTP"
+                        badgeText: "LIVE"
+                        onClicked: syncLoader.active = true
+                    }
+                }
+                StaggeredReveal {
+                    motion: luminaMotion; active: win.uiReady; orderIndex: 6
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    LuminaCardButton {
+                        anchors.fill: parent; theme: lumina; motion: luminaMotion
+                        iconGlyph: "♫"; ready: false; featured: false
+                        titleText: appState.isRtl ? "صوتی" : "Audio"
+                        subText: appState.isRtl ? "WASAPI + لایریکس" : "WASAPI + Lyrics"
+                        badgeText: "P6"
+                        onClicked: appState.showToast(appState.isRtl ? "استودیوی صوتی WASAPI در فاز ۶ فعال می‌شود." : "WASAPI Audio Studio unlocks in Phase 6.")
+                    }
+                }
+            }
+
+            Item { Layout.fillHeight: true }
+
+            // FOOTER: GitHub + Live Compact RAM + Debug Button (Anchored directly to Debug Button -> Tab 3!)
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconGlyph: "↗"; text: "GitHub"; onClicked: netState.openGitHubRepository() }
+                Item { Layout.fillWidth: true }
+                Text { LayoutMirroring.enabled: false; text: appState.ramUsageMb.toFixed(0) + " MB  •  " + appState.rhiBackend; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
+                LuminaButton { id: dbgBtn; theme: lumina; motion: luminaMotion; compact: true; iconGlyph: ">_"; text: appState.isRtl ? "دیباگ" : "Debug"; onClicked: win.openSettingsFromItem(3, dbgBtn) }
             }
         }
 
-        // VIEW 3: PHASE 3 NATIVE GPU MIRROR MODE (Zero scrcpy.exe!)
-        MirrorView {
-            anchors.fill: parent; anchors.topMargin: titleBar.height
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-            active: win.activeView === "mirror"
-            onExitMirrorRequested: { win.openSheet = ""; win.activeView = "launcher"; }
-            onOpenConnectSettings: { win.openSettingsAt(2); }
+        // Elastic Status Toast Pill inside Launcher
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 54
+            width: Math.min(parent.width - 28, toastTxt.implicitWidth + 24); height: 32; radius: 16
+            color: Qt.rgba(0.05, 0.06, 0.10, 0.92); border.width: 1; border.color: lumina.primary
+            visible: opacity > 0.02; opacity: appState.statusToast.length > 0 ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 160 } }
+            Text { id: toastTxt; anchors.centerIn: parent; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: appState.statusToast; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 11 }
         }
+    }
 
-        // VIEW 4: PHASE 4 VIRTUAL WEBCAM MODE
-        WebcamView {
-            anchors.fill: parent; anchors.topMargin: titleBar.height
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-            active: win.activeView === "webcam"
-            onExitWebcamRequested: { win.openSheet = ""; win.activeView = "launcher"; }
-            onOpenConnectSettings: { win.openSettingsAt(2); }
+    // =====================================================================
+    // INDEPENDENT LAZY-LOADED WINDOWS (Zero wasted RAM until opened!)
+    // =====================================================================
+    SettingsWindow { id: settingsWin }
+
+    Loader {
+        id: dexLoader; active: false
+        source: "DexWindow.qml"
+        onLoaded: {
+            item.closedRequested.connect(function() { dexLoader.active = false; });
+            item.openSettingsRequested.connect(function(t, sx, sy) { settingsWin.openAtTab(t, sx, sy); });
+            item.openMirrorRequested.connect(function() { mirrorLoader.active = true; });
+            item.openSyncHubRequested.connect(function() { syncLoader.active = true; });
         }
+    }
 
-        // VIEW 5: PHASE 4 SYNC HUB & CONTINUITY SUITE
-        SyncHubView {
-            anchors.fill: parent; anchors.topMargin: titleBar.height
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-            active: win.activeView === "synchub"
-            onExitSyncHubRequested: { win.openSheet = ""; win.activeView = "launcher"; }
-            onOpenConnectSettings: { win.openSettingsAt(2); }
+    Loader {
+        id: mirrorLoader; active: false
+        source: "MirrorWindow.qml"
+        onLoaded: {
+            item.closedRequested.connect(function() { mirrorLoader.active = false; });
+            item.openConnectRequested.connect(function(sx, sy) { settingsWin.openAtTab(2, sx, sy); });
         }
+    }
 
-        // UNIFIED SETTINGS SHEET — Anchored to Top Settings Button in Launcher Home, and Dynamic Bar in DeX!
-        SettingsSheet {
-            id: settingsSheet
-            anchorMode: win.activeView === "launcher" ? "topCorner" : "bottom"
-            currentTab: win.settingsTab
-            onCurrentTabChanged: win.settingsTab = currentTab
-            x: win.activeView === "launcher"
-                ? (appState.isRtl ? 46 : Math.max(20, rootLayout.width - width - 46))
-                : ((rootLayout.width - width) * 0.5)
-            y: win.activeView === "launcher"
-                ? (titleBar.height + 64)
-                : Math.max(titleBar.height + 16, rootLayout.height - height - 86)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-            open: win.openSheet === "settings"
-            onCloseRequested: win.openSheet = ""
+    Loader {
+        id: syncLoader; active: false
+        source: "SyncHubWindow.qml"
+        onLoaded: {
+            item.closedRequested.connect(function() { syncLoader.active = false; });
+            item.openConnectRequested.connect(function(sx, sy) { settingsWin.openAtTab(2, sx, sy); });
         }
+    }
 
-        // WALLPAPER STUDIO SHEET
-        WallpaperStudioSheet {
-            anchorMode: win.activeView === "launcher" ? "topCorner" : "bottom"
-            x: (rootLayout.width - width) * 0.5
-            y: win.activeView === "launcher"
-                ? (titleBar.height + 64)
-                : Math.max(titleBar.height + 16, rootLayout.height - height - 86)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
-            open: win.openSheet === "wallpaper"
-            onCloseRequested: win.openSheet = ""
+    Loader {
+        id: webcamLoader; active: false
+        source: "WebcamWindow.qml"
+        onLoaded: {
+            item.closedRequested.connect(function() { webcamLoader.active = false; });
         }
-
-        // Elastic Status Toast Pill
-        LuminaSurface {
-            id: toastPill
-            anchors.horizontalCenter: parent.horizontalCenter; anchors.top: titleBar.bottom; anchors.topMargin: 10
-            width: toastTxt.implicitWidth + 32; height: 36; radius: 18
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
-            visible: opacity > 0.015; opacity: appState.statusToast.length > 0 ? 1.0 : 0.0
-            transform: [
-                Scale {
-                    origin.x: toastPill.width * 0.5; origin.y: 0
-                    xScale: appState.statusToast.length > 0 ? 1.0 : 0.86; yScale: appState.statusToast.length > 0 ? 1.0 : 0.72
-                    Behavior on xScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
-                    Behavior on yScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
-                },
-                Translate { y: appState.statusToast.length > 0 ? 0.0 : -16.0; Behavior on y { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } } }
-            ]
-            Behavior on opacity { NumberAnimation { duration: luminaMotion.opticalFadeMs } }
-            Text { id: toastTxt; anchors.centerIn: parent; text: appState.statusToast; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 12; font.weight: Font.Medium }
-        }
-
-        MouseArea { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 14; height: 14; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
-        MouseArea { anchors.left: parent.left; anchors.bottom: parent.bottom; width: 14; height: 14; cursorShape: Qt.SizeBDiagCursor; onPressed: win.startSystemResize(Qt.LeftEdge | Qt.BottomEdge) }
     }
 }

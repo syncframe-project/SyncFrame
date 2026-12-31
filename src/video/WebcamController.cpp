@@ -25,7 +25,7 @@ void WebcamController::startWebcam() {
     }).detach();
 
     if (m_mirrorCtrl && !m_mirrorCtrl->isStreaming()) {
-        m_mirrorCtrl->startMirror();
+        m_mirrorCtrl->startMirror(QStringLiteral("webcam"));
     }
 }
 

@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.4-phase4";
+    public static final String DAEMON_VERSION = "2.0.5-phase4.5a";
 
     private static volatile boolean running = true;
 
@@ -66,7 +66,7 @@ public final class Server {
             powerService.restoreAll();
         }));
 
-        streamer.startServer(1280, 6_000_000, 60, caps.isMediaTek);
+        streamer.startServer(1440, 10_000_000, 60, caps);
 
         try (LocalServerSocket serverSocket = new LocalServerSocket(SOCKET_NAME)) {
             System.out.println("SYNCFRAME_DAEMON_READY v=" + DAEMON_VERSION +

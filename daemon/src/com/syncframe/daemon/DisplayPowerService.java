@@ -1,9 +1,11 @@
 package com.syncframe.daemon;
 
+import android.os.Build;
 import android.os.IBinder;
 import dalvik.system.PathClassLoader;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 public final class DisplayPowerService {
@@ -18,18 +20,56 @@ public final class DisplayPowerService {
 
     private static Class<?> cachedDisplayControlClass;
 
+    private static String describeThrowable(Throwable t) {
+        if (t instanceof InvocationTargetException && t.getCause() != null) {
+            t = t.getCause();
+        }
+        String msg = t.getMessage();
+        return t.getClass().getSimpleName() + (msg != null && !msg.isEmpty() ? (":" + msg) : "");
+    }
+
     public static synchronized Class<?> loadDisplayControlClass() {
         if (cachedDisplayControlClass != null) return cachedDisplayControlClass;
+
+        // 1. Direct load (Android <= 13 or already on bootclasspath)
         try {
             cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl");
             return cachedDisplayControlClass;
         } catch (Throwable ignored) {}
+
+        // 2. Android 14-17 official scrcpy technique: ClassLoaderFactory with isNamespaceShared=true
+        //    so native JNI symbols in /system/lib64/libandroid_servers.so resolve cleanly!
         try {
-            // Android 14-17: DisplayControl lives in /system/framework/services.jar!
-            PathClassLoader loader = new PathClassLoader("/system/framework/services.jar", ClassLoader.getSystemClassLoader());
+            Class<?> clf = Class.forName("com.android.internal.os.ClassLoaderFactory");
+            Method create = clf.getDeclaredMethod(
+                    "createClassLoader",
+                    String.class, String.class, String.class,
+                    ClassLoader.class, int.class, boolean.class, String.class);
+            ClassLoader loader = (ClassLoader) create.invoke(
+                    null,
+                    "/system/framework/services.jar",
+                    null,
+                    null,
+                    ClassLoader.getSystemClassLoader(),
+                    Build.VERSION.SDK_INT,
+                    true,
+                    null);
+            if (loader != null) {
+                cachedDisplayControlClass = loader.loadClass("com.android.server.display.DisplayControl");
+                return cachedDisplayControlClass;
+            }
+        } catch (Throwable ignored) {}
+
+        // 3. Fallback: PathClassLoader with /system/lib64 library search path
+        try {
+            PathClassLoader loader = new PathClassLoader(
+                    "/system/framework/services.jar",
+                    "/system/lib64:/system/lib",
+                    ClassLoader.getSystemClassLoader());
             cachedDisplayControlClass = loader.loadClass("com.android.server.display.DisplayControl");
             return cachedDisplayControlClass;
         } catch (Throwable ignored) {}
+
         return null;
     }
 
@@ -73,7 +113,7 @@ public final class DisplayPowerService {
             return false;
         }
 
-        // 1. Try SurfaceControl.setDisplayPowerMode(IBinder, int)
+        // Path 1: SurfaceControl.setDisplayPowerMode(IBinder, int)
         try {
             Class<?> sc = Class.forName("android.view.SurfaceControl");
             Method setPower = sc.getMethod("setDisplayPowerMode", IBinder.class, int.class);
@@ -81,10 +121,10 @@ public final class DisplayPowerService {
             panelTurnedOff = !screenOn;
             return true;
         } catch (Throwable t) {
-            lastError = "SC:" + t.getClass().getSimpleName();
+            lastError = "SC(" + describeThrowable(t) + ")";
         }
 
-        // 2. Try DisplayControl.setDisplayPowerMode(IBinder, int) (if relocated)
+        // Path 2: DisplayControl.setDisplayPowerMode(IBinder, int)
         try {
             Class<?> dc = loadDisplayControlClass();
             if (dc != null) {
@@ -94,7 +134,22 @@ public final class DisplayPowerService {
                 return true;
             }
         } catch (Throwable t) {
-            lastError += "|DC:" + t.getClass().getSimpleName();
+            lastError += "|DC(" + describeThrowable(t) + ")";
+        }
+
+        // Path 3: DisplayManagerGlobal.requestDisplayPower(int displayId, boolean on) (Android 15-17)
+        try {
+            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
+            for (Method m : dmgCls.getMethods()) {
+                if ("setDisplayPowerMode".equals(m.getName()) && m.getParameterTypes().length == 2) {
+                    m.invoke(dmg, 0, mode);
+                    panelTurnedOff = !screenOn;
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            lastError += "|DMG(" + describeThrowable(t) + ")";
         }
 
         return false;
@@ -117,7 +172,7 @@ public final class DisplayPowerService {
     }
 
     public static IBinder getMainDisplayToken() {
-        // 1. Android 14-17: DisplayControl loaded from /system/framework/services.jar!
+        // 1. Android 14-17: DisplayControl loaded via shared-namespace ClassLoaderFactory
         try {
             Class<?> dc = loadDisplayControlClass();
             if (dc != null) {

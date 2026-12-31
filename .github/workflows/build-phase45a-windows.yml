@@ -1,4 +1,4 @@
-name: Build SyncFrame 2.0 (Phase 4 Windows + FFmpeg GPU + Daemon JAR)
+name: Build SyncFrame 2.0 (Phase 4.5-A Multi-Window + HEVC/AV1 GPU YUV)
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-phase4:
+  build-phase45a:
     runs-on: windows-latest
     defaults:
       run:
@@ -16,18 +16,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile Android Daemon JAR (syncframe-daemon.jar for Android 11-17 ART)
+      - name: Compile Android Daemon JAR (syncframe-daemon.jar — HEVC/AV1 + Android 17 DisplayControl)
         run: |
           $sdk = $env:ANDROID_HOME
           if ([string]::IsNullOrWhiteSpace($sdk)) { $sdk = $env:ANDROID_SDK_ROOT }
-          if ([string]::IsNullOrWhiteSpace($sdk)) { throw "ANDROID_HOME not found on runner" }
+          if ([string]::IsNullOrWhiteSpace($sdk)) { throw "ANDROID_HOME not found" }
 
           $androidJar = Get-ChildItem -Path (Join-Path $sdk "platforms") -Recurse -Filter "android.jar" |
                         Sort-Object FullName -Descending | Select-Object -First 1
           $d8 = Get-ChildItem -Path (Join-Path $sdk "build-tools") -Recurse -Filter "d8.bat" |
                 Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $androidJar) { throw "android.jar not found" }
-          if (-not $d8) { throw "d8.bat not found" }
 
           $clsDir = "build-daemon\classes"
           $outDir = "assets\daemon"
@@ -42,10 +40,9 @@ jobs:
           & $d8.FullName --min-api 29 --lib $androidJar.FullName --output $jarOut $classFiles
           if ($LASTEXITCODE -ne 0) { throw "d8 jar packaging failed!" }
 
-          $info = Get-Item $jarOut
-          Write-Host "[SUCCESS] Built Android ART-compatible syncframe-daemon.jar ($($info.Length) bytes)"
+          Write-Host "[SUCCESS] Built syncframe-daemon.jar ($((Get-Item $jarOut).Length) bytes)"
 
-      - name: Download FFmpeg LGPL Win64 Shared SDK (Zero scrcpy.exe Hardware Decode)
+      - name: Download FFmpeg LGPL Win64 Shared SDK
         run: |
           $ffZip = "ffmpeg-lgpl-shared.zip"
           $ffDir = "third_party\ffmpeg"
@@ -56,20 +53,11 @@ jobs:
           )
           $downloaded = $false
           foreach ($u in $urls) {
-            try {
-              Write-Host "Fetching FFmpeg LGPL SDK: $u"
-              Invoke-WebRequest -Uri $u -OutFile $ffZip -UseBasicParsing
-              $downloaded = $true
-              break
-            } catch {
-              Write-Warning "Mirror failed: $u"
-            }
+            try { Invoke-WebRequest -Uri $u -OutFile $ffZip -UseBasicParsing; $downloaded = $true; break } catch {}
           }
-          if (-not $downloaded) { throw "Could not download FFmpeg LGPL Win64 shared build" }
+          if (-not $downloaded) { throw "Could not download FFmpeg LGPL SDK" }
           Expand-Archive -Path $ffZip -DestinationPath $ffDir -Force
-          $rootSub = Get-ChildItem -Path $ffDir -Directory | Select-Object -First 1
-          $ffResolved = $rootSub.FullName
-          Write-Host "Using FFmpeg SDK at: $ffResolved"
+          $ffResolved = (Get-ChildItem -Path $ffDir -Directory | Select-Object -First 1).FullName
           "FFMPEG_ROOT_RESOLVED=$ffResolved" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Setup MSVC Developer Environment
@@ -86,7 +74,7 @@ jobs:
           arch: 'win64_msvc2022_64'
           modules: 'qtshadertools'
 
-      - name: Locate OpenSSL 3 & Configure CMake (Ninja + MSVC + FFmpeg)
+      - name: Configure CMake (Ninja + MSVC + OpenSSL 3 + FFmpeg)
         run: |
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
           $osslRoot = ""
@@ -102,15 +90,15 @@ jobs:
             "-DOPENSSL_ROOT_DIR=$osslRoot" `
             "-DFFMPEG_ROOT=$env:FFMPEG_ROOT_RESOLVED"
 
-      - name: Build SyncFrame 2.0 (Phase 4 Native Core + FFmpeg + GPU Shaders)
+      - name: Build SyncFrame 2.0 (Phase 4.5-A)
         run: cmake --build build --parallel
 
-      - name: Run All 69 C++20 Unit Tests (Phase 0 + 1 + 2 + 3)
+      - name: Run All 67 C++20 Unit Tests
         run: ctest --test-dir build --output-on-failure
 
-      - name: Package Clean Portable Win64 Build + Live Smoke, Crypto, FFmpeg & JAR Self-Test
+      - name: Package Clean Portable Win64 Build + Live Smoke, Crypto, HEVC/AV1 & JAR Self-Test
         run: |
-          $dist    = "dist\SyncFrame_v2_Phase3"
+          $dist    = "dist\SyncFrame_v2_Phase4.5A"
           $runtime = Join-Path $dist "runtime"
           New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 
@@ -125,20 +113,18 @@ jobs:
           & $windeployqt --release --no-translations --no-compiler-runtime --qmldir qml (Join-Path $runtime "SyncFrameCore.exe")
           Get-ChildItem -Path $dist -Recurse -Filter "vc_redist*.exe" | Remove-Item -Force -ErrorAction SilentlyContinue
 
-          # Copy ONLY the needed FFmpeg LGPL runtime DLLs (avcodec, avutil, swscale, swresample) into runtime\
+          # Copy ONLY avcodec, avutil, swresample (no swscale needed thanks to GPU YUV shader!)
           $ffBin = Join-Path $env:FFMPEG_ROOT_RESOLVED "bin"
-          foreach ($pat in @("avcodec-*.dll", "avutil-*.dll", "swscale-*.dll", "swresample-*.dll")) {
+          foreach ($pat in @("avcodec-*.dll", "avutil-*.dll", "swresample-*.dll")) {
             Get-ChildItem -Path $ffBin -Filter $pat -ErrorAction SilentlyContinue | Copy-Item -Destination $runtime -Force
           }
 
-          # Copy OpenSSL 3 runtime DLLs into runtime\
           $osslBin = Join-Path $env:OPENSSL_ROOT_RESOLVED "bin"
           foreach ($pat in @("libcrypto-3-x64.dll", "libssl-3-x64.dll")) {
             $src = Join-Path $osslBin $pat
             if (Test-Path $src) { Copy-Item $src -Destination $runtime -Force }
           }
 
-          # Copy tiny (~1MB) MSVC CRT DLLs into runtime\
           if (-not [string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) {
             $crtDir = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir "x64") -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
             if ($crtDir) {
@@ -149,7 +135,6 @@ jobs:
             }
           }
 
-          # Live Smoke Test: verifies OpenSSL BIO-PEM, FFmpeg H.264, syncframe-daemon.jar, 18 QML modules & 4 Shaders!
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:QSG_RHI_BACKEND = "software"
           $proc = Start-Process -FilePath (Join-Path $runtime "SyncFrameCore.exe") -ArgumentList "--smoke-test" -WorkingDirectory $runtime -NoNewWindow -Wait -PassThru
@@ -159,10 +144,10 @@ jobs:
             throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
           }
           Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase3_Win64.zip" -Force
+          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase4.5A_Win64.zip" -Force
 
-      - name: Upload Windows Phase 4 Build Artifact
+      - name: Upload Windows Phase 4.5-A Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SyncFrame_v2_Phase3_Win64
-          path: SyncFrame_v2_Phase3_Win64.zip
+          name: SyncFrame_v2_Phase4.5A_Win64
+          path: SyncFrame_v2_Phase4.5A_Win64.zip

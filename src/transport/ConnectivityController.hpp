@@ -123,6 +123,8 @@ public:
     void sendDaemonCommandDirect(const QString& cmd);
     bool runShellSync(const std::string& cmd, std::string& outOut, std::string& outErr);
     bool pushBytesSync(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outErr);
+    bool pushFileStreamSync(const std::string& localPath, const std::string& remotePath,
+                            const std::function<void(int64_t, int64_t)>& progressCb, std::string& outErr);
     bool pullBytesSync(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outErr);
     bool runVideoMirrorLoop(const std::atomic<bool>& stopFlag,
                             const std::function<void(const uint8_t*, size_t)>& onVideoBytes,

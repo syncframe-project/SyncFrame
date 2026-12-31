@@ -1,13 +1,13 @@
 #include "MirrorController.hpp"
 #include "MirrorVideoItem.hpp"
 
-#include <QDir>
-#include <QImage>
-#include <QStandardPaths>
 #include <QDateTime>
+#include <QDir>
+#include <QStandardPaths>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <thread>
 
 namespace syncframe::video {
@@ -22,17 +22,26 @@ MirrorController::~MirrorController() {
     m_magicUdp.close();
 }
 
-void MirrorController::enqueueControlCommand(const std::string& cmd) {
+void MirrorController::enqueueControlCommand(const std::string& cmd, bool coalesceMove) {
     if (m_streaming.load()) {
         std::lock_guard<std::mutex> lk(m_cmdMutex);
-        if (m_cmdQueue.size() < 48) m_cmdQueue.push_back(cmd);
+        if (coalesceMove && !m_cmdQueue.empty() && m_cmdQueue.back().rfind("INJECT_TOUCH 2 ", 0) == 0) {
+            m_cmdQueue.back() = cmd; // Replace stale move with latest coordinate -> zero pointer lag!
+            return;
+        }
+        if (m_cmdQueue.size() < 64) m_cmdQueue.push_back(cmd);
     } else if (m_netCtrl && m_netCtrl->isConnected()) {
         m_netCtrl->sendDaemonCommandDirect(QString::fromStdString(cmd));
     }
 }
 
-void MirrorController::startMirror() {
-    if (m_streaming.load()) return;
+void MirrorController::startMirror(const QString& targetChannel) {
+    QString chan = targetChannel.isEmpty() ? QStringLiteral("mirror") : targetChannel;
+    if (m_streaming.load()) {
+        if (m_targetChannel == chan) return;
+        stopMirror();
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    }
     if (!m_netCtrl || !m_netCtrl->isConnected()) {
         emit toastRequested(QStringLiteral("Connect phone (USB or Wi-Fi) & start Daemon first"));
         return;
@@ -42,29 +51,17 @@ void MirrorController::startMirror() {
         return;
     }
 
+    m_targetChannel = chan;
     m_stopFlag = false;
     m_streaming = true;
-    m_mirrorStatus = QStringLiteral("Starting native FFmpeg D3D11VA stream...");
+    m_mirrorStatus = QStringLiteral("Connecting native H.265/AV1 GPU stream...");
     emit mirrorChanged();
 
-    std::thread([this]() {
+    std::thread([this, chan]() {
         VideoDecoder decoder;
-        if (!decoder.initialize(true)) {
-            QMetaObject::invokeMethod(this, [this]() {
-                m_streaming = false;
-                m_mirrorStatus = QStringLiteral("FFmpeg H.264 decoder failed to initialize");
-                emit mirrorChanged();
-                emit toastRequested(m_mirrorStatus);
-            }, Qt::QueuedConnection);
-            return;
-        }
-
-        QString decName = QString::fromStdString(decoder.activeDecoderName());
-        QMetaObject::invokeMethod(this, [this, decName]() {
-            m_decoderBackend = decName;
-            m_mirrorStatus = QStringLiteral("Live Native Mirror (Zero scrcpy.exe)");
-            emit mirrorChanged();
-        }, Qt::QueuedConnection);
+        decoder.initialize(VideoCodecId::Hevc, true);
+        VideoCodecId lastCodec = VideoCodecId::Hevc;
+        bool announcedBackend = false;
 
         VideoStreamAssembler assembler;
         int frameCount = 0;
@@ -77,10 +74,21 @@ void MirrorController::startMirror() {
                 assembler.feed(bytes, len);
                 VideoAccessUnit au;
                 while (assembler.popUnit(au)) {
-                    QImage rgba;
-                    if (decoder.decodeAccessUnit(au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, rgba)) {
+                    YuvVideoFrame yuv;
+                    if (decoder.decodeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, yuv)) {
+                        if (!announcedBackend || lastCodec != au.codec) {
+                            announcedBackend = true;
+                            lastCodec = au.codec;
+                            QString decName = QString::fromStdString(decoder.activeDecoderName());
+                            QMetaObject::invokeMethod(this, [this, decName]() {
+                                m_decoderBackend = decName;
+                                m_mirrorStatus = QStringLiteral("Live ") + decName;
+                                emit mirrorChanged();
+                            }, Qt::QueuedConnection);
+                        }
+
                         ++frameCount;
-                        int fw = rgba.width(), fh = rgba.height();
+                        int fw = yuv.width, fh = yuv.height;
                         auto now = std::chrono::steady_clock::now();
                         auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - fpsWinStart).count();
                         int nextFps = -1;
@@ -89,9 +97,9 @@ void MirrorController::startMirror() {
                             frameCount = 0;
                             fpsWinStart = now;
                         }
-                        QMetaObject::invokeMethod(this, [this, rgba, fw, fh, nextFps]() {
-                            if (auto* item = MirrorVideoItem::activeInstance()) {
-                                item->presentFrame(rgba);
+                        QMetaObject::invokeMethod(this, [this, chan, yuv, fw, fh, nextFps]() {
+                            if (auto* item = MirrorVideoItem::instanceForChannel(chan)) {
+                                item->presentYuvFrame(yuv);
                             }
                             bool stChanged = (m_videoW != fw || m_videoH != fh);
                             m_videoW = fw; m_videoH = fh;
@@ -124,7 +132,9 @@ void MirrorController::startMirror() {
 
 void MirrorController::stopMirror() {
     m_stopFlag = true;
-    if (auto* item = MirrorVideoItem::activeInstance()) item->clearFrame();
+    if (auto* item = MirrorVideoItem::instanceForChannel(m_targetChannel)) {
+        item->clearFrame();
+    }
 }
 
 void MirrorController::rotateDisplay() {
@@ -133,12 +143,12 @@ void MirrorController::rotateDisplay() {
 }
 
 void MirrorController::sendKey(int androidKeyCode) {
-    enqueueControlCommand("INJECT_KEY " + std::to_string(androidKeyCode));
+    enqueueControlCommand("INJECT_KEY " + std::to_string(androidKeyCode), false);
 }
 
 void MirrorController::sendPersianText(const QString& text) {
     if (text.trimmed().isEmpty()) return;
-    enqueueControlCommand(syncframe::daemon::DaemonProtocol::buildInjectTextCommand(text.toUtf8().toStdString()));
+    enqueueControlCommand(syncframe::daemon::DaemonProtocol::buildInjectTextCommand(text.toUtf8().toStdString()), false);
 }
 
 void MirrorController::handlePointerEvent(int action, double mouseX, double mouseY, double viewW, double viewH) {
@@ -146,7 +156,7 @@ void MirrorController::handlePointerEvent(int action, double mouseX, double mous
     if (!mp.inside) return;
     char buf[96];
     std::snprintf(buf, sizeof(buf), "INJECT_TOUCH %d %.5f %.5f", action, mp.normX, mp.normY);
-    enqueueControlCommand(buf);
+    enqueueControlCommand(buf, action == 2);
 }
 
 void MirrorController::handleWheelScroll(double mouseX, double mouseY, double viewW, double viewH, double deltaY) {
@@ -155,12 +165,12 @@ void MirrorController::handleWheelScroll(double mouseX, double mouseY, double vi
     double vScroll = (deltaY > 0) ? 1.5 : -1.5;
     char buf[96];
     std::snprintf(buf, sizeof(buf), "INJECT_SCROLL %.5f %.5f %.2f", mp.normX, mp.normY, vScroll);
-    enqueueControlCommand(buf);
+    enqueueControlCommand(buf, false);
 }
 
 void MirrorController::togglePhonePanelOff() {
     if (!m_netCtrl) return;
-    enqueueControlCommand(m_netCtrl->phonePanelOff() ? "SCREEN_ON" : "SCREEN_OFF");
+    enqueueControlCommand(m_netCtrl->phonePanelOff() ? "SCREEN_ON" : "SCREEN_OFF", false);
 }
 
 void MirrorController::takeScreenshot() {
@@ -174,10 +184,8 @@ void MirrorController::takeScreenshot() {
 void MirrorController::toggleMagicInput() {
     m_magicActive = !m_magicActive;
     if (m_magicActive) {
-        if (m_magicUdp.state() != QAbstractSocket::BoundState) {
-            m_magicUdp.bind(QHostAddress::AnyIPv4, 53555, QUdpSocket::ShareAddress);
-        }
-        emit toastRequested(QStringLiteral("MagicUDP active on port 53555 (Homography calibrated)"));
+        if (m_magicUdp.state() != QAbstractSocket::BoundState) m_magicUdp.bind(QHostAddress::AnyIPv4, 53555, QUdpSocket::ShareAddress);
+        emit toastRequested(QStringLiteral("MagicUDP active on port 53555"));
     } else {
         m_magicUdp.close();
         emit toastRequested(QStringLiteral("Magic Input paused"));
@@ -193,7 +201,7 @@ void MirrorController::applyFourPointCalibration(double x0, double y0, double x1
         emit exclusiveChanged();
         emit toastRequested(QStringLiteral("Magic Input 4-point Homography calibrated!"));
     } else {
-        emit toastRequested(QStringLiteral("Invalid calibration points — keep corners non-collinear"));
+        emit toastRequested(QStringLiteral("Invalid calibration points"));
     }
 }
 
@@ -214,7 +222,6 @@ void MirrorController::onMagicUdpPacket() {
         QByteArray dg;
         dg.resize(static_cast<int>(m_magicUdp.pendingDatagramSize()));
         m_magicUdp.readDatagram(dg.data(), dg.size());
-        // Format: "LASER x y" or "TOUCH act x y"
         QString s = QString::fromUtf8(dg).trimmed();
         QStringList parts = s.split(' ', Qt::SkipEmptyParts);
         if (parts.size() >= 3 && parts[0] == QStringLiteral("LASER")) {

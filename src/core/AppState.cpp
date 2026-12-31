@@ -11,8 +11,11 @@
 #include <cmath>
 
 namespace syncframe::core {
+
 AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, const QString& dataDir, QObject* parent)
-    : QObject(parent), m_provider(provider), m_baseDir(appBaseDir), m_configPath(QDir(dataDir).filePath(QStringLiteral("config.json"))) {
+    : QObject(parent), m_provider(provider), m_baseDir(appBaseDir),
+      m_configPath(QDir(dataDir).filePath(QStringLiteral("config.json"))) {
+
     syncframe::transport::SyncConfigData saved;
     if (syncframe::transport::ConfigSyncManifest::load(m_configPath.toStdString(), saved)) {
         m_designMode = QString::fromStdString(saved.designMode);
@@ -22,92 +25,186 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
         m_lightIntensity = saved.lightIntensity; m_wallpaperDim = saved.wallpaperDim;
         m_lightMotion = saved.lightMotion; m_floorReflection = saved.floorReflection;
     }
+
+    // Notice: Do NOT load 4K .sfwall textures at startup -> keeps Launcher ultra-lightweight (~60-110MB RAM)!
     applyMonetSeed(QStringLiteral("#F72585"), QStringLiteral("#7209B7"));
-    preloadBuiltInThumbnails();
-    selectBuiltInWallpaper(m_activeWallpaperKey);
+
     m_fpsClock.start();
     m_telemetryTimer.setInterval(1000);
     connect(&m_telemetryTimer, &QTimer::timeout, this, [this]() {
         m_ramUsageMb = Win32GlassHelper::queryProcessRamMb();
         qint64 ms = m_fpsClock.restart();
         if (ms > 0) m_fps = static_cast<int>(std::lround((static_cast<double>(m_frameCounter) * 1000.0) / static_cast<double>(ms)));
-        m_frameCounter = 0; emit telemetryChanged();
+        m_frameCounter = 0;
+        emit telemetryChanged();
     });
     m_telemetryTimer.start();
-    m_toastTimer.setSingleShot(true); m_toastTimer.setInterval(3200);
+
+    m_toastTimer.setSingleShot(true);
+    m_toastTimer.setInterval(3200);
     connect(&m_toastTimer, &QTimer::timeout, this, [this]() { m_statusToast.clear(); emit toastChanged(); });
 }
+
 void AppState::saveConfigAsync() {
     syncframe::transport::SyncConfigData c;
-    c.designMode=m_designMode.toStdString(); c.language=m_language.toStdString(); c.graphicsMode=m_graphicsMode.toStdString();
-    c.activeWallpaper=m_activeWallpaperKey.toStdString(); c.lightIntensity=m_lightIntensity; c.wallpaperDim=m_wallpaperDim;
-    c.lightMotion=m_lightMotion; c.floorReflection=m_floorReflection;
+    c.designMode = m_designMode.toStdString(); c.language = m_language.toStdString();
+    c.graphicsMode = m_graphicsMode.toStdString(); c.activeWallpaper = m_activeWallpaperKey.toStdString();
+    c.lightIntensity = m_lightIntensity; c.wallpaperDim = m_wallpaperDim;
+    c.lightMotion = m_lightMotion; c.floorReflection = m_floorReflection;
     syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toStdString(), c);
 }
+
 void AppState::attachWindow(QWindow* w, const QString& rhi) {
-    m_window = w; if (!rhi.isEmpty()) m_rhiBackend = rhi;
-    Win32GlassHelper::applyNativeWindowStyle(w); m_ramUsageMb = Win32GlassHelper::queryProcessRamMb(); emit telemetryChanged();
+    m_window = w;
+    if (!rhi.isEmpty()) m_rhiBackend = rhi;
+    registerGlassWindow(w, true);
+    m_ramUsageMb = Win32GlassHelper::queryProcessRamMb();
+    emit telemetryChanged();
 }
+
+void AppState::registerGlassWindow(QWindow* win, bool useAcrylic) {
+    if (!win) return;
+    bool exists = false;
+    for (auto& pair : m_managedWindows) {
+        if (pair.first == win) { pair.second = useAcrylic; exists = true; break; }
+    }
+    if (!exists) m_managedWindows.append({QPointer<QWindow>(win), useAcrylic});
+    Win32GlassHelper::applyNativeWindowStyle(win, useAcrylic && isLiquidGlass());
+}
+
+void AppState::refreshAllWindowBackdrops() {
+    for (int i = m_managedWindows.size() - 1; i >= 0; --i) {
+        if (m_managedWindows[i].first.isNull()) {
+            m_managedWindows.removeAt(i);
+            continue;
+        }
+        Win32GlassHelper::applyNativeWindowStyle(m_managedWindows[i].first.data(), m_managedWindows[i].second && isLiquidGlass());
+    }
+}
+
+void AppState::ensureDexWallpapersLoaded() {
+    if (!m_thumbsLoaded) {
+        preloadBuiltInThumbnails();
+        m_thumbsLoaded = true;
+    }
+    if (!m_wallpapersLoaded) {
+        selectBuiltInWallpaper(m_activeWallpaperKey);
+        m_wallpapersLoaded = true;
+    }
+}
+
+void AppState::releaseDexWallpapers() {
+    if (!m_wallpapersLoaded || !m_provider) return;
+    QImage tiny(2, 2, QImage::Format_RGBA8888); tiny.fill(Qt::black);
+    QImage norm(2, 2, QImage::Format_RGBA8888); norm.fill(QColor(128, 128, 255, 255));
+    QImage msk(2, 2, QImage::Format_RGBA8888);  msk.fill(QColor(0, 0, 0, 0));
+    m_provider->setActiveTextures(tiny, norm, msk);
+    m_wallpapersLoaded = false;
+    ++m_wallpaperRevision;
+    emit wallpaperChanged();
+}
+
 void AppState::setDesignMode(const QString& m) {
-    QString n = (m.compare(QStringLiteral("Material3"), Qt::CaseInsensitive)==0) ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass");
-    if (m_designMode==n) return; m_designMode=n; emit designModeChanged(); saveConfigAsync();
+    QString n = (m.compare(QStringLiteral("Material3"), Qt::CaseInsensitive) == 0)
+        ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass");
+    if (m_designMode == n) return;
+    m_designMode = n;
+    refreshAllWindowBackdrops();
+    emit designModeChanged();
+    saveConfigAsync();
 }
+
 void AppState::setLanguage(const QString& l) {
-    QString n = (l.compare(QStringLiteral("EN"), Qt::CaseInsensitive)==0) ? QStringLiteral("EN") : QStringLiteral("FA");
-    if (m_language==n) return; m_language=n; emit languageChanged(); saveConfigAsync();
+    QString n = (l.compare(QStringLiteral("EN"), Qt::CaseInsensitive) == 0) ? QStringLiteral("EN") : QStringLiteral("FA");
+    if (m_language == n) return;
+    m_language = n;
+    emit languageChanged();
+    saveConfigAsync();
 }
-int AppState::graphicsModeIndex() const { return (m_graphicsMode==QStringLiteral("Balanced")) ? 1 : ((m_graphicsMode==QStringLiteral("Low")) ? 2 : 0); }
+
+int AppState::graphicsModeIndex() const {
+    return (m_graphicsMode == QStringLiteral("Balanced")) ? 1 : ((m_graphicsMode == QStringLiteral("Low")) ? 2 : 0);
+}
+
 void AppState::setGraphicsMode(const QString& m) {
     QString n = QStringLiteral("High");
-    if (m.compare(QStringLiteral("Balanced"), Qt::CaseInsensitive)==0) n = QStringLiteral("Balanced");
-    else if (m.compare(QStringLiteral("Low"), Qt::CaseInsensitive)==0) n = QStringLiteral("Low");
-    if (m_graphicsMode==n) return; m_graphicsMode=n; emit controlsChanged(); saveConfigAsync();
+    if (m.compare(QStringLiteral("Balanced"), Qt::CaseInsensitive) == 0) n = QStringLiteral("Balanced");
+    else if (m.compare(QStringLiteral("Low"), Qt::CaseInsensitive) == 0) n = QStringLiteral("Low");
+    if (m_graphicsMode == n) return;
+    m_graphicsMode = n;
+    emit controlsChanged();
+    saveConfigAsync();
 }
-void AppState::setGraphicsModeByIndex(int i) { setGraphicsMode(i==1 ? QStringLiteral("Balanced") : (i==2 ? QStringLiteral("Low") : QStringLiteral("High"))); }
-void AppState::setLightIntensity(double v) { double c=std::clamp(v,0.0,1.5); if (std::abs(m_lightIntensity-c)<0.005) return; m_lightIntensity=c; emit controlsChanged(); saveConfigAsync(); }
-void AppState::setLightMotion(bool v) { if (m_lightMotion==v) return; m_lightMotion=v; emit controlsChanged(); saveConfigAsync(); }
-void AppState::setFloorReflection(bool v) { if (m_floorReflection==v) return; m_floorReflection=v; emit controlsChanged(); saveConfigAsync(); }
-void AppState::setWallpaperDim(double v) { double c=std::clamp(v,0.0,0.65); if (std::abs(m_wallpaperDim-c)<0.005) return; m_wallpaperDim=c; emit controlsChanged(); saveConfigAsync(); }
+
+void AppState::setGraphicsModeByIndex(int i) {
+    setGraphicsMode(i == 1 ? QStringLiteral("Balanced") : (i == 2 ? QStringLiteral("Low") : QStringLiteral("High")));
+}
+
+void AppState::setLightIntensity(double v) { double c = std::clamp(v, 0.0, 1.5); if (std::abs(m_lightIntensity - c) < 0.005) return; m_lightIntensity = c; emit controlsChanged(); saveConfigAsync(); }
+void AppState::setLightMotion(bool v) { if (m_lightMotion == v) return; m_lightMotion = v; emit controlsChanged(); saveConfigAsync(); }
+void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; m_floorReflection = v; emit controlsChanged(); saveConfigAsync(); }
+void AppState::setWallpaperDim(double v) { double c = std::clamp(v, 0.0, 0.65); if (std::abs(m_wallpaperDim - c) < 0.005) return; m_wallpaperDim = c; emit controlsChanged(); saveConfigAsync(); }
+
 void AppState::toggleDesignMode() {
     setDesignMode(isLiquidGlass() ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass"));
-    showToast(isRtl() ? (isLiquidGlass() ? QStringLiteral("حالت شیشه مایع (Liquid Glass GPU) فعال شد") : QStringLiteral("حالت Material 3 Expressive فعال شد"))
-                      : (isLiquidGlass() ? QStringLiteral("Switched to GPU Liquid Glass") : QStringLiteral("Switched to Material 3 Expressive")));
+    showToast(isRtl()
+        ? (isLiquidGlass() ? QStringLiteral("شیشه مات ویندوز ۱۱ (Frosty Acrylic) فعال شد") : QStringLiteral("حالت Material 3 Expressive فعال شد"))
+        : (isLiquidGlass() ? QStringLiteral("Switched to Win11 Frosty Acrylic") : QStringLiteral("Switched to Material 3 Expressive")));
 }
+
 void AppState::toggleLanguage() { setLanguage(isRtl() ? QStringLiteral("EN") : QStringLiteral("FA")); }
+
 void AppState::applyMonetSeed(const QString& p, const QString& s) {
     MonetPalette pal = MonetColorEngine::deriveDualTonePalette(p.toStdString(), s.toStdString());
     m_primaryColor = QColor(pal.primary.r, pal.primary.g, pal.primary.b);
     m_secondaryColor = QColor(pal.secondary.r, pal.secondary.g, pal.secondary.b);
     m_primaryHex = QString::fromStdString(pal.primaryHex); m_secondaryHex = QString::fromStdString(pal.secondaryHex);
-    m_hueSeparationDeg = pal.hueSeparationDeg; emit paletteChanged();
+    m_hueSeparationDeg = pal.hueSeparationDeg;
+    emit paletteChanged();
 }
+
 QString AppState::resolveAssetPath(const QString& rel) const {
-    for (const QString& c : { QDir(m_baseDir).filePath(rel), QDir(m_baseDir).filePath(QStringLiteral("../")+rel), QDir(m_baseDir).filePath(QStringLiteral("../../")+rel), QDir::current().filePath(rel) })
+    for (const QString& c : { QDir(m_baseDir).filePath(rel), QDir(m_baseDir).filePath(QStringLiteral("../") + rel), QDir(m_baseDir).filePath(QStringLiteral("../../") + rel), QDir::current().filePath(rel) })
         if (QFileInfo::exists(c)) return c;
     return QDir(m_baseDir).filePath(rel);
 }
+
 void AppState::preloadBuiltInThumbnails() {
     if (!m_provider) return;
-    for (const auto& pr : QList<QPair<QString,QString>>{{QStringLiteral("rostam"),QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall")}, {QStringLiteral("rose"),QStringLiteral("assets/wallpapers/dex_wp_rose.sfwall")}, {QStringLiteral("owl"),QStringLiteral("assets/wallpapers/dex_wp_owl.sfwall")}, {QStringLiteral("logo"),QStringLiteral("assets/wallpapers/dex_wp_logo.sfwall")}}) {
+    for (const auto& pr : QList<QPair<QString, QString>>{{QStringLiteral("rostam"), QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall")}, {QStringLiteral("rose"), QStringLiteral("assets/wallpapers/dex_wp_rose.sfwall")}, {QStringLiteral("owl"), QStringLiteral("assets/wallpapers/dex_wp_owl.sfwall")}, {QStringLiteral("logo"), QStringLiteral("assets/wallpapers/dex_wp_logo.sfwall")}}) {
         SfwallPackage pkg; std::string err;
         if (SfwallLoader::loadFromFile(resolveAssetPath(pr.second).toStdString(), pkg, err)) {
-            QImage a; if (a.loadFromData(pkg.albedoBytes.data(), static_cast<int>(pkg.albedoBytes.size()))) m_provider->setThumbnail(pr.first, a.scaled(240, 135, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+            QImage a;
+            if (a.loadFromData(pkg.albedoBytes.data(), static_cast<int>(pkg.albedoBytes.size()))) {
+                m_provider->setThumbnail(pr.first, a.scaled(240, 135, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+            }
         }
     }
 }
+
 void AppState::selectBuiltInWallpaper(const QString& key) {
     QString k = key.toLower(), rel;
-    if (k==QStringLiteral("rose")) rel=QStringLiteral("assets/wallpapers/dex_wp_rose.sfwall");
-    else if (k==QStringLiteral("owl")) rel=QStringLiteral("assets/wallpapers/dex_wp_owl.sfwall");
-    else if (k==QStringLiteral("logo")) rel=QStringLiteral("assets/wallpapers/dex_wp_logo.sfwall");
-    else { k=QStringLiteral("rostam"); rel=QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall"); }
-    if (loadWallpaperPath(resolveAssetPath(rel), k)) saveConfigAsync();
+    if (k == QStringLiteral("rose"))      rel = QStringLiteral("assets/wallpapers/dex_wp_rose.sfwall");
+    else if (k == QStringLiteral("owl"))  rel = QStringLiteral("assets/wallpapers/dex_wp_owl.sfwall");
+    else if (k == QStringLiteral("logo")) rel = QStringLiteral("assets/wallpapers/dex_wp_logo.sfwall");
+    else { k = QStringLiteral("rostam");  rel = QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall"); }
+    if (loadWallpaperPath(resolveAssetPath(rel), k)) {
+        m_wallpapersLoaded = true;
+        saveConfigAsync();
+    }
 }
+
 void AppState::browseAndImportWallpaper() {
-    QString p = Win32GlassHelper::openWallpaperFileDialog(m_window); if (p.isEmpty()) return;
-    if (loadWallpaperPath(p, QStringLiteral("custom"))) showToast(isRtl() ? QStringLiteral("پس‌زمینه سفارشی با نقشه نرمال GPU بارگذاری شد") : QStringLiteral("Custom wallpaper loaded with live GPU normal map"));
-    else showToast(isRtl() ? QStringLiteral("خطا در بارگذاری فایل پس‌زمینه") : QStringLiteral("Failed to load wallpaper file"));
+    QString p = Win32GlassHelper::openWallpaperFileDialog(m_window);
+    if (p.isEmpty()) return;
+    if (loadWallpaperPath(p, QStringLiteral("custom"))) {
+        m_wallpapersLoaded = true;
+        showToast(isRtl() ? QStringLiteral("پس‌زمینه سفارشی با نقشه نرمال GPU بارگذاری شد") : QStringLiteral("Custom wallpaper loaded with live GPU normal map"));
+    } else {
+        showToast(isRtl() ? QStringLiteral("خطا در بارگذاری فایل پس‌زمینه") : QStringLiteral("Failed to load wallpaper file"));
+    }
 }
+
 bool AppState::loadWallpaperPath(const QString& fp, const QString& keyLabel) {
     if (!m_provider || !QFileInfo::exists(fp)) return false;
     int targetW = 1920;
@@ -122,8 +219,8 @@ bool AppState::loadWallpaperPath(const QString& fp, const QString& keyLabel) {
         if (n.width() > 960) n = n.scaledToWidth(960, Qt::SmoothTransformation);
         if (m.width() > 960) m = m.scaledToWidth(960, Qt::SmoothTransformation);
         m_provider->setActiveTextures(a.convertToFormat(QImage::Format_RGBA8888), n.convertToFormat(QImage::Format_RGBA8888), m.convertToFormat(QImage::Format_RGBA8888));
-        m_activeWallpaperKey=keyLabel; m_wallpaperName=QString::fromStdString(pkg.manifest.name);
-        m_isSmoothGlass=pkg.manifest.isSmoothGlass; m_contactY=pkg.manifest.contactY; m_hasFloor=pkg.manifest.hasFloor; m_hasCrystalMaps=true;
+        m_activeWallpaperKey = keyLabel; m_wallpaperName = QString::fromStdString(pkg.manifest.name);
+        m_isSmoothGlass = pkg.manifest.isSmoothGlass; m_contactY = pkg.manifest.contactY; m_hasFloor = pkg.manifest.hasFloor; m_hasCrystalMaps = true;
         ++m_wallpaperRevision; emit wallpaperChanged(); return true;
     }
     QImage src(fp); if (src.isNull()) return false;
@@ -132,18 +229,21 @@ bool AppState::loadWallpaperPath(const QString& fp, const QString& keyLabel) {
     QImage pr = (a.width() > 960) ? a.scaledToWidth(960, Qt::SmoothTransformation) : a;
     AutoCrystalMaps maps; bool isC = SfwallLoader::generateAutoMapsFromRgba(pr.constBits(), pr.width(), pr.height(), maps);
     QImage ni, mi;
-    if (isC) { ni = QImage(maps.normalRgba.data(), maps.width, maps.height, maps.width*4, QImage::Format_RGBA8888).copy(); mi = QImage(maps.maskRgba.data(), maps.width, maps.height, maps.width*4, QImage::Format_RGBA8888).copy(); }
-    else { ni = QImage(2,2,QImage::Format_RGBA8888); ni.fill(QColor(128,128,255,255)); mi = QImage(2,2,QImage::Format_RGBA8888); mi.fill(QColor(0,0,0,0)); }
+    if (isC) { ni = QImage(maps.normalRgba.data(), maps.width, maps.height, maps.width * 4, QImage::Format_RGBA8888).copy(); mi = QImage(maps.maskRgba.data(), maps.width, maps.height, maps.width * 4, QImage::Format_RGBA8888).copy(); }
+    else { ni = QImage(2, 2, QImage::Format_RGBA8888); ni.fill(QColor(128, 128, 255, 255)); mi = QImage(2, 2, QImage::Format_RGBA8888); mi.fill(QColor(0, 0, 0, 0)); }
     m_provider->setActiveTextures(a, ni, mi);
-    m_activeWallpaperKey=keyLabel; m_wallpaperName=QFileInfo(fp).baseName();
-    m_isSmoothGlass=isC?maps.isSmoothGlass:false; m_contactY=isC?maps.contactY:0.90; m_hasFloor=isC?maps.hasFloor:false; m_hasCrystalMaps=isC;
+    m_activeWallpaperKey = keyLabel; m_wallpaperName = QFileInfo(fp).baseName();
+    m_isSmoothGlass = isC ? maps.isSmoothGlass : false; m_contactY = isC ? maps.contactY : 0.90; m_hasFloor = isC ? maps.hasFloor : false; m_hasCrystalMaps = isC;
     ++m_wallpaperRevision; emit wallpaperChanged(); return true;
 }
+
 void AppState::copyAiWallpaperPrompt() {
-    const QString pr = QStringLiteral("Studio macro 3D render of [YOUR SUBJECT], sculpted entirely from pure colorless cut diamond and clear optical crystal with sharp high-contrast internal obsidian reflections. Strictly achromatic silver, pure white specular highlights, and deep black refractive shadows (zero colored tint, zero gold, pink, or blue cast). Centered on a solid pitch-black #000000 void resting on a subtle glossy black mirror floor catching faint monochrome reflections directly beneath the base. Crisp studio rim lighting, zero background noise, zero fog, ultra-sharp 4K optical clarity, 16:9 widescreen desktop wallpaper with wide empty pure black margins on the left, right, and top for desktop icons, no text, no watermark.");
+    const QString pr = QStringLiteral("Studio macro 3D render of [YOUR SUBJECT], sculpted entirely from pure colorless cut diamond and clear optical crystal with sharp high-contrast internal obsidian reflections. Strictly achromatic silver, pure white specular highlights, and deep black refractive shadows (zero colored tint). Centered on a solid pitch-black #000000 void resting on a subtle glossy black mirror floor catching faint monochrome reflections directly beneath the base. Crisp studio rim lighting, zero fog, ultra-sharp 4K optical clarity, 16:9 widescreen desktop wallpaper with wide empty pure black margins, no text, no watermark.");
     if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(pr);
-    showToast(isRtl() ? QStringLiteral("پرامپت 4K کریستالی کپی شد! [YOUR SUBJECT] را تغییر بده.") : QStringLiteral("4K Crystal AI Prompt copied!"));
+    showToast(isRtl() ? QStringLiteral("پرامپت 4K کریستالی کپی شد!") : QStringLiteral("4K Crystal AI Prompt copied!"));
 }
-void AppState::showToast(const QString& t) { m_statusToast=t; emit toastChanged(); m_toastTimer.start(); }
+
+void AppState::showToast(const QString& t) { m_statusToast = t; emit toastChanged(); m_toastTimer.start(); }
 void AppState::recordFrameTick() { ++m_frameCounter; }
+
 } // namespace syncframe::core

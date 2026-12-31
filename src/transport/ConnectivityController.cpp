@@ -495,6 +495,10 @@ bool ConnectivityController::runShellSync(const std::string& cmd, std::string& o
 bool ConnectivityController::pushBytesSync(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outErr) {
     return m_transport.pushBytes(data, remotePath, outErr);
 }
+bool ConnectivityController::pushFileStreamSync(const std::string& localPath, const std::string& remotePath,
+                                                const std::function<void(int64_t, int64_t)>& progressCb, std::string& outErr) {
+    return m_transport.pushFileStream(localPath, remotePath, progressCb, outErr);
+}
 bool ConnectivityController::pullBytesSync(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outErr) {
     return m_transport.pullBytes(remotePath, outData, outErr);
 }

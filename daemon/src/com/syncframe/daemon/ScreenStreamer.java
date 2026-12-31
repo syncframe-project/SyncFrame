@@ -12,23 +12,35 @@ import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 
+/**
+ * SyncFrame 2.0 Modern Hardware Video Streamer (Phase 4.5-A)
+ * - Negotiates best hardware codec: AV1 (codecId=3) -> H.265/HEVC (codecId=2) -> H.264 (codecId=1)
+ * - Streams framed `SFV3` 24-byte packets over `localabstract:syncframe_video_v2`
+ * - Uses shared-namespace DisplayControl (services.jar + libandroid_servers.so) & DisplayManagerGlobal
+ */
 public final class ScreenStreamer {
 
     public static final String VIDEO_SOCKET_NAME = "syncframe_video_v2";
+    public static final int CODEC_H264 = 1;
+    public static final int CODEC_HEVC = 2;
+    public static final int CODEC_AV1  = 3;
 
     private volatile boolean streaming = false;
     private Thread acceptThread;
     private int screenWidth = 1080;
     private int screenHeight = 2400;
     private volatile String activeCapturePath = "idle";
+    private volatile String activeCodecLabel = "HEVC";
 
     public int getScreenWidth()  { return screenWidth; }
     public int getScreenHeight() { return screenHeight; }
     public boolean isStreaming() { return streaming; }
     public String getActiveCapturePath() { return activeCapturePath; }
+    public String getActiveCodecLabel()  { return activeCodecLabel; }
 
     public void probePhysicalSize() {
         try {
@@ -54,11 +66,11 @@ public final class ScreenStreamer {
         } catch (Throwable ignored) {}
     }
 
-    public synchronized void startServer(final int maxDim, final int bitrateBps, final int fps, final boolean mtkSafe) {
+    public synchronized void startServer(final int maxDim, final int bitrateBps, final int fps, final EncoderProfiles.CodecCaps caps) {
         if (acceptThread != null && acceptThread.isAlive()) return;
         probePhysicalSize();
         streaming = true;
-        acceptThread = new Thread(() -> runVideoServerLoop(maxDim, bitrateBps, fps, mtkSafe), "SyncFrameVideo");
+        acceptThread = new Thread(() -> runVideoServerLoop(maxDim, bitrateBps, fps, caps), "SyncFrameVideo");
         acceptThread.setDaemon(true);
         acceptThread.start();
     }
@@ -67,11 +79,11 @@ public final class ScreenStreamer {
         streaming = false;
     }
 
-    private void runVideoServerLoop(int maxDim, int bitrateBps, int fps, boolean mtkSafe) {
+    private void runVideoServerLoop(int maxDim, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
         try (LocalServerSocket server = new LocalServerSocket(VIDEO_SOCKET_NAME)) {
             while (streaming) {
                 try (LocalSocket client = server.accept()) {
-                    streamToClient(client, maxDim, bitrateBps, fps, mtkSafe);
+                    streamToClient(client, maxDim, bitrateBps, fps, caps);
                 } catch (Throwable ignored) {}
             }
         } catch (Throwable fatal) {
@@ -79,8 +91,22 @@ public final class ScreenStreamer {
         }
     }
 
-    private static void writeSfv2Packet(DataOutputStream dos, byte[] buf, int len, long ptsUs, int w, int h) throws Exception {
-        dos.writeByte('S'); dos.writeByte('F'); dos.writeByte('V'); dos.writeByte('2');
+    /**
+     * SFV3 24-byte Header:
+     * [0..3]   "SFV3"
+     * [4]      codecId (1=H264, 2=HEVC, 3=AV1)
+     * [5]      flags   (bit0=config, bit1=keyframe)
+     * [6..7]   reserved (0)
+     * [8..11]  payloadLen (BE32)
+     * [12..19] ptsUs (BE64)
+     * [20..21] width (BE16)
+     * [22..23] height (BE16)
+     */
+    private static void writeSfv3Packet(DataOutputStream dos, int codecId, int flags, byte[] buf, int len, long ptsUs, int w, int h) throws Exception {
+        dos.writeByte('S'); dos.writeByte('F'); dos.writeByte('V'); dos.writeByte('3');
+        dos.writeByte(codecId);
+        dos.writeByte(flags);
+        dos.writeShort(0);
         dos.writeInt(len);
         dos.writeLong(ptsUs);
         dos.writeShort(w);
@@ -89,34 +115,57 @@ public final class ScreenStreamer {
         dos.flush();
     }
 
-    private void streamToClient(LocalSocket client, int maxDim, int bitrateBps, int fps, boolean mtkSafe) throws Exception {
+    private void streamToClient(LocalSocket client, int maxDim, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) throws Exception {
         probePhysicalSize();
         int srcW = screenWidth;
         int srcH = screenHeight;
         double scale = Math.min(1.0, (double) maxDim / Math.max(srcW, srcH));
-        int encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), mtkSafe);
-        int encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), mtkSafe);
+        int encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), caps.isMediaTek);
+        int encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), caps.isMediaTek);
 
         DataOutputStream dos = new DataOutputStream(client.getOutputStream());
 
-        // Attempt 1: Native Hardware MediaCodec + DisplayControl (services.jar) / SurfaceControl
-        boolean surfaceWorked = tryMediaCodecSurfaceStream(dos, srcW, srcH, encW, encH, bitrateBps, fps);
-        if (!surfaceWorked && streaming) {
-            // Attempt 2 (Bulletproof Android 14-17 Rescue!): Native platform /system/bin/screenrecord H.264 stream!
+        // Prefer modern hardware codecs: AV1 -> H.265 (HEVC) -> H.264
+        String mime = "video/avc";
+        int codecId = CODEC_H264;
+        if (caps.hasAv1) {
+            mime = "video/av01";
+            codecId = CODEC_AV1;
+            activeCodecLabel = "AV1";
+        } else if (caps.hasHevc) {
+            mime = "video/hevc";
+            codecId = CODEC_HEVC;
+            activeCodecLabel = "H.265/HEVC";
+        } else {
+            activeCodecLabel = "H.264";
+        }
+
+        // Attempt 1: Modern Hardware MediaCodec (AV1 / H.265 / H.264) + DisplayControl / DisplayManagerGlobal
+        boolean worked = tryMediaCodecSurfaceStream(dos, mime, codecId, srcW, srcH, encW, encH, bitrateBps, fps);
+        if (!worked && codecId != CODEC_H264 && streaming) {
+            // Retry hardware MediaCodec with H.264 in case ROM restricts HEVC/AV1 surface encoding
+            activeCodecLabel = "H.264";
+            worked = tryMediaCodecSurfaceStream(dos, "video/avc", CODEC_H264, srcW, srcH, encW, encH, bitrateBps, fps);
+        }
+        if (!worked && streaming) {
+            // Last-resort Android 17 safety fallback
+            activeCodecLabel = "H.264 (Rescue)";
             activeCapturePath = "screenrecord-h264";
             runScreenrecordH264Loop(dos, encW, encH, Math.min(bitrateBps, 6_000_000));
         }
     }
 
-    private boolean tryMediaCodecSurfaceStream(DataOutputStream dos, int srcW, int srcH, int encW, int encH, int bitrateBps, int fps) {
+    private boolean tryMediaCodecSurfaceStream(DataOutputStream dos, String mime, int codecId,
+                                               int srcW, int srcH, int encW, int encH, int bitrateBps, int fps) {
         MediaCodec codec = null;
         Surface inputSurface = null;
+        Object virtualDisplay = null;
         IBinder displayToken = null;
         boolean usedDisplayControl = false;
 
         try {
-            codec = MediaCodec.createEncoderByType("video/avc");
-            MediaFormat fmt = MediaFormat.createVideoFormat("video/avc", encW, encH);
+            codec = MediaCodec.createEncoderByType(mime);
+            MediaFormat fmt = MediaFormat.createVideoFormat(mime, encW, encH);
             fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps);
             fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
             fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -126,29 +175,45 @@ public final class ScreenStreamer {
             inputSurface = codec.createInputSurface();
             codec.start();
 
-            // Try Android 14-17 DisplayControl.createDisplay(String, boolean) from services.jar first
+            // Path A: Android 14-17 DisplayControl.createDisplay (from services.jar + libandroid_servers.so)
             Class<?> dc = DisplayPowerService.loadDisplayControlClass();
             if (dc != null) {
                 try {
-                    displayToken = (IBinder) dc.getMethod("createDisplay", String.class, boolean.class).invoke(null, "SyncFrameMirror", false);
-                    if (displayToken != null) usedDisplayControl = true;
-                } catch (Throwable ignored) {}
+                    displayToken = (IBinder) dc.getMethod("createDisplay", String.class, boolean.class)
+                            .invoke(null, "SyncFrameMirror", false);
+                    if (displayToken != null && bindDisplaySurface(displayToken, inputSurface, srcW, srcH, encW, encH)) {
+                        usedDisplayControl = true;
+                        activeCapturePath = "DisplayControl+" + activeCodecLabel;
+                    } else {
+                        displayToken = null;
+                    }
+                } catch (Throwable ignored) { displayToken = null; }
             }
-            // Fallback to legacy SurfaceControl.createDisplay
+
+            // Path B: Android 14-17 DisplayManagerGlobal.createVirtualDisplay(VirtualDisplayConfig)
             if (displayToken == null) {
+                virtualDisplay = createMirrorViaDisplayManager(encW, encH, inputSurface);
+                if (virtualDisplay != null) {
+                    activeCapturePath = "DisplayManager+" + activeCodecLabel;
+                }
+            }
+
+            // Path C: Legacy SurfaceControl.createDisplay
+            if (displayToken == null && virtualDisplay == null) {
                 try {
                     Class<?> sc = Class.forName("android.view.SurfaceControl");
-                    displayToken = (IBinder) sc.getMethod("createDisplay", String.class, boolean.class).invoke(null, "SyncFrameMirror", false);
-                } catch (Throwable ignored) {}
+                    displayToken = (IBinder) sc.getMethod("createDisplay", String.class, boolean.class)
+                            .invoke(null, "SyncFrameMirror", false);
+                    if (displayToken != null && bindDisplaySurface(displayToken, inputSurface, srcW, srcH, encW, encH)) {
+                        activeCapturePath = "SurfaceControl+" + activeCodecLabel;
+                    } else {
+                        displayToken = null;
+                    }
+                } catch (Throwable ignored) { displayToken = null; }
             }
-            if (displayToken == null) return false;
 
-            // Bind display surface & projection via SurfaceControl.openTransaction (or Transaction)
-            if (!bindDisplaySurface(displayToken, inputSurface, srcW, srcH, encW, encH)) {
-                return false;
-            }
+            if (displayToken == null && virtualDisplay == null) return false;
 
-            activeCapturePath = usedDisplayControl ? "DisplayControl+MediaCodec" : "SurfaceControl+MediaCodec";
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             byte[] copyBuf = new byte[512 * 1024];
             long startMs = System.currentTimeMillis();
@@ -165,17 +230,19 @@ public final class ScreenStreamer {
                                 bb.limit(info.offset + info.size);
                                 if (copyBuf.length < info.size) copyBuf = new byte[info.size];
                                 bb.get(copyBuf, 0, info.size);
-                                writeSfv2Packet(dos, copyBuf, info.size, info.presentationTimeUs, encW, encH);
-                                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                                    producedVideoFrame = true;
-                                }
+
+                                int pktFlags = 0;
+                                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) pktFlags |= 1;
+                                if ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) pktFlags |= 2;
+
+                                writeSfv3Packet(dos, codecId, pktFlags, copyBuf, info.size, info.presentationTimeUs, encW, encH);
+                                if ((pktFlags & 1) == 0) producedVideoFrame = true;
                             }
                         }
                     } finally {
                         codec.releaseOutputBuffer(outIdx, false);
                     }
-                } else if (!producedVideoFrame && (System.currentTimeMillis() - startMs) > 1400L) {
-                    // Surface didn't receive frames on this Android 17 ROM -> switch cleanly to screenrecord H.264!
+                } else if (!producedVideoFrame && (System.currentTimeMillis() - startMs) > 1500L) {
                     return false;
                 }
             }
@@ -183,6 +250,9 @@ public final class ScreenStreamer {
         } catch (Throwable t) {
             return false;
         } finally {
+            if (virtualDisplay != null) {
+                try { virtualDisplay.getClass().getMethod("release").invoke(virtualDisplay); } catch (Throwable ignored) {}
+            }
             if (displayToken != null) {
                 try {
                     if (usedDisplayControl) {
@@ -201,6 +271,40 @@ public final class ScreenStreamer {
                 try { inputSurface.release(); } catch (Throwable ignored) {}
             }
         }
+    }
+
+    private static Object createMirrorViaDisplayManager(int w, int h, Surface surface) {
+        try {
+            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
+            Class<?> cfgCls = Class.forName("android.hardware.display.VirtualDisplayConfig");
+            Class<?> bldCls = Class.forName("android.hardware.display.VirtualDisplayConfig$Builder");
+            Constructor<?> bCtor = bldCls.getConstructor(String.class, int.class, int.class, int.class);
+            Object bld = bCtor.newInstance("SyncFrameMirror", w, h, 240);
+            try { bldCls.getMethod("setSurface", Surface.class).invoke(bld, surface); } catch (Throwable ignored) {}
+            try { bldCls.getMethod("setFlags", int.class).invoke(bld, 17); } catch (Throwable ignored) {}
+            Object cfg = bldCls.getMethod("build").invoke(bld);
+
+            for (Method m : dmgCls.getMethods()) {
+                if (!"createVirtualDisplay".equals(m.getName())) continue;
+                Class<?>[] pt = m.getParameterTypes();
+                int cfgIdx = -1;
+                for (int i = 0; i < pt.length; ++i) {
+                    if (pt[i].isAssignableFrom(cfgCls)) { cfgIdx = i; break; }
+                }
+                if (cfgIdx < 0) continue;
+                Object[] args = new Object[pt.length];
+                args[cfgIdx] = cfg;
+                for (int i = 0; i < pt.length; ++i) {
+                    if (i != cfgIdx && pt[i] == String.class) args[i] = "com.android.shell";
+                }
+                try {
+                    Object vd = m.invoke(dmg, args);
+                    if (vd != null) return vd;
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     private static boolean bindDisplaySurface(IBinder token, Surface surface, int srcW, int srcH, int dstW, int dstH) {
@@ -228,20 +332,17 @@ public final class ScreenStreamer {
             Process proc = null;
             try {
                 proc = new ProcessBuilder(
-                        "screenrecord",
-                        "--output-format=h264",
+                        "screenrecord", "--output-format=h264",
                         "--bit-rate", String.valueOf(bitrateBps),
-                        "--size", encW + "x" + encH,
-                        "-"
+                        "--size", encW + "x" + encH, "-"
                 ).start();
                 InputStream is = proc.getInputStream();
                 int n;
                 while (streaming && (n = is.read(buf)) > 0) {
                     pts += 16666L;
-                    writeSfv2Packet(dos, buf, n, pts, encW, encH);
+                    writeSfv3Packet(dos, CODEC_H264, 0, buf, n, pts, encW, encH);
                 }
             } catch (Exception ioEx) {
-                // Client disconnected or broken pipe -> exit stream cleanly
                 throw ioEx;
             } finally {
                 if (proc != null) {

@@ -5,7 +5,6 @@
 
 #include <QObject>
 #include <QString>
-#include <QTimer>
 #include <QVariantList>
 #include <QWindow>
 
@@ -14,26 +13,22 @@ namespace syncframe::sync {
 class SyncHubController : public QObject {
     Q_OBJECT
 
-    // Native File Explorer (Zero adb.exe!)
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY filesChanged)
     Q_PROPERTY(QVariantList fileEntries READ fileEntries NOTIFY filesChanged)
     Q_PROPERTY(bool isTransferring READ isTransferring NOTIFY transferChanged)
+    Q_PROPERTY(double transferProgress READ transferProgress NOTIFY transferChanged)
     Q_PROPERTY(QString transferStatus READ transferStatus NOTIFY transferChanged)
 
-    // SuperHub Smart Transfer Tray
     Q_PROPERTY(QVariantList superHubItems READ superHubItems NOTIFY superHubChanged)
 
-    // Clipboard Tunnel + SensitiveClipboardGuard + OtpDetector
     Q_PROPERTY(QString clipboardPreview READ clipboardPreview NOTIFY clipboardChanged)
     Q_PROPERTY(bool clipboardIsSensitive READ clipboardIsSensitive NOTIFY clipboardChanged)
     Q_PROPERTY(QString clipboardGuardReason READ clipboardGuardReason NOTIFY clipboardChanged)
     Q_PROPERTY(QString detectedOtp READ detectedOtp NOTIFY otpChanged)
     Q_PROPERTY(QString detectedOtpSource READ detectedOtpSource NOTIFY otpChanged)
 
-    // Notifications Bridge
     Q_PROPERTY(QVariantList notifications READ notifications NOTIFY notificationsChanged)
 
-    // Phone Quick Controls
     Q_PROPERTY(int phoneBrightness READ phoneBrightness WRITE setPhoneBrightness NOTIFY quickControlsChanged)
     Q_PROPERTY(bool phoneWifiOn READ phoneWifiOn NOTIFY quickControlsChanged)
     Q_PROPERTY(bool phoneDndOn READ phoneDndOn NOTIFY quickControlsChanged)
@@ -45,6 +40,7 @@ public:
     QString currentPath() const { return m_currentPath; }
     QVariantList fileEntries() const { return m_fileEntries; }
     bool isTransferring() const { return m_transferring; }
+    double transferProgress() const { return m_transferProgress; }
     QString transferStatus() const { return m_transferStatus; }
 
     QVariantList superHubItems() const { return m_superHubItems; }
@@ -62,26 +58,24 @@ public:
     bool phoneWifiOn() const { return m_wifiOn; }
     bool phoneDndOn() const { return m_dndOn; }
 
-    // File Explorer Actions (Native ADB SYNC)
     Q_INVOKABLE void listPhoneDirectory(const QString& path);
     Q_INVOKABLE void navigateUp();
     Q_INVOKABLE void downloadPhoneFile(const QString& remotePath, const QString& fileName);
     Q_INVOKABLE void uploadFileToCurrentDir();
+    Q_INVOKABLE void uploadLocalFilePath(const QString& localPath);
 
-    // SuperHub Actions
     Q_INVOKABLE void addFileToSuperHub();
+    Q_INVOKABLE void addDroppedUrls(const QVariantList& urls, bool directUploadToCurrentDir = false);
     Q_INVOKABLE void addClipboardTextToSuperHub();
     Q_INVOKABLE void removeSuperHubItem(int index);
     Q_INVOKABLE void clearSuperHub();
     Q_INVOKABLE void sendSuperHubToPhone();
 
-    // Clipboard + OTP Actions
     Q_INVOKABLE void inspectPcClipboard();
     Q_INVOKABLE void pushPcClipboardToPhone();
     Q_INVOKABLE void copyDetectedOtp();
     Q_INVOKABLE void clearSensitiveClipboardNow();
 
-    // Notifications & Quick Controls
     Q_INVOKABLE void refreshNotifications();
     Q_INVOKABLE void togglePhoneWifi();
     Q_INVOKABLE void togglePhoneDnd();
@@ -98,12 +92,15 @@ signals:
     void toastRequested(const QString& msg);
 
 private:
+    void triggerAndroidMediaScan(const std::string& remotePath);
+
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
     QWindow* m_window = nullptr;
 
     QString m_currentPath = QStringLiteral("/sdcard");
     QVariantList m_fileEntries;
     bool m_transferring = false;
+    double m_transferProgress = 0.0;
     QString m_transferStatus;
 
     QVariantList m_superHubItems;

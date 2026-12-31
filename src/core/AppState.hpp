@@ -4,7 +4,9 @@
 #include "../transport/ConfigSyncManifest.hpp"
 #include <QColor>
 #include <QElapsedTimer>
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
 #include <QWindow>
@@ -39,9 +41,11 @@ class AppState : public QObject {
     Q_PROPERTY(int fps READ fps NOTIFY telemetryChanged)
     Q_PROPERTY(QString rhiBackend READ rhiBackend NOTIFY telemetryChanged)
     Q_PROPERTY(QString statusToast READ statusToast NOTIFY toastChanged)
+
 public:
     explicit AppState(WallpaperImageProvider* provider, const QString& appBaseDir, const QString& dataDir, QObject* parent = nullptr);
     void attachWindow(QWindow* window, const QString& rhiName);
+
     QString designMode() const { return m_designMode; }
     bool isLiquidGlass() const { return m_designMode == QStringLiteral("LiquidGlass"); }
     void setDesignMode(const QString& mode);
@@ -52,11 +56,13 @@ public:
     int graphicsModeIndex() const;
     bool reduceMotion() const { return m_graphicsMode == QStringLiteral("Low"); }
     void setGraphicsMode(const QString& mode);
+
     QColor primaryColor() const { return m_primaryColor; }
     QColor secondaryColor() const { return m_secondaryColor; }
     QString primaryHex() const { return m_primaryHex; }
     QString secondaryHex() const { return m_secondaryHex; }
     double hueSeparationDeg() const { return m_hueSeparationDeg; }
+
     QString activeWallpaperKey() const { return m_activeWallpaperKey; }
     QString wallpaperName() const { return m_wallpaperName; }
     int wallpaperRevision() const { return m_wallpaperRevision; }
@@ -64,6 +70,7 @@ public:
     double contactY() const { return m_contactY; }
     bool hasFloor() const { return m_hasFloor; }
     bool hasCrystalMaps() const { return m_hasCrystalMaps; }
+
     double lightIntensity() const { return m_lightIntensity; }
     void setLightIntensity(double v);
     bool lightMotion() const { return m_lightMotion; }
@@ -72,11 +79,15 @@ public:
     void setFloorReflection(bool v);
     double wallpaperDim() const { return m_wallpaperDim; }
     void setWallpaperDim(double v);
+
     double ramUsageMb() const { return m_ramUsageMb; }
     int fps() const { return m_fps; }
     QString rhiBackend() const { return m_rhiBackend; }
     QString statusToast() const { return m_statusToast; }
 
+    Q_INVOKABLE void registerGlassWindow(QWindow* win, bool useAcrylic = true);
+    Q_INVOKABLE void ensureDexWallpapersLoaded();
+    Q_INVOKABLE void releaseDexWallpapers();
     Q_INVOKABLE void toggleDesignMode();
     Q_INVOKABLE void toggleLanguage();
     Q_INVOKABLE void setGraphicsModeByIndex(int index);
@@ -86,18 +97,26 @@ public:
     Q_INVOKABLE void copyAiWallpaperPrompt();
     Q_INVOKABLE void showToast(const QString& text);
     Q_INVOKABLE void recordFrameTick();
+
 signals:
     void designModeChanged(); void languageChanged(); void paletteChanged();
     void wallpaperChanged(); void controlsChanged(); void telemetryChanged(); void toastChanged();
+
 private:
     bool loadWallpaperPath(const QString& filePath, const QString& keyLabel);
     void preloadBuiltInThumbnails();
     QString resolveAssetPath(const QString& relPath) const;
     void saveConfigAsync();
+    void refreshAllWindowBackdrops();
+
     WallpaperImageProvider* m_provider = nullptr;
     QWindow* m_window = nullptr;
+    QList<QPair<QPointer<QWindow>, bool>> m_managedWindows;
     QString m_baseDir, m_configPath;
-    QString m_designMode = QStringLiteral("LiquidGlass"), m_language = QStringLiteral("FA"), m_graphicsMode = QStringLiteral("High");
+    bool m_wallpapersLoaded = false;
+    bool m_thumbsLoaded = false;
+
+    QString m_designMode = QStringLiteral("LiquidGlass"), m_language = QStringLiteral("FA"), m_graphicsMode = QStringLiteral("Balanced");
     QColor m_primaryColor, m_secondaryColor; QString m_primaryHex, m_secondaryHex; double m_hueSeparationDeg = 68.0;
     QString m_activeWallpaperKey = QStringLiteral("rostam"), m_wallpaperName = QStringLiteral("Crystal Rostam 4K");
     int m_wallpaperRevision = 1; bool m_isSmoothGlass = false; double m_contactY = 0.928; bool m_hasFloor = true, m_hasCrystalMaps = true;

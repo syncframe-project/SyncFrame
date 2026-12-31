@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.0.4 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.0.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Pure-C++20 Unit Tests (Phase 0 + Phase 1 + Phase 2 + Phase 3 = 59 tests!)
+# Pure-C++20 Unit Tests (Phase 0 + 1 + 2 + 3 + 4 = 67 tests!)
 add_executable(SyncFramePhase0Tests src/core/MonetColorEngine.cpp src/core/SfwallLoader.cpp tests/test_phase0_core.cpp)
 target_include_directories(SyncFramePhase0Tests PRIVATE src)
 
@@ -28,12 +28,13 @@ add_executable(SyncFramePhase3Tests
 )
 target_include_directories(SyncFramePhase3Tests PRIVATE src)
 
+add_executable(SyncFramePhase4Tests src/sync/ContinuityEngines.cpp tests/test_phase4_continuity.cpp)
+target_include_directories(SyncFramePhase4Tests PRIVATE src)
+
 enable_testing()
 add_test(NAME Phase0CoreTests COMMAND SyncFramePhase0Tests "${CMAKE_SOURCE_DIR}/assets/wallpapers")
 add_test(NAME Phase1TransportTests COMMAND SyncFramePhase1Tests)
 add_test(NAME Phase2DaemonTests COMMAND SyncFramePhase2Tests)
-add_executable(SyncFramePhase4Tests src/sync/ContinuityEngines.cpp tests/test_phase4_continuity.cpp)
-target_include_directories(SyncFramePhase4Tests PRIVATE src)
 add_test(NAME Phase3VideoMagicTests COMMAND SyncFramePhase3Tests)
 add_test(NAME Phase4ContinuityTests COMMAND SyncFramePhase4Tests)
 
@@ -48,19 +49,31 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 S
 find_package(OpenSSL REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 
-# Optional / CI-provided FFmpeg LGPL Win64 shared SDK (Zero scrcpy.exe hardware decoding!)
 set(FFMPEG_ROOT "" CACHE PATH "Path to FFmpeg shared SDK root")
 find_path(FFMPEG_INCLUDE_DIR libavcodec/avcodec.h HINTS "${FFMPEG_ROOT}/include")
 find_library(AVCODEC_LIB  NAMES avcodec  HINTS "${FFMPEG_ROOT}/lib")
 find_library(AVUTIL_LIB   NAMES avutil   HINTS "${FFMPEG_ROOT}/lib")
-find_library(SWSCALE_LIB  NAMES swscale  HINTS "${FFMPEG_ROOT}/lib")
 
 set(SYNCFRAME_QML_FILES
-    qml/Main.qml qml/LauncherHomeView.qml qml/MirrorView.qml qml/WebcamView.qml qml/SyncHubView.qml qml/LuminaTheme.qml qml/LuminaMotion.qml
-    qml/CrystalWallpaperCanvas.qml qml/LuminaSurface.qml qml/LuminaButton.qml qml/LuminaCardButton.qml
-    qml/LuminaSlider.qml qml/SlidingPillToggle.qml qml/StaggeredReveal.qml qml/LuminaMorphSheet.qml
-    qml/DynamicBar.qml qml/LauncherDeck.qml qml/ConnectionHubSheet.qml
-    qml/WallpaperStudioSheet.qml qml/SettingsSheet.qml
+    qml/Main.qml
+    qml/AcrylicShell.qml
+    qml/SettingsWindow.qml
+    qml/MirrorWindow.qml
+    qml/SyncHubWindow.qml
+    qml/WebcamWindow.qml
+    qml/DexWindow.qml
+    qml/LuminaTheme.qml
+    qml/LuminaMotion.qml
+    qml/CrystalWallpaperCanvas.qml
+    qml/LuminaSurface.qml
+    qml/LuminaButton.qml
+    qml/LuminaCardButton.qml
+    qml/LuminaSlider.qml
+    qml/SlidingPillToggle.qml
+    qml/StaggeredReveal.qml
+    qml/LuminaMorphSheet.qml
+    qml/DynamicBar.qml
+    qml/WallpaperStudioSheet.qml
 )
 foreach(qml_file ${SYNCFRAME_QML_FILES})
     get_filename_component(qml_name "${qml_file}" NAME)
@@ -105,19 +118,26 @@ endif()
 qt_add_executable(SyncFrameCore ${CORE_SOURCES})
 qt_add_qml_module(SyncFrameCore URI SyncFrame VERSION 2.0 QML_FILES ${SYNCFRAME_QML_FILES})
 qt_add_shaders(SyncFrameCore "syncframe_shaders" PREFIX "/shaders" BASE "shaders"
-    FILES shaders/crystal_monet.frag shaders/liquid_glass.frag shaders/lumina_pill.frag shaders/backdrop_blur.frag)
+    FILES
+        shaders/crystal_monet.frag
+        shaders/liquid_glass.frag
+        shaders/lumina_pill.frag
+        shaders/backdrop_blur.frag
+        shaders/video_yuv.vert
+        shaders/video_yuv.frag
+)
 
 set_target_properties(SyncFrameCore PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
 target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_OPENSSL=1)
 target_link_libraries(SyncFrameCore PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick Qt6::QuickControls2 OpenSSL::SSL OpenSSL::Crypto)
 
-if(FFMPEG_INCLUDE_DIR AND AVCODEC_LIB AND AVUTIL_LIB AND SWSCALE_LIB)
-    message(STATUS "SyncFrame 2.0: Linking FFmpeg LGPL SDK from ${FFMPEG_INCLUDE_DIR}")
+if(FFMPEG_INCLUDE_DIR AND AVCODEC_LIB AND AVUTIL_LIB)
+    message(STATUS "SyncFrame 2.0: Linking FFmpeg LGPL SDK (Zero sws_scale — GPU YUV Shader!) from ${FFMPEG_INCLUDE_DIR}")
     target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_FFMPEG=1)
     target_include_directories(SyncFrameCore PRIVATE "${FFMPEG_INCLUDE_DIR}")
-    target_link_libraries(SyncFrameCore PRIVATE "${AVCODEC_LIB}" "${AVUTIL_LIB}" "${SWSCALE_LIB}")
+    target_link_libraries(SyncFrameCore PRIVATE "${AVCODEC_LIB}" "${AVUTIL_LIB}")
 else()
-    message(FATAL_ERROR "FFmpeg SDK (libavcodec, libavutil, libswscale) is required for Phase 3! Pass -DFFMPEG_ROOT=...")
+    message(FATAL_ERROR "FFmpeg SDK (libavcodec, libavutil) is required! Pass -DFFMPEG_ROOT=...")
 endif()
 
 if(WIN32)

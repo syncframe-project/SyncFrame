@@ -5,7 +5,6 @@
 #include "../input/MagicHomographySolver.hpp"
 #include "../transport/ConnectivityController.hpp"
 
-#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QUdpSocket>
@@ -19,6 +18,7 @@ class MirrorController : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(bool isStreaming READ isStreaming NOTIFY mirrorChanged)
+    Q_PROPERTY(QString activeTargetChannel READ activeTargetChannel NOTIFY mirrorChanged)
     Q_PROPERTY(QString mirrorStatus READ mirrorStatus NOTIFY mirrorChanged)
     Q_PROPERTY(QString decoderBackend READ decoderBackend NOTIFY mirrorChanged)
     Q_PROPERTY(int streamFps READ streamFps NOTIFY statsChanged)
@@ -26,7 +26,6 @@ class MirrorController : public QObject {
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY statsChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
 
-    // Exclusive Features: Magic Input (Homography + MagicUDP) & 120Hz Laser Pointer
     Q_PROPERTY(bool magicInputActive READ magicInputActive NOTIFY exclusiveChanged)
     Q_PROPERTY(bool magicCalibrated READ magicCalibrated NOTIFY exclusiveChanged)
     Q_PROPERTY(int magicUdpPort READ magicUdpPort CONSTANT)
@@ -39,6 +38,7 @@ public:
     ~MirrorController() override;
 
     bool isStreaming() const { return m_streaming.load(); }
+    QString activeTargetChannel() const { return m_targetChannel; }
     QString mirrorStatus() const { return m_mirrorStatus; }
     QString decoderBackend() const { return m_decoderBackend; }
     int streamFps() const { return m_streamFps; }
@@ -54,7 +54,7 @@ public:
     double laserNormX() const { return m_laserX; }
     double laserNormY() const { return m_laserY; }
 
-    Q_INVOKABLE void startMirror();
+    Q_INVOKABLE void startMirror(const QString& targetChannel = QStringLiteral("mirror"));
     Q_INVOKABLE void stopMirror();
     Q_INVOKABLE void rotateDisplay();
     Q_INVOKABLE void sendKey(int androidKeyCode);
@@ -80,7 +80,7 @@ private slots:
     void onMagicUdpPacket();
 
 private:
-    void enqueueControlCommand(const std::string& cmd);
+    void enqueueControlCommand(const std::string& cmd, bool coalesceMove = false);
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
     std::atomic<bool> m_streaming{false};
@@ -88,8 +88,9 @@ private:
     std::mutex m_cmdMutex;
     std::deque<std::string> m_cmdQueue;
 
-    QString m_mirrorStatus = QStringLiteral("Ready (Zero scrcpy.exe GPU Mirror)");
-    QString m_decoderBackend = QStringLiteral("FFmpeg D3D11VA");
+    QString m_targetChannel = QStringLiteral("mirror");
+    QString m_mirrorStatus = QStringLiteral("Ready (H.265/AV1 GPU Mirror)");
+    QString m_decoderBackend = QStringLiteral("FFmpeg HEVC/AV1 GPU");
     int m_streamFps = 0;
     int m_rotTurns = 0;
     int m_videoW = 1080;

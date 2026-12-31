@@ -6,7 +6,15 @@
 
 namespace syncframe::video {
 
+enum class VideoCodecId : uint8_t {
+    H264 = 1,
+    Hevc = 2,
+    Av1  = 3
+};
+
 struct VideoAccessUnit {
+    VideoCodecId codec = VideoCodecId::Hevc;
+    uint8_t flags = 0; // bit0=config, bit1=keyframe
     uint64_t ptsUs = 0;
     uint16_t width = 0;
     uint16_t height = 0;
@@ -15,7 +23,7 @@ struct VideoAccessUnit {
 
 class VideoStreamFraming {
 public:
-    static constexpr size_t kHeaderSize = 20;
+    static constexpr size_t kHeaderSize = 24; // SFV3 24-byte header
     static constexpr uint32_t kMaxNalSize = 8 * 1024 * 1024;
 
     static std::vector<uint8_t> encodeUnit(const VideoAccessUnit& unit);
@@ -41,7 +49,6 @@ struct MappedPoint {
 
 class TouchMapper {
 public:
-    // Maps a mouse position inside a letterboxed/pillarboxed video viewport to normalized [0..1] phone coordinates
     static MappedPoint mapViewportToNormalized(double mouseX, double mouseY,
                                                double viewW, double viewH,
                                                double videoW, double videoH,

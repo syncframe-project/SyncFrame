@@ -37,6 +37,9 @@ public:
     bool runShellCommand(const std::string& cmd, std::string& outOutput, std::string& outError);
     bool enableTcpIp5555(std::string& outReply, std::string& outError);
     bool pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError, uint32_t posixMode = 33188u);
+    bool pushFileStream(const std::string& localPath, const std::string& remotePath,
+                        const std::function<void(int64_t, int64_t)>& progressCb,
+                        std::string& outError, uint32_t posixMode = 33188u);
     bool pullBytes(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outError);
     bool sendLocalAbstractRequest(const std::string& socketName, const std::string& requestLine, std::string& outResponseLine, std::string& outError);
 

@@ -131,6 +131,8 @@ jobs:
 
           $launcher = Get-ChildItem -Path build -Recurse -Filter "SyncFrame.exe" | Select-Object -First 1
           $core     = Get-ChildItem -Path build -Recurse -Filter "SyncFrameCore.exe" | Select-Object -First 1
+          if (-not $launcher) { throw "SyncFrame.exe was not produced by CMake build!" }
+          if (-not $core)     { throw "SyncFrameCore.exe was not produced by CMake build!" }
           Copy-Item $launcher.FullName -Destination (Join-Path $dist "SyncFrame.exe") -Force
           Copy-Item $core.FullName     -Destination (Join-Path $runtime "SyncFrameCore.exe") -Force
           Copy-Item "assets"           -Destination (Join-Path $dist "assets") -Recurse -Force

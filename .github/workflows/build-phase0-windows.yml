@@ -2,49 +2,77 @@ name: Build SyncFrame 2.0 (Phase 0 Windows)
 
 on:
   push:
-    branches: [ main, master, v2* ]
-  pull_request:
+    branches: [ "v2-phase0" ]
   workflow_dispatch:
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Qt 6.8 (MSVC 2022 + ShaderTools)
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Qt 6.8 + Shader Tools
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.1'
+          version: '6.8.3'
           host: 'windows'
           target: 'desktop'
           arch: 'win64_msvc2022_64'
           modules: 'qtshadertools'
 
-      - name: Configure CMake (MSVC 2022)
+      - name: Configure with CMake (Ninja + MSVC)
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="${{ env.Qt6_DIR }}"
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+          $qtPrefix = $env:Qt6_DIR
+          if ([string]::IsNullOrWhiteSpace($qtPrefix)) {
+            $qtPrefix = $env:QT_ROOT_DIR
+          }
+          Write-Host "Using Qt prefix: $qtPrefix"
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qtPrefix"
 
-      - name: Build Release & Unit Tests
+      - name: Build SyncFrame 2.0 (Phase 0)
+        run: cmake --build build --parallel
+
+      - name: Run Phase 0 C++20 Unit Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package Portable Win64 Artifact
         run: |
-          cmake --build build --config Release --parallel
+          $dist = "dist\SyncFrame_v2_Phase0"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
-      - name: Run C++20 Phase 0 Unit Tests
-        run: |
-          ctest --test-dir build -C Release --output-on-failure
+          $exe = Get-ChildItem -Path build -Recurse -Filter "SyncFrame*.exe" |
+                 Where-Object { $_.Name -notlike "*test*" } |
+                 Select-Object -First 1
+          if (-not $exe) { throw "SyncFrame executable not found in build directory." }
 
-      - name: Package Portable Phase 0 Build
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path dist\SyncFrame2_Phase0 -Force | Out-Null
-          Copy-Item build\Release\SyncFrame.exe dist\SyncFrame2_Phase0\ -Force
-          Copy-Item assets dist\SyncFrame2_Phase0\assets -Recurse -Force
-          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --qmldir qml dist\SyncFrame2_Phase0\SyncFrame.exe
-          Compress-Archive -Path dist\SyncFrame2_Phase0\* -DestinationPath dist\SyncFrame_v2_Phase0_Win64.zip -Force
+          Copy-Item $exe.FullName -Destination $dist
+          if (Test-Path "assets") {
+            Copy-Item "assets" -Destination "$dist\assets" -Recurse -Force
+          }
 
-      - name: Upload Windows Phase 0 Portable Artifact
+          $windeployqt = (Get-Command windeployqt.exe -ErrorAction SilentlyContinue).Source
+          if (-not $windeployqt) {
+            $windeployqt = Join-Path $env:Qt6_DIR "bin\windeployqt.exe"
+          }
+          & $windeployqt --release --no-translations --qmldir qml (Join-Path $dist $exe.Name)
+
+          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase0_Win64.zip" -Force
+
+      - name: Upload Windows Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SyncFrame_v2_Phase0_Win64
-          path: dist/SyncFrame_v2_Phase0_Win64.zip
+          path: SyncFrame_v2_Phase0_Win64.zip

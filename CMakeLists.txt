@@ -72,7 +72,7 @@ endif()
 qt_add_executable(SyncFrameCore ${CORE_SOURCES})
 qt_add_qml_module(SyncFrameCore URI SyncFrame VERSION 2.0 QML_FILES ${SYNCFRAME_QML_FILES})
 qt_add_shaders(SyncFrameCore "syncframe_shaders" PREFIX "/shaders" BASE "shaders"
-    FILES shaders/crystal_monet.frag shaders/liquid_glass.frag shaders/lumina_pill.frag)
+    FILES shaders/crystal_monet.frag shaders/liquid_glass.frag shaders/lumina_pill.frag shaders/backdrop_blur.frag)
 
 set_target_properties(SyncFrameCore PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
 target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_OPENSSL=1)

@@ -32,26 +32,26 @@ void main() {
     float shapeAlpha = 1.0 - smoothstep(-0.75, 0.75, dist);
     if (shapeAlpha < 0.002) { fragColor = vec4(0.0); return; }
 
-    float hover = clamp(uMouseInfo.z, 0.0, 1.0);
-    float pressed = clamp(uMouseInfo.w, 0.0, 1.0);
-    float active = clamp(uRippleInfo.w, 0.0, 1.0);
+    float hoverAmt = clamp(uMouseInfo.z, 0.0, 1.0);
+    float pressAmt = clamp(uMouseInfo.w, 0.0, 1.0);
+    float isActive = clamp(uRippleInfo.w, 0.0, 1.0);
 
     vec3 pCol = uPrimaryColor.rgb;
     vec3 sCol = uSecondaryColor.rgb;
     vec3 gradCol = mix(pCol, sCol, clamp(qt_TexCoord0.x, 0.0, 1.0));
 
-    vec3 baseCol = mix(vec3(1.0), gradCol, active * 0.85);
-    float baseAlpha = mix(0.055, (uIsGlass > 0.5 ? 0.28 : 0.34), active);
+    vec3 baseCol = mix(vec3(1.0), gradCol, isActive * 0.85);
+    float baseAlpha = mix(0.055, (uIsGlass > 0.5 ? 0.28 : 0.34), isActive);
 
     vec2 mousePx = (uMouseInfo.xy - 0.5) * size;
     float aspectDist = length((px - mousePx) / max(vec2(size.y * 1.15), vec2(24.0)));
-    float cursorLight = exp(-aspectDist * aspectDist * 2.15) * hover;
-    float topSheen = clamp(1.0 - qt_TexCoord0.y * 1.75, 0.0, 1.0) * (uIsGlass > 0.5 ? 0.14 : 0.04);
+    float cursorLight = exp(-aspectDist * aspectDist * 2.15) * hoverAmt;
+    float topSheen = clamp(1.0 - qt_TexCoord0.y * 1.75, 0.0, 1.0) * (uIsGlass > 0.5 ? 0.12 : 0.04);
 
-    float borderBand = smoothstep(-1.7, -0.35, dist) * shapeAlpha;
-    float cursorRim = exp(-aspectDist * aspectDist * 1.35) * hover;
-    float borderStrength = mix(0.14, 0.82, active) + cursorRim * 0.85 + pressed * 0.25;
-    vec3 borderCol = mix(vec3(0.86, 0.92, 1.0), gradCol, clamp(active * 0.75 + cursorRim * 0.65, 0.0, 1.0));
+    float borderBand = smoothstep(-1.6, -0.30, dist) * shapeAlpha;
+    float cursorRim = exp(-aspectDist * aspectDist * 1.35) * hoverAmt;
+    float borderStrength = mix(0.14, 0.78, isActive) + cursorRim * 0.82 + pressAmt * 0.24;
+    vec3 borderCol = mix(vec3(0.86, 0.92, 1.0), gradCol, clamp(isActive * 0.72 + cursorRim * 0.65, 0.0, 1.0));
 
     float rp = clamp(uRippleInfo.z, 0.0, 1.0);
     float rippleGlow = 0.0;
@@ -62,11 +62,11 @@ void main() {
     }
 
     vec3 col = baseCol * baseAlpha;
-    col += mix(gradCol, vec3(1.0), 0.28) * cursorLight * (0.24 + 0.14 * pressed);
-    col += vec3(1.0) * topSheen * (0.6 + 0.4 * hover);
+    col += mix(gradCol, vec3(1.0), 0.28) * cursorLight * (0.24 + 0.14 * pressAmt);
+    col += vec3(1.0) * topSheen * (0.6 + 0.4 * hoverAmt);
     col += mix(pCol, vec3(1.0), 0.45) * rippleGlow;
     col += borderCol * borderBand * borderStrength;
 
-    float finalAlpha = clamp(baseAlpha + cursorLight * 0.24 + borderBand * borderStrength * 0.65 + rippleGlow * 0.5 + topSheen * 0.4, 0.0, 0.96) * shapeAlpha;
+    float finalAlpha = clamp(baseAlpha + cursorLight * 0.24 + borderBand * borderStrength * 0.62 + rippleGlow * 0.5 + topSheen * 0.35, 0.0, 0.96) * shapeAlpha;
     fragColor = vec4(clamp(col, 0.0, 1.0) * shapeAlpha, finalAlpha) * qt_Opacity;
 }

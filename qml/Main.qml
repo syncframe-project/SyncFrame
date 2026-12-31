@@ -25,21 +25,63 @@ Window {
 
         CrystalWallpaperCanvas { id: wallpaperCanvas; anchors.fill: parent }
 
-        // SINGLE Shared Half-Res Backdrop Texture for ALL Liquid Glass panels
+        // SINGLE Shared Dual-Pass Gaussian Blur Pipeline at 1/4 resolution (~0.9 MB total VRAM, ~48px creamy Frosty Glass!)
+        readonly property int blurW: Math.max(64, Math.round(rootLayout.width * 0.25))
+        readonly property int blurH: Math.max(36, Math.round(rootLayout.height * 0.25))
+
+        function refreshFrostedBackdrop() {
+            rawGlassBackdrop.scheduleUpdate();
+            blurHSrc.scheduleUpdate();
+            sharedGlassBackdrop.scheduleUpdate();
+        }
+
         ShaderEffectSource {
-            id: sharedGlassBackdrop
+            id: rawGlassBackdrop
             sourceItem: wallpaperCanvas; hideSource: false; visible: false; smooth: true
             live: appState.isLiquidGlass && appState.graphicsMode === "High"
-            textureSize: Qt.size(Math.max(2, Math.round(rootLayout.width * 0.5)), Math.max(2, Math.round(rootLayout.height * 0.5)))
+            textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH)
         }
-        Timer { interval: 33; repeat: true; running: appState.isLiquidGlass && appState.graphicsMode === "Balanced"; onTriggered: sharedGlassBackdrop.scheduleUpdate() }
+        ShaderEffect {
+            id: blurPassH
+            width: rootLayout.blurW; height: rootLayout.blurH
+            property var srcTex: rawGlassBackdrop
+            property real uPad0: 0.0
+            property vector2d uTexelStep: Qt.vector2d(2.35 / Math.max(64, rootLayout.blurW), 0.0)
+            fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb"
+        }
+        ShaderEffectSource {
+            id: blurHSrc
+            sourceItem: blurPassH; hideSource: true; visible: false; smooth: true
+            live: appState.isLiquidGlass
+            textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH)
+        }
+        ShaderEffect {
+            id: blurPassV
+            width: rootLayout.blurW; height: rootLayout.blurH
+            property var srcTex: blurHSrc
+            property real uPad0: 0.0
+            property vector2d uTexelStep: Qt.vector2d(0.0, 2.35 / Math.max(36, rootLayout.blurH))
+            fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb"
+        }
+        ShaderEffectSource {
+            id: sharedGlassBackdrop
+            sourceItem: blurPassV; hideSource: true; visible: false; smooth: true
+            live: appState.isLiquidGlass
+            textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH)
+        }
+        Timer {
+            interval: 33; repeat: true
+            running: appState.isLiquidGlass && appState.graphicsMode === "Balanced"
+            onTriggered: rootLayout.refreshFrostedBackdrop()
+        }
         Connections {
             target: appState
-            function onWallpaperChanged() { Qt.callLater(function() { sharedGlassBackdrop.scheduleUpdate(); }); }
-            function onPaletteChanged()   { Qt.callLater(function() { sharedGlassBackdrop.scheduleUpdate(); }); }
-            function onDesignModeChanged(){ Qt.callLater(function() { sharedGlassBackdrop.scheduleUpdate(); }); }
-            function onControlsChanged()  { Qt.callLater(function() { sharedGlassBackdrop.scheduleUpdate(); }); }
+            function onWallpaperChanged() { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
+            function onPaletteChanged()   { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
+            function onDesignModeChanged(){ Qt.callLater(rootLayout.refreshFrostedBackdrop); }
+            function onControlsChanged()  { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
         }
+        Component.onCompleted: Qt.callLater(rootLayout.refreshFrostedBackdrop)
 
         MouseArea { anchors.fill: parent; enabled: win.openSheet.length > 0; onClicked: win.openSheet = "" }
 

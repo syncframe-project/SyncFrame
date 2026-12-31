@@ -9,7 +9,6 @@ QtObject {
     readonly property color primary: appState.primaryColor
     readonly property color secondary: appState.secondaryColor
 
-    // Surface & Container tokens adapt seamlessly between Liquid Glass and Material 3 Expressive
     readonly property color surfaceTint: isLiquidGlass
         ? Qt.rgba(0.055, 0.062, 0.095, 0.56)
         : Qt.tint(Qt.rgba(0.095, 0.098, 0.125, 0.96), Qt.rgba(primary.r, primary.g, primary.b, 0.11))

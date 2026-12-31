@@ -6,11 +6,17 @@ Item {
 
     required property Item backdropTarget
     required property var theme
+    required property var motion
     property string activeSheet: ""
     signal toggleSheet(string name)
 
     implicitHeight: 54
-    implicitWidth: Math.min(parent ? parent.width - 36 : 960, barRow.implicitWidth + 28)
+    implicitWidth: Math.min(parent ? parent.width - 36 : 980, barRow.implicitWidth + 28)
+
+    Behavior on implicitWidth {
+        enabled: !root.motion.reduced
+        SpringAnimation { spring: root.motion.jellySpring; damping: root.motion.jellyDamping; mass: 0.62 }
+    }
 
     LuminaSurface {
         anchors.fill: parent
@@ -27,7 +33,7 @@ Item {
         anchors.rightMargin: 14
         spacing: 8
 
-        // Live Monet dual-tone orb indicator
+        // Live Monet dual-tone orb indicator with gentle breathing pulse
         Rectangle {
             Layout.preferredWidth: 12
             Layout.preferredHeight: 12
@@ -36,6 +42,12 @@ Item {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: appState.primaryColor }
                 GradientStop { position: 1.0; color: appState.secondaryColor }
+            }
+            SequentialAnimation on scale {
+                running: appState.lightMotion && !appState.reduceMotion
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.92; to: 1.12; duration: 1400; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 1.12; to: 0.92; duration: 1400; easing.type: Easing.InOutSine }
             }
         }
 
@@ -67,6 +79,7 @@ Item {
 
         LuminaButton {
             theme: root.theme
+            motion: root.motion
             compact: true
             iconGlyph: "✦"
             text: appState.isRtl ? "استودیوی والپیپر" : "Wallpaper Studio"
@@ -76,6 +89,7 @@ Item {
 
         LuminaButton {
             theme: root.theme
+            motion: root.motion
             compact: true
             iconGlyph: "◈"
             text: appState.isLiquidGlass
@@ -87,6 +101,7 @@ Item {
 
         LuminaButton {
             theme: root.theme
+            motion: root.motion
             compact: true
             text: appState.isRtl ? "FA" : "EN"
             onClicked: appState.toggleLanguage()
@@ -94,6 +109,7 @@ Item {
 
         LuminaButton {
             theme: root.theme
+            motion: root.motion
             compact: true
             iconGlyph: "⚙"
             text: appState.isRtl ? "تنظیمات" : "Settings"

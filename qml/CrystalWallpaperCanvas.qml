@@ -5,16 +5,21 @@ Item {
     clip: true
 
     property real phase: 0.65
+    property color animPrimary: appState.primaryColor
+    property color animSecondary: appState.secondaryColor
+
+    Behavior on animPrimary { ColorAnimation { duration: appState.reduceMotion ? 1 : 420; easing.type: Easing.OutCubic } }
+    Behavior on animSecondary { ColorAnimation { duration: appState.reduceMotion ? 1 : 420; easing.type: Easing.OutCubic } }
 
     NumberAnimation on phase {
         from: 0.0
         to: Math.PI * 2.0
         duration: 15000
         loops: Animation.Infinite
-        running: appState.lightMotion
+        running: appState.lightMotion && !appState.reduceMotion
     }
 
-    // Offscreen texture sources matched 1:1 to viewport PreserveAspectCrop
+    // Source images MUST remain visible:true while ShaderEffectSource.hideSource:true hides them cleanly on GPU!
     Image {
         id: albedoImg
         anchors.fill: parent
@@ -23,7 +28,6 @@ Item {
         smooth: true
         mipmap: true
         cache: false
-        visible: false
     }
 
     Image {
@@ -34,7 +38,6 @@ Item {
         smooth: true
         mipmap: true
         cache: false
-        visible: false
     }
 
     Image {
@@ -45,7 +48,6 @@ Item {
         smooth: true
         mipmap: true
         cache: false
-        visible: false
     }
 
     ShaderEffectSource {
@@ -75,7 +77,6 @@ Item {
         mipmap: true
     }
 
-    // Pure pitch-black obsidian backdrop
     Rectangle {
         anchors.fill: parent
         color: "#000000"
@@ -92,8 +93,8 @@ Item {
         property real uPhase: root.phase
         property real uIntensity: appState.lightIntensity
         property real uIsSmooth: appState.isSmoothGlass ? 1.0 : 0.0
-        property color uPrimaryColor: appState.primaryColor
-        property color uSecondaryColor: appState.secondaryColor
+        property color uPrimaryColor: root.animPrimary
+        property color uSecondaryColor: root.animSecondary
         property real uContactY: appState.contactY
         property real uHasFloor: appState.hasFloor ? 1.0 : 0.0
         property real uFloorEnabled: appState.floorReflection ? 1.0 : 0.0

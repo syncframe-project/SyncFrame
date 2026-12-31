@@ -57,6 +57,11 @@ Item {
         property real uGlassMode: root.theme.isLiquidGlass ? 1.0 : 0.0
         property real uPad: 0.0
 
+        Behavior on uTintColor { ColorAnimation { duration: appState.reduceMotion ? 1 : 240; easing.type: Easing.OutCubic } }
+        Behavior on uAccentColor { ColorAnimation { duration: appState.reduceMotion ? 1 : 240; easing.type: Easing.OutCubic } }
+        Behavior on uGlassMode { NumberAnimation { duration: appState.reduceMotion ? 1 : 240; easing.type: Easing.OutCubic } }
+        Behavior on uRadius { NumberAnimation { duration: appState.reduceMotion ? 1 : 220; easing.type: Easing.OutCubic } }
+
         fragmentShader: "qrc:/shaders/liquid_glass.frag.qsb"
     }
 }

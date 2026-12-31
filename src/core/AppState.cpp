@@ -8,12 +8,12 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <algorithm>
+#include <cmath>
 
 namespace syncframe::core {
 
 AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, QObject* parent)
     : QObject(parent), m_provider(provider), m_baseDir(appBaseDir) {
-    // Signature Monet Magenta + Electric Violet launch palette
     applyMonetSeed(QStringLiteral("#F72585"), QStringLiteral("#7209B7"));
 
     preloadBuiltInThumbnails();
@@ -68,6 +68,12 @@ void AppState::setLanguage(const QString& lang) {
     emit languageChanged();
 }
 
+void AppState::setReduceMotion(bool v) {
+    if (m_reduceMotion == v) return;
+    m_reduceMotion = v;
+    emit controlsChanged();
+}
+
 void AppState::setLightIntensity(double v) {
     double clamped = std::clamp(v, 0.0, 1.5);
     if (std::abs(m_lightIntensity - clamped) < 0.005) return;
@@ -116,13 +122,16 @@ void AppState::applyMonetSeed(const QString& primaryHex, const QString& secondar
 }
 
 QString AppState::resolveAssetPath(const QString& relPath) const {
-    QString p1 = QDir(m_baseDir).filePath(relPath);
-    if (QFileInfo::exists(p1)) return p1;
-    QString p2 = QDir(m_baseDir).filePath(QStringLiteral("../") + relPath);
-    if (QFileInfo::exists(p2)) return p2;
-    QString p3 = QDir::current().filePath(relPath);
-    if (QFileInfo::exists(p3)) return p3;
-    return p1;
+    const QStringList candidates = {
+        QDir(m_baseDir).filePath(relPath),
+        QDir(m_baseDir).filePath(QStringLiteral("../") + relPath),
+        QDir(m_baseDir).filePath(QStringLiteral("../../") + relPath),
+        QDir::current().filePath(relPath)
+    };
+    for (const QString& c : candidates) {
+        if (QFileInfo::exists(c)) return c;
+    }
+    return candidates.first();
 }
 
 void AppState::preloadBuiltInThumbnails() {
@@ -199,7 +208,6 @@ bool AppState::loadWallpaperPath(const QString& filePath, const QString& keyLabe
         return true;
     }
 
-    // Standard PNG / JPG / WebP custom image -> auto-generate 3D normal & optical mask!
     QImage src(filePath);
     if (src.isNull()) return false;
 

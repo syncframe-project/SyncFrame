@@ -15,11 +15,12 @@ namespace syncframe::core {
 class AppState : public QObject {
     Q_OBJECT
 
-    // Lumina Frame 2.0 Design System Properties
+    // Lumina Frame 2.0 & Motion 2.0 Properties
     Q_PROPERTY(QString designMode READ designMode WRITE setDesignMode NOTIFY designModeChanged)
     Q_PROPERTY(bool isLiquidGlass READ isLiquidGlass NOTIFY designModeChanged)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(bool isRtl READ isRtl NOTIFY languageChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY controlsChanged)
 
     // Monet Dual-Tone Chromatic Sync Properties
     Q_PROPERTY(QColor primaryColor READ primaryColor NOTIFY paletteChanged)
@@ -43,7 +44,7 @@ class AppState : public QObject {
     Q_PROPERTY(bool floorReflection READ floorReflection WRITE setFloorReflection NOTIFY controlsChanged)
     Q_PROPERTY(double wallpaperDim READ wallpaperDim WRITE setWallpaperDim NOTIFY controlsChanged)
 
-    // Live Hardware Telemetry (Phase 0 Exit Criteria Verification!)
+    // Live Hardware Telemetry (Phase 0 Exit Criteria Verification)
     Q_PROPERTY(double ramUsageMb READ ramUsageMb NOTIFY telemetryChanged)
     Q_PROPERTY(int fps READ fps NOTIFY telemetryChanged)
     Q_PROPERTY(QString rhiBackend READ rhiBackend NOTIFY telemetryChanged)
@@ -61,6 +62,9 @@ public:
     QString language() const { return m_language; }
     bool isRtl() const { return m_language == QStringLiteral("FA"); }
     void setLanguage(const QString& lang);
+
+    bool reduceMotion() const { return m_reduceMotion; }
+    void setReduceMotion(bool v);
 
     QColor primaryColor() const { return m_primaryColor; }
     QColor secondaryColor() const { return m_secondaryColor; }
@@ -119,6 +123,7 @@ private:
 
     QString m_designMode = QStringLiteral("LiquidGlass");
     QString m_language = QStringLiteral("FA");
+    bool m_reduceMotion = false;
 
     QColor m_primaryColor;
     QColor m_secondaryColor;

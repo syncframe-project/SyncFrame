@@ -2,27 +2,16 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Item {
+LuminaMorphSheet {
     id: root
 
-    required property Item backdropTarget
-    required property var theme
     signal closeRequested()
 
-    width: 446
-    height: Math.min(parent ? parent.height - 130 : 560, studioCol.implicitHeight + 30)
-
-    LuminaSurface {
-        anchors.fill: parent
-        backdropTarget: root.backdropTarget
-        theme: root.theme
-        radius: root.theme.cornerCard
-        accentColor: root.theme.primary
-    }
+    targetWidth: 452
+    targetHeight: Math.min(parent ? parent.height - 130 : 570, studioCol.implicitHeight + 32)
 
     Flickable {
         anchors.fill: parent
-        anchors.margins: 15
         contentHeight: studioCol.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -55,13 +44,14 @@ Item {
                 }
                 LuminaButton {
                     theme: root.theme
+                    motion: root.motion
                     compact: true
                     text: "✕"
                     onClicked: root.closeRequested()
                 }
             }
 
-            // 2x2 Grid of 4 Flagship 4K .sfwall Wallpapers
+            // 2x2 Grid of 4 Flagship 4K .sfwall Wallpapers with Staggered Reveal
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
@@ -76,57 +66,75 @@ Item {
                         { key: "logo",   fa: "لوگوی SyncFrame",  en: "SyncFrame Glass"   }
                     ]
 
-                    delegate: Rectangle {
+                    delegate: StaggeredReveal {
                         required property var modelData
+                        required property int index
+                        motion: root.motion
+                        active: root.open
+                        orderIndex: index + 1
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 98
+
                         property bool isActive: appState.activeWallpaperKey === modelData.key
 
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 96
-                        radius: 14
-                        color: isActive ? root.theme.primaryContainer : Qt.rgba(1, 1, 1, 0.05)
-                        border.width: isActive ? 1.5 : 1.0
-                        border.color: isActive ? root.theme.primary : Qt.rgba(1, 1, 1, 0.14)
-
-                        scale: wpMa.pressed ? 0.96 : (wpMa.containsMouse ? 1.02 : 1.0)
-                        Behavior on scale { SpringAnimation { spring: 7.0; damping: 0.45 } }
-
-                        ColumnLayout {
+                        Rectangle {
+                            id: wpCard
                             anchors.fill: parent
-                            anchors.margins: 6
-                            spacing: 4
+                            radius: 14
+                            color: isActive ? root.theme.primaryContainer : Qt.rgba(1, 1, 1, 0.05)
+                            border.width: isActive ? 1.5 : 1.0
+                            border.color: isActive ? root.theme.primary : Qt.rgba(1, 1, 1, 0.14)
 
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                radius: 10
-                                color: "#000000"
-                                clip: true
+                            Behavior on color { ColorAnimation { duration: root.motion.opticalColorMs } }
+                            Behavior on border.color { ColorAnimation { duration: root.motion.opticalColorMs } }
 
-                                Image {
-                                    anchors.fill: parent
-                                    source: "image://sfwall/thumb_" + modelData.key
-                                    fillMode: Image.PreserveAspectCrop
-                                    smooth: true
+                            transform: Scale {
+                                origin.x: wpCard.width * 0.5
+                                origin.y: wpCard.height * 0.5
+                                xScale: wpMa.pressed ? 0.94 : (wpMa.containsMouse ? 1.03 : 1.0)
+                                yScale: wpMa.pressed ? 0.92 : (wpMa.containsMouse ? 1.03 : 1.0)
+                                Behavior on xScale { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.buttonSpring; damping: root.motion.buttonDamping } }
+                                Behavior on yScale { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.buttonSpring; damping: root.motion.buttonDamping } }
+                            }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                spacing: 4
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    radius: 10
+                                    color: "#000000"
+                                    clip: true
+
+                                    Image {
+                                        anchors.fill: parent
+                                        source: "image://sfwall/thumb_" + modelData.key
+                                        fillMode: Image.PreserveAspectCrop
+                                        smooth: true
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (isActive ? "✓ " : "") + (appState.isRtl ? modelData.fa : modelData.en)
+                                    color: "#FFFFFF"
+                                    font.family: root.theme.fontFamily
+                                    font.pixelSize: 11
+                                    font.weight: isActive ? Font.Bold : Font.Medium
+                                    horizontalAlignment: Text.AlignHCenter
                                 }
                             }
 
-                            Text {
-                                Layout.fillWidth: true
-                                text: (isActive ? "✓ " : "") + (appState.isRtl ? modelData.fa : modelData.en)
-                                color: "#FFFFFF"
-                                font.family: root.theme.fontFamily
-                                font.pixelSize: 11
-                                font.weight: isActive ? Font.Bold : Font.Medium
-                                horizontalAlignment: Text.AlignHCenter
+                            MouseArea {
+                                id: wpMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: appState.selectBuiltInWallpaper(modelData.key)
                             }
-                        }
-
-                        MouseArea {
-                            id: wpMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: appState.selectBuiltInWallpaper(modelData.key)
                         }
                     }
                 }
@@ -139,6 +147,7 @@ Item {
                 LuminaButton {
                     Layout.fillWidth: true
                     theme: root.theme
+                    motion: root.motion
                     compact: true
                     iconGlyph: "📂"
                     text: appState.isRtl ? "انتخاب عکس / .sfwall" : "Import Image / .sfwall"
@@ -147,6 +156,7 @@ Item {
                 LuminaButton {
                     Layout.fillWidth: true
                     theme: root.theme
+                    motion: root.motion
                     compact: true
                     iconGlyph: "📋"
                     text: appState.isRtl ? "کپی پرامپت 4K" : "Copy 4K AI Prompt"
@@ -154,7 +164,7 @@ Item {
                 }
             }
 
-            // Live Monet Dual-Tone Cover-Art Simulation Presets (6 distinct harmonic pairs!)
+            // Live Monet Dual-Tone Swatches
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -181,27 +191,34 @@ Item {
 
                     Repeater {
                         model: [
-                            { p: "#F72585", s: "#7209B7", name: "Magenta" },
-                            { p: "#00D4FF", s: "#C026D3", name: "Azure"   },
-                            { p: "#F59E0B", s: "#E11D48", name: "Gold"    },
-                            { p: "#10B981", s: "#2563EB", name: "Emerald" },
-                            { p: "#8B5CF6", s: "#FB7185", name: "Violet"  },
-                            { p: "#EF4444", s: "#4F46E5", name: "Crimson" }
+                            { p: "#F72585", s: "#7209B7" },
+                            { p: "#00D4FF", s: "#C026D3" },
+                            { p: "#F59E0B", s: "#E11D48" },
+                            { p: "#10B981", s: "#2563EB" },
+                            { p: "#8B5CF6", s: "#FB7185" },
+                            { p: "#EF4444", s: "#4F46E5" }
                         ]
                         delegate: Rectangle {
+                            id: swCard
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
                             radius: 14
                             border.width: 1.4
-                            border.color: Qt.rgba(1, 1, 1, swMa.containsMouse ? 0.75 : 0.25)
+                            border.color: Qt.rgba(1, 1, 1, swMa.containsMouse ? 0.80 : 0.25)
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
                                 GradientStop { position: 0.0; color: modelData.p }
                                 GradientStop { position: 1.0; color: modelData.s }
                             }
-                            scale: swMa.pressed ? 0.92 : (swMa.containsMouse ? 1.06 : 1.0)
-                            Behavior on scale { SpringAnimation { spring: 7.0; damping: 0.45 } }
+                            transform: Scale {
+                                origin.x: swCard.width * 0.5
+                                origin.y: swCard.height * 0.5
+                                xScale: swMa.pressed ? 0.88 : (swMa.containsMouse ? 1.08 : 1.0)
+                                yScale: swMa.pressed ? 0.85 : (swMa.containsMouse ? 1.08 : 1.0)
+                                Behavior on xScale { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.buttonSpring; damping: root.motion.buttonDamping } }
+                                Behavior on yScale { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.buttonSpring; damping: root.motion.buttonDamping } }
+                            }
 
                             MouseArea {
                                 id: swMa
@@ -215,7 +232,7 @@ Item {
                 }
             }
 
-            // Live GPU Sliders & Switches
+            // Live GPU Sliders & Jelly Switches
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -271,6 +288,7 @@ Item {
                     LuminaButton {
                         Layout.fillWidth: true
                         theme: root.theme
+                        motion: root.motion
                         compact: true
                         active: appState.lightMotion
                         text: appState.isRtl ? "چرخش ۳۶۰° نور" : "360° Light Orbit"
@@ -279,6 +297,7 @@ Item {
                     LuminaButton {
                         Layout.fillWidth: true
                         theme: root.theme
+                        motion: root.motion
                         compact: true
                         active: appState.floorReflection
                         text: appState.isRtl ? "انعکاس آینه‌ای کف" : "Mirror Floor Reflection"

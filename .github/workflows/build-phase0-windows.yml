@@ -2,7 +2,7 @@ name: Build SyncFrame 2.0 (Phase 0 Windows)
 
 on:
   push:
-    branches: [ "v2-phase0" ]
+    branches: [ "v2-phase0", "v2*" ]
   workflow_dispatch:
 
 jobs:
@@ -42,32 +42,65 @@ jobs:
           Write-Host "Using Qt prefix: $qtPrefix"
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qtPrefix"
 
-      - name: Build SyncFrame 2.0 (Phase 0)
+      - name: Build SyncFrame 2.0 (Phase 0 + Lumina Motion 2.0)
         run: cmake --build build --parallel
 
-      - name: Run Phase 0 C++20 Unit Tests
+      - name: Run C++20 Core Unit Tests (17 tests)
         run: ctest --test-dir build --output-on-failure
 
-      - name: Package Portable Win64 Artifact
+      - name: Package Clean Portable Layout (Root SyncFrame.exe + runtime/ + Zero vc_redist.x64.exe)
         run: |
-          $dist = "dist\SyncFrame_v2_Phase0"
-          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          $dist    = "dist\SyncFrame_v2_Phase0"
+          $runtime = Join-Path $dist "runtime"
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 
-          $exe = Get-ChildItem -Path build -Recurse -Filter "SyncFrame*.exe" |
-                 Where-Object { $_.Name -notlike "*test*" } |
-                 Select-Object -First 1
-          if (-not $exe) { throw "SyncFrame executable not found in build directory." }
+          # 1. Clean tiny root launcher (ONLY .exe in root folder!)
+          $launcher = Get-ChildItem -Path build -Recurse -Filter "SyncFrame.exe" | Select-Object -First 1
+          $core     = Get-ChildItem -Path build -Recurse -Filter "SyncFrameCore.exe" | Select-Object -First 1
+          if (-not $launcher) { throw "SyncFrame.exe launcher not found!" }
+          if (-not $core)     { throw "SyncFrameCore.exe not found!" }
 
-          Copy-Item $exe.FullName -Destination $dist
-          if (Test-Path "assets") {
-            Copy-Item "assets" -Destination "$dist\assets" -Recurse -Force
-          }
+          Copy-Item $launcher.FullName -Destination (Join-Path $dist "SyncFrame.exe") -Force
+          Copy-Item $core.FullName     -Destination (Join-Path $runtime "SyncFrameCore.exe") -Force
+          Copy-Item "assets"           -Destination (Join-Path $dist "assets") -Recurse -Force
 
+          # 2. Deploy Qt 6 DLLs strictly inside runtime\ WITHOUT the 25MB vc_redist.x64.exe!
           $windeployqt = (Get-Command windeployqt.exe -ErrorAction SilentlyContinue).Source
           if (-not $windeployqt) {
             $windeployqt = Join-Path $env:Qt6_DIR "bin\windeployqt.exe"
           }
-          & $windeployqt --release --no-translations --qmldir qml (Join-Path $dist $exe.Name)
+          & $windeployqt --release --no-translations --no-compiler-runtime --qmldir qml (Join-Path $runtime "SyncFrameCore.exe")
+
+          # Ensure vc_redist*.exe is never left behind
+          Get-ChildItem -Path $dist -Recurse -Filter "vc_redist*.exe" | Remove-Item -Force -ErrorAction SilentlyContinue
+
+          # 3. Copy ONLY the tiny (~1MB) MSVC CRT runtime DLLs into runtime\ so it runs on EVERY PC without installing vc_redist!
+          if (-not [string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) {
+            $crtDir = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir "x64") -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+            if ($crtDir) {
+              foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "concrt140.dll")) {
+                $srcDll = Join-Path $crtDir.FullName $dll
+                if (Test-Path $srcDll) {
+                  Copy-Item $srcDll -Destination $runtime -Force
+                }
+              }
+            }
+          }
+
+          # 4. LIVE QML SMOKE TEST inside deployed runtime\ before zipping!
+          # Guarantees SyncFrameCore.exe boots cleanly & loads every QML module + 4K .sfwall with ZERO warnings!
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:QSG_RHI_BACKEND = "software"
+          $proc = Start-Process -FilePath (Join-Path $runtime "SyncFrameCore.exe") -ArgumentList "--smoke-test" -WorkingDirectory $runtime -NoNewWindow -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            $logFile = Join-Path $dist "syncframe_startup.log"
+            if (Test-Path $logFile) { Get-Content $logFile }
+            throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
+          }
+          Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
+
+          Write-Host "=== Clean Root Folder Contents ==="
+          Get-ChildItem -Path $dist | Format-Table Name, Length -AutoSize
 
           Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase0_Win64.zip" -Force
 

@@ -550,8 +550,6 @@ void ConnectivityController::togglePhoneScreenOff() {
                 emit toastRequested(wantOff ? QStringLiteral("Phone panel turned OFF (device stays awake)") : QStringLiteral("Phone panel restored ON"));
             } else {
                 emit toastRequested(QStringLiteral("Screen power rejected by ROM: %1").arg(QString::fromStdString(ok ? rep : err)));
-            } else {
-                emit toastRequested(QStringLiteral("Display power command failed: %1").arg(QString::fromStdString(err)));
             }
             m_lastShellOutput = QString::fromStdString(ok ? rep : err);
             emit shellOutputChanged();

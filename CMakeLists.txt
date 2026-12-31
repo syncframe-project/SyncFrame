@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.0.5 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.0.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Pure-C++20 Unit Tests (Phase 0 + 1 + 2 + 3 + 4 = 67 tests!)
+# Pure-C++20 Unit Tests (Phase 0 + 1 + 2 + 3 + 4 = 67 tests)
 add_executable(SyncFramePhase0Tests src/core/MonetColorEngine.cpp src/core/SfwallLoader.cpp tests/test_phase0_core.cpp)
 target_include_directories(SyncFramePhase0Tests PRIVATE src)
 
@@ -53,6 +53,7 @@ set(FFMPEG_ROOT "" CACHE PATH "Path to FFmpeg shared SDK root")
 find_path(FFMPEG_INCLUDE_DIR libavcodec/avcodec.h HINTS "${FFMPEG_ROOT}/include")
 find_library(AVCODEC_LIB  NAMES avcodec  HINTS "${FFMPEG_ROOT}/lib")
 find_library(AVUTIL_LIB   NAMES avutil   HINTS "${FFMPEG_ROOT}/lib")
+find_library(SWSCALE_LIB  NAMES swscale  HINTS "${FFMPEG_ROOT}/lib")
 
 set(SYNCFRAME_QML_FILES
     qml/Main.qml
@@ -60,6 +61,7 @@ set(SYNCFRAME_QML_FILES
     qml/SettingsWindow.qml
     qml/MirrorWindow.qml
     qml/SyncHubWindow.qml
+    qml/FileExplorerWindow.qml
     qml/WebcamWindow.qml
     qml/DexWindow.qml
     qml/LuminaTheme.qml
@@ -102,6 +104,7 @@ set(CORE_SOURCES
     src/transport/AdbPacket.hpp src/transport/AdbPacket.cpp
     src/transport/AdbCrypto.hpp src/transport/AdbCrypto.cpp
     src/transport/AdbTransport.hpp src/transport/AdbTransport.cpp
+    src/transport/CompanionClient.hpp src/transport/CompanionClient.cpp
     src/transport/MdnsPacket.hpp src/transport/MdnsPacket.cpp
     src/transport/MdnsDiscovery.hpp src/transport/MdnsDiscovery.cpp
     src/transport/Stp3Protocol.hpp src/transport/Stp3Protocol.cpp
@@ -123,21 +126,19 @@ qt_add_shaders(SyncFrameCore "syncframe_shaders" PREFIX "/shaders" BASE "shaders
         shaders/liquid_glass.frag
         shaders/lumina_pill.frag
         shaders/backdrop_blur.frag
-        shaders/video_yuv.vert
-        shaders/video_yuv.frag
 )
 
 set_target_properties(SyncFrameCore PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
 target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_OPENSSL=1)
 target_link_libraries(SyncFrameCore PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick Qt6::QuickControls2 OpenSSL::SSL OpenSSL::Crypto)
 
-if(FFMPEG_INCLUDE_DIR AND AVCODEC_LIB AND AVUTIL_LIB)
-    message(STATUS "SyncFrame 2.0: Linking FFmpeg LGPL SDK (Zero sws_scale — GPU YUV Shader!) from ${FFMPEG_INCLUDE_DIR}")
+if(FFMPEG_INCLUDE_DIR AND AVCODEC_LIB AND AVUTIL_LIB AND SWSCALE_LIB)
+    message(STATUS "SyncFrame 2.0: Linking FFmpeg LGPL SDK from ${FFMPEG_INCLUDE_DIR}")
     target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_FFMPEG=1)
     target_include_directories(SyncFrameCore PRIVATE "${FFMPEG_INCLUDE_DIR}")
-    target_link_libraries(SyncFrameCore PRIVATE "${AVCODEC_LIB}" "${AVUTIL_LIB}")
+    target_link_libraries(SyncFrameCore PRIVATE "${AVCODEC_LIB}" "${AVUTIL_LIB}" "${SWSCALE_LIB}")
 else()
-    message(FATAL_ERROR "FFmpeg SDK (libavcodec, libavutil) is required! Pass -DFFMPEG_ROOT=...")
+    message(FATAL_ERROR "FFmpeg SDK (libavcodec, libavutil, libswscale) is required! Pass -DFFMPEG_ROOT=...")
 endif()
 
 if(WIN32)

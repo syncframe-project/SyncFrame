@@ -74,7 +74,7 @@ Window {
                         color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold
                         Layout.fillWidth: true
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "✕"; onClicked: win.hide() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "✕"; onClicked: win.hide() }
                 }
             }
 
@@ -97,7 +97,7 @@ Window {
             SwipeView {
                 id: settingsPager
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
-                interactive: !lightSliderInSettings.dragging
+                interactive: !lightSliderInSettings.dragging && !blurSliderInSettings.dragging
                 onCurrentIndexChanged: {
                     if (win.currentTab !== currentIndex) {
                         win.currentTab = currentIndex;
@@ -118,6 +118,21 @@ Window {
                                 options: [ appState.isRtl ? "شیشه مات ویندوز ۱۱" : "Win11 Frosty Acrylic", "Material 3 Expressive" ]
                                 selectedIndex: appState.isLiquidGlass ? 0 : 1
                                 onSelected: function(idx) { appState.designMode = (idx === 0) ? "LiquidGlass" : "Material3"; }
+                            }
+                        }
+                        ColumnLayout {
+                            visible: appState.isLiquidGlass
+                            Layout.fillWidth: true; spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: appState.isRtl ? "میزان بلر و شیشه‌مات کل برنامه (Frosty Glass)" : "Global Frosty Glass Blur Level"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12; Layout.fillWidth: true }
+                                Text { LayoutMirroring.enabled: false; text: Math.round(appState.glassBlurLevel * 100) + "%"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold }
+                            }
+                            LuminaSlider {
+                                id: blurSliderInSettings
+                                Layout.fillWidth: true; theme: lumina; motion: luminaMotion
+                                from: 0.0; to: 1.0; value: appState.glassBlurLevel
+                                onMoved: function(v) { appState.glassBlurLevel = v; }
                             }
                         }
                         ColumnLayout {
@@ -335,12 +350,12 @@ Window {
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "کپی گزارش امن" : "Copy Safe Diag"; onClicked: netState.copyMaskedDiagnostics() }
                         }
                         Rectangle {
-                            visible: netState.lastShellOutput.length > 0
-                            Layout.fillWidth: true; Layout.preferredHeight: Math.min(130, outTxt.implicitHeight + 16)
+                            Layout.fillWidth: true; Layout.preferredHeight: 175
                             radius: 11; color: Qt.rgba(0, 0, 0, 0.42); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
                             Flickable {
                                 anchors.fill: parent; anchors.margins: 8; contentHeight: outTxt.implicitHeight; clip: true
-                                Text { id: outTxt; width: parent.width; LayoutMirroring.enabled: false; horizontalAlignment: Text.AlignLeft; text: netState.lastShellOutput; color: "#93C5FD"; font.family: "Consolas"; font.pixelSize: 10; wrapMode: Text.Wrap }
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Text { id: outTxt; width: parent.width; LayoutMirroring.enabled: false; horizontalAlignment: Text.AlignLeft; text: netState.fullDiagnosticsText; color: "#93C5FD"; font.family: "Consolas"; font.pixelSize: 10; wrapMode: Text.Wrap }
                             }
                         }
                     }

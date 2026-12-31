@@ -33,6 +33,7 @@ class AppState : public QObject {
     Q_PROPERTY(double contactY READ contactY NOTIFY wallpaperChanged)
     Q_PROPERTY(bool hasFloor READ hasFloor NOTIFY wallpaperChanged)
     Q_PROPERTY(bool hasCrystalMaps READ hasCrystalMaps NOTIFY wallpaperChanged)
+    Q_PROPERTY(double glassBlurLevel READ glassBlurLevel WRITE setGlassBlurLevel NOTIFY controlsChanged)
     Q_PROPERTY(double lightIntensity READ lightIntensity WRITE setLightIntensity NOTIFY controlsChanged)
     Q_PROPERTY(bool lightMotion READ lightMotion WRITE setLightMotion NOTIFY controlsChanged)
     Q_PROPERTY(bool floorReflection READ floorReflection WRITE setFloorReflection NOTIFY controlsChanged)
@@ -71,6 +72,8 @@ public:
     bool hasFloor() const { return m_hasFloor; }
     bool hasCrystalMaps() const { return m_hasCrystalMaps; }
 
+    double glassBlurLevel() const { return m_glassBlurLevel; }
+    void setGlassBlurLevel(double v);
     double lightIntensity() const { return m_lightIntensity; }
     void setLightIntensity(double v);
     bool lightMotion() const { return m_lightMotion; }
@@ -120,7 +123,7 @@ private:
     QColor m_primaryColor, m_secondaryColor; QString m_primaryHex, m_secondaryHex; double m_hueSeparationDeg = 68.0;
     QString m_activeWallpaperKey = QStringLiteral("rostam"), m_wallpaperName = QStringLiteral("Crystal Rostam 4K");
     int m_wallpaperRevision = 1; bool m_isSmoothGlass = false; double m_contactY = 0.928; bool m_hasFloor = true, m_hasCrystalMaps = true;
-    double m_lightIntensity = 0.95, m_wallpaperDim = 0.0; bool m_lightMotion = true, m_floorReflection = true;
+    double m_glassBlurLevel = 0.72, m_lightIntensity = 0.95, m_wallpaperDim = 0.0; bool m_lightMotion = true, m_floorReflection = true;
     double m_ramUsageMb = 0.0; int m_fps = 0, m_frameCounter = 0;
     QElapsedTimer m_fpsClock; QTimer m_telemetryTimer, m_toastTimer;
     QString m_rhiBackend = QStringLiteral("Direct3D 11"), m_statusToast;

@@ -22,7 +22,7 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
         m_language = QString::fromStdString(saved.language);
         m_graphicsMode = QString::fromStdString(saved.graphicsMode);
         m_activeWallpaperKey = QString::fromStdString(saved.activeWallpaper);
-        m_lightIntensity = saved.lightIntensity; m_wallpaperDim = saved.wallpaperDim;
+        m_glassBlurLevel = saved.glassBlurLevel; m_lightIntensity = saved.lightIntensity; m_wallpaperDim = saved.wallpaperDim;
         m_lightMotion = saved.lightMotion; m_floorReflection = saved.floorReflection;
     }
 
@@ -49,7 +49,7 @@ void AppState::saveConfigAsync() {
     syncframe::transport::SyncConfigData c;
     c.designMode = m_designMode.toStdString(); c.language = m_language.toStdString();
     c.graphicsMode = m_graphicsMode.toStdString(); c.activeWallpaper = m_activeWallpaperKey.toStdString();
-    c.lightIntensity = m_lightIntensity; c.wallpaperDim = m_wallpaperDim;
+    c.glassBlurLevel = m_glassBlurLevel; c.lightIntensity = m_lightIntensity; c.wallpaperDim = m_wallpaperDim;
     c.lightMotion = m_lightMotion; c.floorReflection = m_floorReflection;
     syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toStdString(), c);
 }
@@ -69,7 +69,7 @@ void AppState::registerGlassWindow(QWindow* win, bool useAcrylic) {
         if (pair.first == win) { pair.second = useAcrylic; exists = true; break; }
     }
     if (!exists) m_managedWindows.append({QPointer<QWindow>(win), useAcrylic});
-    Win32GlassHelper::applyNativeWindowStyle(win, useAcrylic && isLiquidGlass());
+    Win32GlassHelper::applyNativeWindowStyle(win, useAcrylic && isLiquidGlass(), m_glassBlurLevel);
 }
 
 void AppState::refreshAllWindowBackdrops() {
@@ -78,7 +78,7 @@ void AppState::refreshAllWindowBackdrops() {
             m_managedWindows.removeAt(i);
             continue;
         }
-        Win32GlassHelper::applyNativeWindowStyle(m_managedWindows[i].first.data(), m_managedWindows[i].second && isLiquidGlass());
+        Win32GlassHelper::applyNativeWindowStyle(m_managedWindows[i].first.data(), m_managedWindows[i].second && isLiquidGlass(), m_glassBlurLevel);
     }
 }
 
@@ -140,6 +140,14 @@ void AppState::setGraphicsModeByIndex(int i) {
     setGraphicsMode(i == 1 ? QStringLiteral("Balanced") : (i == 2 ? QStringLiteral("Low") : QStringLiteral("High")));
 }
 
+void AppState::setGlassBlurLevel(double v) {
+    double c = std::clamp(v, 0.0, 1.0);
+    if (std::abs(m_glassBlurLevel - c) < 0.005) return;
+    m_glassBlurLevel = c;
+    refreshAllWindowBackdrops();
+    emit controlsChanged();
+    saveConfigAsync();
+}
 void AppState::setLightIntensity(double v) { double c = std::clamp(v, 0.0, 1.5); if (std::abs(m_lightIntensity - c) < 0.005) return; m_lightIntensity = c; emit controlsChanged(); saveConfigAsync(); }
 void AppState::setLightMotion(bool v) { if (m_lightMotion == v) return; m_lightMotion = v; emit controlsChanged(); saveConfigAsync(); }
 void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; m_floorReflection = v; emit controlsChanged(); saveConfigAsync(); }

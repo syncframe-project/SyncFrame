@@ -27,6 +27,9 @@ class ConnectivityController : public QObject {
     Q_PROPERTY(int latencyMs READ latencyMs NOTIFY stateChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY stateChanged)
     Q_PROPERTY(QString detectedWifiIp READ detectedWifiIp NOTIFY stateChanged)
+    Q_PROPERTY(QString activePhoneIp READ activePhoneIp NOTIFY stateChanged)
+    Q_PROPERTY(bool companionOnline READ companionOnline NOTIFY stateChanged)
+    Q_PROPERTY(QString fullDiagnosticsText READ fullDiagnosticsText NOTIFY shellOutputChanged)
 
     Q_PROPERTY(QString adbKeyFingerprint READ adbKeyFingerprint NOTIFY securityChanged)
     Q_PROPERTY(QString e2eSasCode READ e2eSasCode NOTIFY securityChanged)
@@ -69,6 +72,9 @@ public:
     int latencyMs() const { return m_transport.lastLatencyMs(); }
     QString statusMessage() const { return m_statusMessage; }
     QString detectedWifiIp() const { return m_detectedWifiIp; }
+    QString activePhoneIp() const { return !m_detectedWifiIp.isEmpty() ? m_detectedWifiIp : m_lastHost; }
+    bool companionOnline() const { return m_companionOnline; }
+    QString fullDiagnosticsText() const;
 
     QString adbKeyFingerprint() const { return QString::fromStdString(m_crypto.keyFingerprint()); }
     QString e2eSasCode() const { return m_e2eSasCode; }
@@ -111,6 +117,7 @@ public:
     Q_INVOKABLE void pushTestFile();
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
+    Q_INVOKABLE void probeCompanionApp();
     Q_INVOKABLE void openGitHubRepository();
 
     Q_INVOKABLE void deployAndStartDaemon();
@@ -181,6 +188,7 @@ private:
     QString m_lastShellOutput;
     QStringList m_diagLog;
 
+    bool m_companionOnline = false;
     bool m_daemonRunning = false;
     QString m_daemonVersion = QStringLiteral("-");
     int m_daemonUid = 0;

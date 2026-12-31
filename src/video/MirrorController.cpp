@@ -74,8 +74,8 @@ void MirrorController::startMirror(const QString& targetChannel) {
                 assembler.feed(bytes, len);
                 VideoAccessUnit au;
                 while (assembler.popUnit(au)) {
-                    YuvVideoFrame yuv;
-                    if (decoder.decodeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, yuv)) {
+                    QImage rgba;
+                    if (decoder.decodeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, rgba)) {
                         if (!announcedBackend || lastCodec != au.codec) {
                             announcedBackend = true;
                             lastCodec = au.codec;
@@ -88,7 +88,7 @@ void MirrorController::startMirror(const QString& targetChannel) {
                         }
 
                         ++frameCount;
-                        int fw = yuv.width, fh = yuv.height;
+                        int fw = rgba.width(), fh = rgba.height();
                         auto now = std::chrono::steady_clock::now();
                         auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - fpsWinStart).count();
                         int nextFps = -1;
@@ -97,9 +97,9 @@ void MirrorController::startMirror(const QString& targetChannel) {
                             frameCount = 0;
                             fpsWinStart = now;
                         }
-                        QMetaObject::invokeMethod(this, [this, chan, yuv, fw, fh, nextFps]() {
+                        QMetaObject::invokeMethod(this, [this, chan, rgba, fw, fh, nextFps]() {
                             if (auto* item = MirrorVideoItem::instanceForChannel(chan)) {
-                                item->presentYuvFrame(yuv);
+                                item->presentFrame(rgba);
                             }
                             bool stChanged = (m_videoW != fw || m_videoH != fh);
                             m_videoW = fw; m_videoH = fh;

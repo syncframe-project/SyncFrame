@@ -7,10 +7,16 @@ Item {
     property string iconGlyph: ""
     property bool active: false
     property bool compact: false
+    property bool iconOnly: false
+    property int minWidthOverride: 0
     signal clicked()
 
     implicitHeight: compact ? 32 : 38
-    implicitWidth: Math.max(compact ? 64 : 88, labelRow.implicitWidth + (compact ? 24 : 30))
+    implicitWidth: iconOnly
+        ? implicitHeight
+        : (minWidthOverride > 0
+            ? Math.max(minWidthOverride, labelRow.implicitWidth + 18)
+            : Math.max(compact ? 52 : 84, labelRow.implicitWidth + (compact ? 20 : 28)))
 
     property real hoverAmount: ma.containsMouse ? 1.0 : 0.0
     property real pressAmount: ma.pressed ? 1.0 : 0.0
@@ -22,13 +28,12 @@ Item {
     Behavior on hoverAmount { NumberAnimation { duration: root.motion.reduced ? 1 : 180; easing.type: Easing.OutCubic } }
     Behavior on pressAmount { NumberAnimation { duration: root.motion.reduced ? 1 : 110; easing.type: Easing.OutCubic } }
     Behavior on activeAmount { NumberAnimation { duration: root.motion.opticalColorMs; easing.type: Easing.OutCubic } }
-
     NumberAnimation { id: rippleAnim; target: root; property: "rippleProgress"; from: 0.0; to: 1.0; duration: root.motion.reduced ? 1 : 460; easing.type: Easing.OutCubic }
 
     transform: Scale {
         origin.x: root.width * 0.5; origin.y: root.height * 0.5
-        xScale: ma.pressed ? 0.94 : (ma.containsMouse ? 1.03 : 1.0)
-        yScale: ma.pressed ? 0.90 : (ma.containsMouse ? 1.03 : 1.0)
+        xScale: ma.pressed ? 0.92 : (ma.containsMouse ? 1.04 : 1.0)
+        yScale: ma.pressed ? 0.88 : (ma.containsMouse ? 1.04 : 1.0)
         Behavior on xScale { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.buttonSpring; damping: root.motion.buttonDamping; mass: 0.58 } }
         Behavior on yScale { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.buttonSpring; damping: root.motion.buttonDamping; mass: 0.55 } }
     }
@@ -56,9 +61,9 @@ Item {
     Row {
         id: labelRow
         anchors.centerIn: parent
-        spacing: root.iconGlyph.length > 0 && root.text.length > 0 ? 6 : 0
+        spacing: root.iconGlyph.length > 0 && root.text.length > 0 ? 5 : 0
         Text { visible: root.iconGlyph.length > 0; text: root.iconGlyph; color: root.active ? "#FFFFFF" : root.theme.primary; font.pixelSize: root.compact ? 12 : 13; anchors.verticalCenter: parent.verticalCenter }
-        Text { visible: root.text.length > 0; text: root.text; color: root.active ? "#FFFFFF" : root.theme.textPrimary; font.family: root.theme.fontFamily; font.pixelSize: root.compact ? 12 : 13; font.weight: root.active ? Font.DemiBold : Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+        Text { visible: root.text.length > 0; text: root.text; color: root.active ? "#FFFFFF" : root.theme.textPrimary; font.family: root.theme.fontFamily; font.pixelSize: root.compact ? 11 : 12; font.weight: root.active ? Font.DemiBold : Font.Medium; anchors.verticalCenter: parent.verticalCenter }
     }
 
     MouseArea {

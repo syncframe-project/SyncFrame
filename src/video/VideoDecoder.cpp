@@ -7,6 +7,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixfmt.h>
+#include <libswscale/swscale.h>
 }
 #endif
 
@@ -21,14 +22,19 @@ struct VideoDecoder::Impl {
     AVPacket* pkt = nullptr;
     AVFrame* frame = nullptr;
     AVFrame* swFrame = nullptr;
+    SwsContext* sws = nullptr;
+    int swsW = 0, swsH = 0;
+    AVPixelFormat swsFmt = AV_PIX_FMT_NONE;
 
     void cleanup() {
+        if (sws) { sws_freeContext(sws); sws = nullptr; }
         if (swFrame) { av_frame_free(&swFrame); }
         if (frame) { av_frame_free(&frame); }
         if (pkt) { av_packet_free(&pkt); }
         if (parser) { av_parser_close(parser); parser = nullptr; }
         if (ctx) { avcodec_free_context(&ctx); }
         if (hwDeviceCtx) { av_buffer_unref(&hwDeviceCtx); }
+        swsW = 0; swsH = 0; swsFmt = AV_PIX_FMT_NONE;
     }
     ~Impl() { cleanup(); }
 #endif
@@ -52,9 +58,7 @@ bool VideoDecoder::initialize(VideoCodecId codecId, bool preferHardware) {
     if (!m_impl->codec) return false;
 
     m_impl->parser = av_parser_init(ffId);
-    if (m_impl->parser) {
-        m_impl->parser->flags |= PARSER_FLAG_ONCE;
-    }
+    if (m_impl->parser) m_impl->parser->flags |= PARSER_FLAG_ONCE;
 
     m_impl->ctx = avcodec_alloc_context3(m_impl->codec);
     if (!m_impl->ctx) return false;
@@ -75,10 +79,7 @@ bool VideoDecoder::initialize(VideoCodecId codecId, bool preferHardware) {
 #endif
 
     if (avcodec_open2(m_impl->ctx, m_impl->codec, nullptr) < 0) {
-        if (m_hwActive) {
-            m_impl->cleanup();
-            return initialize(codecId, false);
-        }
+        if (m_hwActive) { m_impl->cleanup(); return initialize(codecId, false); }
         m_impl->cleanup();
         return false;
     }
@@ -86,7 +87,7 @@ bool VideoDecoder::initialize(VideoCodecId codecId, bool preferHardware) {
     m_impl->pkt = av_packet_alloc();
     m_impl->frame = av_frame_alloc();
     m_impl->swFrame = av_frame_alloc();
-    m_decoderName = std::string(codecLabel) + (m_hwActive ? " (D3D11VA + GPU YUV)" : " (CPU + GPU YUV)");
+    m_decoderName = std::string(codecLabel) + (m_hwActive ? " (D3D11VA GPU)" : " (AVX2 SIMD)");
     return (m_impl->pkt && m_impl->frame && m_impl->swFrame);
 #else
     (void)codecId; (void)preferHardware;
@@ -101,14 +102,14 @@ void VideoDecoder::reset() {
 #endif
 }
 
-bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, size_t len, uint64_t ptsUs, YuvVideoFrame& outYuv) {
+bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, size_t len, uint64_t ptsUs, QImage& outRgbaFrame) {
 #ifdef SYNCFRAME_HAS_FFMPEG
     if (!data || len == 0) return false;
     if (!m_impl->ctx || m_activeCodec != codecId) {
         if (!initialize(codecId, true)) return false;
     }
 
-    auto extractYuvFrame = [&](AVFrame* src) -> bool {
+    auto convertFrame = [&](AVFrame* src) -> bool {
         if (src->format == AV_PIX_FMT_D3D11 || src->format == AV_PIX_FMT_DXVA2_VLD) {
             av_frame_unref(m_impl->swFrame);
             if (av_hwframe_transfer_data(m_impl->swFrame, src, 0) < 0) {
@@ -117,47 +118,22 @@ bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, s
             }
             src = m_impl->swFrame;
         }
-
-        int w = src->width;
-        int h = src->height;
+        int w = src->width, h = src->height;
+        AVPixelFormat fmt = static_cast<AVPixelFormat>(src->format);
         if (w <= 1 || h <= 1) return false;
-        int cw = w / 2;
-        int ch = h / 2;
 
-        QImage yImg(w, h, QImage::Format_Grayscale8);
-        QImage uImg(cw, ch, QImage::Format_Grayscale8);
-        QImage vImg(cw, ch, QImage::Format_Grayscale8);
-
-        // Copy Y plane directly (1 byte/pixel — zero color conversion on CPU!)
-        for (int row = 0; row < h; ++row) {
-            std::memcpy(yImg.scanLine(row), src->data[0] + row * src->linesize[0], static_cast<size_t>(w));
+        if (!m_impl->sws || m_impl->swsW != w || m_impl->swsH != h || m_impl->swsFmt != fmt) {
+            if (m_impl->sws) sws_freeContext(m_impl->sws);
+            m_impl->sws = sws_getContext(w, h, fmt, w, h, AV_PIX_FMT_RGBA, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
+            m_impl->swsW = w; m_impl->swsH = h; m_impl->swsFmt = fmt;
         }
+        if (!m_impl->sws) return false;
 
-        if (src->format == AV_PIX_FMT_NV12) {
-            // Fast 1/4-res UV deinterleave for GPU YUV shader (typically <0.15ms!)
-            for (int row = 0; row < ch; ++row) {
-                const uint8_t* uvRow = src->data[1] + row * src->linesize[1];
-                uint8_t* uDst = uImg.scanLine(row);
-                uint8_t* vDst = vImg.scanLine(row);
-                for (int x = 0; x < cw; ++x) {
-                    uDst[x] = uvRow[x * 2];
-                    vDst[x] = uvRow[x * 2 + 1];
-                }
-            }
-        } else if (src->format == AV_PIX_FMT_YUV420P || src->format == AV_PIX_FMT_YUVJ420P) {
-            for (int row = 0; row < ch; ++row) {
-                std::memcpy(uImg.scanLine(row), src->data[1] + row * src->linesize[1], static_cast<size_t>(cw));
-                std::memcpy(vImg.scanLine(row), src->data[2] + row * src->linesize[2], static_cast<size_t>(cw));
-            }
-        } else {
-            return false;
-        }
-
-        outYuv.width = w;
-        outYuv.height = h;
-        outYuv.planeY = std::move(yImg);
-        outYuv.planeU = std::move(uImg);
-        outYuv.planeV = std::move(vImg);
+        QImage img(w, h, QImage::Format_RGBA8888);
+        uint8_t* dstData[4] = { img.bits(), nullptr, nullptr, nullptr };
+        int dstLines[4] = { static_cast<int>(img.bytesPerLine()), 0, 0, 0 };
+        sws_scale(m_impl->sws, src->data, src->linesize, 0, h, dstData, dstLines);
+        outRgbaFrame = std::move(img);
         return true;
     };
 
@@ -169,7 +145,7 @@ bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, s
         m_impl->pkt->pts = static_cast<int64_t>(ptsUs);
         if (avcodec_send_packet(m_impl->ctx, m_impl->pkt) < 0) return;
         while (avcodec_receive_frame(m_impl->ctx, m_impl->frame) == 0) {
-            if (extractYuvFrame(m_impl->frame)) gotFrame = true;
+            if (convertFrame(m_impl->frame)) gotFrame = true;
         }
     };
 
@@ -183,8 +159,7 @@ bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, s
                 m_impl->parser, m_impl->ctx, &parsedData, &parsedSize,
                 cur, remaining, static_cast<int64_t>(ptsUs), static_cast<int64_t>(ptsUs), 0);
             if (consumed < 0) break;
-            cur += consumed;
-            remaining -= consumed;
+            cur += consumed; remaining -= consumed;
             if (parsedSize > 0 && parsedData) submitPacket(parsedData, parsedSize);
         }
     } else {
@@ -192,7 +167,7 @@ bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, s
     }
     return gotFrame;
 #else
-    (void)codecId; (void)data; (void)len; (void)ptsUs; (void)outYuv;
+    (void)codecId; (void)data; (void)len; (void)ptsUs; (void)outRgbaFrame;
     return false;
 #endif
 }
@@ -201,13 +176,10 @@ bool VideoDecoder::runSelfTest(std::string& outReport) {
     VideoDecoder decHevc, decH264;
     bool hevcOk = decHevc.initialize(VideoCodecId::Hevc, false);
     bool h264Ok = decH264.initialize(VideoCodecId::H264, false);
-    if (!hevcOk || !h264Ok) {
-        outReport = "FFmpeg HEVC/H264 init failed";
-        return false;
-    }
+    if (!hevcOk || !h264Ok) { outReport = "FFmpeg HEVC/H264 init failed"; return false; }
     VideoDecoder decAv1;
     bool av1Ok = decAv1.initialize(VideoCodecId::Av1, false);
-    outReport = std::string("FFmpeg GPU-YUV Ready (HEVC=OK, H264=OK, AV1=") + (av1Ok ? "OK)" : "N/A)");
+    outReport = std::string("FFmpeg D3D11VA/SIMD Ready (HEVC=OK, H264=OK, AV1=") + (av1Ok ? "OK)" : "N/A)");
     return true;
 }
 

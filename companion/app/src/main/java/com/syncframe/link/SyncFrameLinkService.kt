@@ -1,0 +1,361 @@
+package com.syncframe.link
+
+import android.Manifest
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.Manifest
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfoChannel
+import android.Manifest
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfoManager
+import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.MediaScannerConnection
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class SyncFrameLinkService : Service() {
+
+    companion object {
+        const val PORT = 53560
+        const val CHANNEL_ID = "syncframe_link_v2"
+        @Volatile var isRunning = false
+        @Volatile var activeClients = 0
+        @Volatile var lastEvent = "Ready on port $PORT"
+
+        fun getLocalWifiIp(): String {
+            try {
+                val ifaces = NetworkInterface.getNetworkInterfaces()
+                while (ifaces.hasMoreElements()) {
+                    val iface = ifaces.nextElement()
+                    if (!iface.isUp || iface.isLoopback) continue
+                    val addrs = iface.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                            return addr.hostAddress ?: ""
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+            return ""
+        }
+    }
+
+    private val pool = Executors.newCachedThreadPool()
+    private var serverSocket: ServerSocket? = null
+    private lateinit var webcamStreamer: Camera2WebcamStreamer
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreate() {
+        super.onCreate()
+        webcamStreamer = Camera2WebcamStreamer(this)
+        createNotificationChannel()
+        val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val fgType = if (Build.VERSION.SDK_INT >= 30 && hasCam) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else 0
+        ServiceCompat.startForeground(this, 1002, buildNotification("SyncFrame Link 2.0 active on :$PORT"), fgType)
+        startServer()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        webcamStreamer.stop()
+        try { serverSocket?.close() } catch (_: Throwable) {}
+        pool.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createNotificationChannel() {
+        val ch = NotificationChannel(CHANNEL_ID, "SyncFrame Link 2.0", NotificationManager.IMPORTANCE_LOW)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(ch)
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("SyncFrame Link 2.0")
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_syncframe)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun startServer() {
+        if (isRunning) return
+        isRunning = true
+        pool.execute {
+            try {
+                val ss = ServerSocket(PORT)
+                ss.reuseAddress = true
+                serverSocket = ss
+                lastEvent = "Listening on ${getLocalWifiIp()}:$PORT"
+                while (isRunning) {
+                    val sock = ss.accept()
+                    sock.tcpNoDelay = true
+                    pool.execute { handleClient(sock) }
+                }
+            } catch (t: Throwable) {
+                lastEvent = "Server stopped: ${t.message}"
+                isRunning = false
+            }
+        }
+    }
+
+    private fun readLineUtf8(dis: DataInputStream): String? {
+        val buf = ArrayList<Byte>(128)
+        while (true) {
+            val b = dis.read()
+            if (b == -1) return if (buf.isEmpty()) null else String(buf.toByteArray(), StandardCharsets.UTF_8)
+            if (b == '\n'.code) break
+            if (b != '\r'.code) buf.add(b.toByte())
+        }
+        return String(buf.toByteArray(), StandardCharsets.UTF_8)
+    }
+
+    private fun writeLineUtf8(dos: DataOutputStream, line: String) {
+        val bytes = (line + "\n").toByteArray(StandardCharsets.UTF_8)
+        dos.write(bytes)
+        dos.flush()
+    }
+
+    private fun esc(s: String): String =
+        s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", "")
+
+    private fun handleClient(sock: Socket) {
+        activeClients++
+        try {
+            val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 65536))
+            val dos = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 65536))
+
+            val reqLine = readLineUtf8(dis)?.trim() ?: return
+            when {
+                reqLine == "HELLO" -> {
+                    val bm = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                    val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+                    val media = SyncFrameNotificationListener.queryActiveMedia(this)
+                    val json = """{"ok":true,"version":"2.0.6","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    writeLineUtf8(dos, json)
+                }
+
+                reqLine.startsWith("LIST_DIR ") -> {
+                    val path = reqLine.substring(9).trim().ifEmpty { Environment.getExternalStorageDirectory().absolutePath }
+                    val dir = File(path)
+                    val items = dir.listFiles()?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() }) ?: emptyList()
+                    val sb = StringBuilder()
+                    sb.append("""{"ok":true,"path":"${esc(dir.absolutePath)}","entries":[""")
+                    items.forEachIndexed { i, f ->
+                        if (i > 0) sb.append(',')
+                        sb.append("""{"name":"${esc(f.name)}","fullPath":"${esc(f.absolutePath)}","isDir":${f.isDirectory},"size":${if (f.isDirectory) 0L else f.length()}}""")
+                    }
+                    sb.append("]}")
+                    writeLineUtf8(dos, sb.toString())
+                }
+
+                reqLine.startsWith("PULL_FILE ") -> {
+                    val path = reqLine.substring(10).trim()
+                    val f = File(path)
+                    if (!f.exists() || !f.isFile) {
+                        writeLineUtf8(dos, """{"ok":false,"error":"not_found"}""")
+                    } else {
+                        writeLineUtf8(dos, """{"ok":true,"size":${f.length()},"name":"${esc(f.name)}"}""")
+                        FileInputStream(f).use { fis ->
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = fis.read(buf)
+                                if (n <= 0) break
+                                dos.write(buf, 0, n)
+                            }
+                            dos.flush()
+                        }
+                    }
+                }
+
+                reqLine.startsWith("PUSH_FILE ") -> {
+                    // Format: PUSH_FILE <sizeBytes> <remotePath>
+                    val rest = reqLine.substring(10).trim()
+                    val sp = rest.indexOf(' ')
+                    if (sp <= 0) {
+                        writeLineUtf8(dos, """{"ok":false,"error":"bad_args"}""")
+                    } else {
+                        val size = rest.substring(0, sp).toLongOrNull() ?: 0L
+                        val destPath = rest.substring(sp + 1).trim()
+                        val outFile = File(destPath)
+                        outFile.parentFile?.mkdirs()
+                        writeLineUtf8(dos, """{"ok":true,"ready":true}""")
+                        FileOutputStream(outFile).use { fos ->
+                            val buf = ByteArray(65536)
+                            var rem = size
+                            while (rem > 0) {
+                                val want = minOf(buf.size.toLong(), rem).toInt()
+                                val n = dis.read(buf, 0, want)
+                                if (n <= 0) break
+                                fos.write(buf, 0, n)
+                                rem -= n
+                            }
+                        }
+                        MediaScannerConnection.scanFile(this, arrayOf(outFile.absolutePath), null, null)
+                        writeLineUtf8(dos, """{"ok":true,"saved":"${esc(outFile.absolutePath)}"}""")
+                    }
+                }
+
+                reqLine == "CLIP_GET" -> {
+                    var clipText = ""
+                    val latch = CountDownLatch(1)
+                    mainHandler.post {
+                        try {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                        } catch (_: Throwable) {}
+                        latch.countDown()
+                    }
+                    latch.await(1500, TimeUnit.MILLISECONDS)
+                    writeLineUtf8(dos, """{"ok":true,"text":"${esc(clipText)}"}""")
+                }
+
+                reqLine.startsWith("CLIP_SET ") -> {
+                    val txt = reqLine.substring(9)
+                    mainHandler.post {
+                        try {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("SyncFrame", txt))
+                        } catch (_: Throwable) {}
+                    }
+                    writeLineUtf8(dos, """{"ok":true}""")
+                }
+
+                reqLine == "LATEST_SCREENSHOT" -> {
+                    val dirs = listOf(
+                        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Screenshots"),
+                        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Screenshots")
+                    )
+                    val newest = dirs.flatMap { d -> d.listFiles()?.filter { it.isFile && (it.name.endsWith(".png", true) || it.name.endsWith(".jpg", true)) } ?: emptyList() }
+                        .maxByOrNull { it.lastModified() }
+                    if (newest == null) {
+                        writeLineUtf8(dos, """{"ok":false,"error":"no_screenshot"}""")
+                    } else {
+                        writeLineUtf8(dos, """{"ok":true,"size":${newest.length()},"name":"${esc(newest.name)}"}""")
+                        FileInputStream(newest).use { fis ->
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = fis.read(buf)
+                                if (n <= 0) break
+                                dos.write(buf, 0, n)
+                            }
+                            dos.flush()
+                        }
+                    }
+                }
+
+                reqLine == "NOTIFS" -> {
+                    SyncFrameNotificationListener.activeInstance?.refreshSnapshot()
+                    val sb = StringBuilder("""{"ok":true,"items":[""")
+                    SyncFrameNotificationListener.recentNotifications.take(25).forEachIndexed { i, n ->
+                        if (i > 0) sb.append(',')
+                        sb.append("""{"pkg":"${esc(n.pkg)}","title":"${esc(n.title)}","text":"${esc(n.text)}"}""")
+                    }
+                    sb.append("]}")
+                    writeLineUtf8(dos, sb.toString())
+                }
+
+                reqLine.startsWith("MEDIA ") -> {
+                    val act = reqLine.substring(6).trim()
+                    val ok = SyncFrameNotificationListener.sendMediaAction(this, act)
+                    val media = SyncFrameNotificationListener.queryActiveMedia(this)
+                    writeLineUtf8(dos, """{"ok":$ok,"title":"${esc(media.title)}","artist":"${esc(media.artist)}","playing":${media.isPlaying}}""")
+                }
+
+                reqLine.startsWith("DND ") -> {
+                    val on = reqLine.substring(4).trim() == "1"
+                    val ok = try {
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        if (nm.isNotificationPolicyAccessGranted) {
+                            nm.setInterruptionFilter(if (on) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
+                            true
+                        } else false
+                    } catch (_: Throwable) { false }
+                    writeLineUtf8(dos, """{"ok":$ok,"dnd":$on}""")
+                }
+
+                reqLine.startsWith("WEBCAM_START ") -> {
+                    // Format: WEBCAM_START <front|rear> <width> <height> <torch 0|1>
+                    val parts = reqLine.substring(13).trim().split(" ")
+                    val front = parts.getOrNull(0)?.equals("front", true) == true
+                    val w = parts.getOrNull(1)?.toIntOrNull() ?: 1280
+                    val h = parts.getOrNull(2)?.toIntOrNull() ?: 720
+                    val torch = parts.getOrNull(3) == "1"
+                    lastEvent = "Streaming Camera2 (${if (front) "Front" else "Rear"} ${w}x${h})"
+                    webcamStreamer.streamBlocking(dos, front, w, h, torch)
+                }
+
+                reqLine.startsWith("WEBCAM_CTRL ") -> {
+                    val parts = reqLine.substring(12).trim().split(" ")
+                    val front = parts.getOrNull(0)?.equals("front", true) == true
+                    val torch = parts.getOrNull(1) == "1"
+                    val zoom = parts.getOrNull(2)?.toFloatOrNull() ?: 1.0f
+                    webcamStreamer.updateControls(front, torch, zoom)
+                    writeLineUtf8(dos, """{"ok":true}""")
+                }
+
+                reqLine == "WEBCAM_STOP" -> {
+                    webcamStreamer.stop()
+                    writeLineUtf8(dos, """{"ok":true}""")
+                }
+
+                else -> writeLineUtf8(dos, """{"ok":false,"error":"unknown"}""")
+            }
+        } catch (_: Throwable) {
+        } finally {
+            activeClients = maxOf(0, activeClients - 1)
+            try { sock.close() } catch (_: Throwable) {}
+        }
+    }
+}

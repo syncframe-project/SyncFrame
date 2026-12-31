@@ -72,15 +72,15 @@ Window {
                         Rectangle {
                             implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 18; radius: 9
                             color: lumina.primaryContainer; anchors.verticalCenter: parent.verticalCenter
-                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.5"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold }
+                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.6"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold }
                         }
                     }
 
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "FA" : "EN"; onClicked: appState.toggleLanguage() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconGlyph: "◈"; text: ""; active: appState.isLiquidGlass; onClicked: appState.toggleDesignMode() }
-                    LuminaButton { id: gearBtn; theme: lumina; motion: luminaMotion; compact: true; iconGlyph: "⚙"; text: ""; onClicked: win.openSettingsFromItem(0, gearBtn) }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "—"; onClicked: win.showMinimized() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "✕"; onClicked: Qt.quit() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 38; text: appState.isRtl ? "FA" : "EN"; onClicked: appState.toggleLanguage() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconGlyph: "◈"; active: appState.isLiquidGlass; onClicked: appState.toggleDesignMode() }
+                    LuminaButton { id: gearBtn; theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconGlyph: "⚙"; onClicked: win.openSettingsFromItem(0, gearBtn) }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "—"; onClicked: win.showMinimized() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "✕"; onClicked: Qt.quit() }
                 }
             }
 
@@ -169,7 +169,7 @@ Window {
                     titleText: appState.isRtl ? "محیط دسکتاپ DeX" : "DeX Workspace"
                     subText: appState.isRtl ? "پنجره تمام‌صفحه، کریستال 4K و داینامیک بار" : "Fullscreen desktop, 4K Crystal & Dynamic Bar"
                     badgeText: "LIVE"
-                    onClicked: dexLoader.active = true
+                    onClicked: { win.hide(); dexLoader.active = true; }
                 }
             }
 
@@ -185,7 +185,7 @@ Window {
                         titleText: appState.isRtl ? "آینه" : "Mirror"
                         subText: appState.isRtl ? "H.265/AV1 + نوار کناری" : "H.265/AV1 + Side Dock"
                         badgeText: "LIVE"
-                        onClicked: mirrorLoader.active = true
+                        onClicked: { win.hide(); mirrorLoader.active = true; }
                     }
                 }
                 StaggeredReveal {
@@ -197,7 +197,7 @@ Window {
                         titleText: appState.isRtl ? "وب‌کم" : "Webcam"
                         subText: appState.isRtl ? "پنجره دوربین + OBS" : "Camera window + OBS"
                         badgeText: "4.5"
-                        onClicked: webcamLoader.active = true
+                        onClicked: { win.hide(); webcamLoader.active = true; }
                     }
                 }
             }
@@ -214,7 +214,7 @@ Window {
                         titleText: appState.isRtl ? "سینک" : "Sync Hub"
                         subText: appState.isRtl ? "فایل، SuperHub، OTP" : "Files, SuperHub, OTP"
                         badgeText: "LIVE"
-                        onClicked: syncLoader.active = true
+                        onClicked: { win.hide(); syncLoader.active = true; }
                     }
                 }
                 StaggeredReveal {
@@ -263,7 +263,7 @@ Window {
         id: dexLoader; active: false
         source: "DexWindow.qml"
         onLoaded: {
-            item.closedRequested.connect(function() { dexLoader.active = false; });
+            item.closedRequested.connect(function() { dexLoader.active = false; win.show(); win.raise(); });
             item.openSettingsRequested.connect(function(t, sx, sy) { settingsWin.openAtTab(t, sx, sy); });
             item.openMirrorRequested.connect(function() { mirrorLoader.active = true; });
             item.openSyncHubRequested.connect(function() { syncLoader.active = true; });
@@ -274,7 +274,7 @@ Window {
         id: mirrorLoader; active: false
         source: "MirrorWindow.qml"
         onLoaded: {
-            item.closedRequested.connect(function() { mirrorLoader.active = false; });
+            item.closedRequested.connect(function() { mirrorLoader.active = false; win.show(); win.raise(); });
             item.openConnectRequested.connect(function(sx, sy) { settingsWin.openAtTab(2, sx, sy); });
         }
     }
@@ -283,7 +283,7 @@ Window {
         id: syncLoader; active: false
         source: "SyncHubWindow.qml"
         onLoaded: {
-            item.closedRequested.connect(function() { syncLoader.active = false; });
+            item.closedRequested.connect(function() { syncLoader.active = false; win.show(); win.raise(); });
             item.openConnectRequested.connect(function(sx, sy) { settingsWin.openAtTab(2, sx, sy); });
         }
     }
@@ -292,7 +292,7 @@ Window {
         id: webcamLoader; active: false
         source: "WebcamWindow.qml"
         onLoaded: {
-            item.closedRequested.connect(function() { webcamLoader.active = false; });
+            item.closedRequested.connect(function() { webcamLoader.active = false; win.show(); win.raise(); });
         }
     }
 }

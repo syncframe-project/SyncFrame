@@ -81,7 +81,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame 2.0"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.0.5"));
+    app.setApplicationVersion(QStringLiteral("2.0.6"));
 
     QFont df(QStringLiteral("Segoe UI Variable Text"));
     df.setStyleHint(QFont::SansSerif);

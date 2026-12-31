@@ -1,3 +1,6 @@
+#include "CompanionClient.hpp"
+#include <QDateTime>
+#include <QJsonObject>
 #include "ConnectivityController.hpp"
 #include "QrCodeEncoder.hpp"
 #include "../security/PrivacyMasker.hpp"
@@ -75,8 +78,10 @@ ConnectivityController::~ConnectivityController() {
 }
 
 void ConnectivityController::appendLog(const QString& l) {
-    m_diagLog.append(l);
-    if (m_diagLog.size() > 80) m_diagLog.removeFirst();
+    QString stamped = QDateTime::currentDateTime().toString(QStringLiteral("[HH:mm:ss] ")) + l;
+    m_diagLog.append(stamped);
+    if (m_diagLog.size() > 140) m_diagLog.removeFirst();
+    emit shellOutputChanged();
 }
 
 QString ConnectivityController::resolveDaemonDexPath() const {
@@ -195,6 +200,7 @@ void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& 
         emit stateChanged();
         emit daemonChanged();
         emit toastRequested(QStringLiteral("Connected natively to %1").arg(m_deviceModel));
+        probeCompanionApp();
     }, Qt::QueuedConnection);
 }
 
@@ -589,14 +595,61 @@ void ConnectivityController::runE2eSecurityCheck() {
     emit securityChanged();
 }
 
+void ConnectivityController::probeCompanionApp() {
+    QString ip = activePhoneIp();
+    if (ip.isEmpty()) return;
+    std::thread([this, ip]() {
+        QJsonObject obj; QString err;
+        bool ok = CompanionClient::requestJson(ip, QStringLiteral("HELLO"), obj, err, 1500);
+        QMetaObject::invokeMethod(this, [this, ok, obj]() {
+            m_companionOnline = ok;
+            if (ok) {
+                int bat = obj.value(QStringLiteral("battery")).toInt(-1);
+                double tc = obj.value(QStringLiteral("tempC")).toDouble(0.0);
+                if (bat >= 0) { m_daemonBattery = bat; m_daemonTempC = tc; emit daemonChanged(); }
+                appendLog(QStringLiteral("SyncFrame Link 2.0 App ONLINE (v%1, notifs=%2)")
+                              .arg(obj.value(QStringLiteral("version")).toString())
+                              .arg(obj.value(QStringLiteral("notifsReady")).toBool() ? "OK" : "NeedPerm"));
+            }
+            emit stateChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+QString ConnectivityController::fullDiagnosticsText() const {
+    QString raw = QStringLiteral(
+        "=== SyncFrame 2.0.6 Full Diagnostics ===\n"
+        "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
+        "Companion  : %5 (Port 53560)\n"
+        "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"
+        "Device     : %9 | %10 | %11\n"
+        "Quirks     : %12\n"
+        "Daemon     : %13 (UID %14 | %15 | %16% | %17C | PanelOff=%18)\n"
+        "Last Reply : %19\n"
+        "--- Event Log (%20 entries) ---\n%21")
+        .arg(sessionState())
+        .arg(isUsbActive() ? "YES" : "NO")
+        .arg(isTlsActive() ? "YES" : "NO")
+        .arg(latencyMs())
+        .arg(m_companionOnline ? "ONLINE (SyncFrame Link 2.0)" : "Offline (ADB Fallback)")
+        .arg(adbKeyFingerprint())
+        .arg(m_e2eVerified ? "OK" : "NO")
+        .arg(m_e2eSasCode)
+        .arg(m_deviceModel, m_deviceAndroid, m_deviceSoc, m_deviceQuirkNote)
+        .arg(m_daemonRunning ? m_daemonVersion : QStringLiteral("Stopped"))
+        .arg(m_daemonUid)
+        .arg(m_daemonCodecs)
+        .arg(m_daemonBattery)
+        .arg(m_daemonTempC, 0, 'f', 1)
+        .arg(m_phonePanelOff ? "YES" : "NO")
+        .arg(m_lastShellOutput.left(180))
+        .arg(m_diagLog.size())
+        .arg(m_diagLog.join(QStringLiteral("\n")));
+    return QString::fromStdString(syncframe::security::PrivacyMasker::redact(raw.toStdString()));
+}
+
 QString ConnectivityController::copyMaskedDiagnostics() {
-    QString raw = QStringLiteral("=== SyncFrame 2.0 Phase 3 Diagnostics ===\nState: %1\nADB Key FP: %2\nE2E: %3 (SAS: %4)\nDevice: %5 | %6 | %7\nDaemon: %8 (UID %9 | %10 | %11% | %12C)\n--- Log ---\n%13")
-                      .arg(sessionState(), adbKeyFingerprint(), m_e2eVerified ? "OK" : "NO", m_e2eSasCode,
-                           m_deviceModel, m_deviceAndroid, m_deviceSoc,
-                           m_daemonRunning ? m_daemonVersion : QStringLiteral("Stopped"))
-                      .arg(m_daemonUid).arg(m_daemonCodecs).arg(m_daemonBattery).arg(m_daemonTempC, 0, 'f', 1)
-                      .arg(m_diagLog.join('\n'));
-    QString masked = QString::fromStdString(syncframe::security::PrivacyMasker::redact(raw.toStdString()));
+    QString masked = fullDiagnosticsText();
     if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(masked);
     emit toastRequested(QStringLiteral("Privacy-masked diagnostics copied to clipboard"));
     return masked;

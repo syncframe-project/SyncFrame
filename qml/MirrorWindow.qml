@@ -202,17 +202,18 @@ Window {
 
                 Repeater {
                     model: [
-                        { id: "volUp",   glyph: "+",  tip: "Vol+",    act: false },
-                        { id: "volDn",   glyph: "−",  tip: "Vol-",    act: false },
-                        { id: "screen",  glyph: "☾",  tip: "Panel",   act: netState.phonePanelOff },
-                        { id: "back",    glyph: "◁",  tip: "Back",    act: false },
-                        { id: "home",    glyph: "○",  tip: "Home",    act: false },
-                        { id: "recents", glyph: "▢",  tip: "Recents", act: false },
-                        { id: "rotate",  glyph: "↻",  tip: "Rotate",  act: false },
-                        { id: "persian", glyph: "ف",  tip: "Persian", act: win.showPersianPop },
-                        { id: "magic",   glyph: "✦",  tip: "Magic",   act: mirrorState.magicInputActive },
-                        { id: "laser",   glyph: "◉",  tip: "Laser",   act: mirrorState.laserActive },
-                        { id: "pin",     glyph: "⊤",  tip: "Pin",     act: win.pinOnTop }
+                        { id: "launcher", glyph: "⌂", tipFa: "بازگشت به خانه",  tipEn: "Back to Home",     act: false },
+                        { id: "volUp",    glyph: "+", tipFa: "افزایش صدا",      tipEn: "Volume Up",        act: false },
+                        { id: "volDn",    glyph: "−", tipFa: "کاهش صدا",        tipEn: "Volume Down",      act: false },
+                        { id: "screen",   glyph: "☾", tipFa: "خاموش/روشن صفحه", tipEn: "Screen Off / On",  act: netState.phonePanelOff },
+                        { id: "back",     glyph: "◁", tipFa: "بازگشت (Back)",   tipEn: "Back",             act: false },
+                        { id: "home",     glyph: "○", tipFa: "خانه گوشی",       tipEn: "Phone Home",       act: false },
+                        { id: "recents",  glyph: "▢", tipFa: "برنامه‌های اخیر", tipEn: "Recent Apps",      act: false },
+                        { id: "rotate",   glyph: "↻", tipFa: "چرخش صفحه",       tipEn: "Rotate Display",   act: false },
+                        { id: "persian",  glyph: "ف", tipFa: "تایپ سریع فارسی", tipEn: "Persian Quick-Type", act: win.showPersianPop },
+                        { id: "magic",    glyph: "✦", tipFa: "Magic Input",     tipEn: "Magic Input",      act: mirrorState.magicInputActive },
+                        { id: "laser",    glyph: "◉", tipFa: "نشانگر لیزری",    tipEn: "Laser Pointer",    act: mirrorState.laserActive },
+                        { id: "pin",      glyph: "⊤", tipFa: "پین روی پنجره‌ها", tipEn: "Always on Top",   act: win.pinOnTop }
                     ]
                     delegate: Rectangle {
                         id: tbBtn
@@ -234,11 +235,15 @@ Window {
                         }
 
                         Text { anchors.centerIn: parent; text: modelData.glyph; color: modelData.act ? "#FFFFFF" : "#CBD5E1"; font.pixelSize: 13; font.weight: Font.Bold }
+                        ToolTip.visible: tbMa.containsMouse
+                        ToolTip.delay: 180
+                        ToolTip.text: appState.isRtl ? modelData.tipFa : modelData.tipEn
                         MouseArea {
                             id: tbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 var id = modelData.id;
-                                if (id === "volUp") mirrorState.sendKey(24);
+                                if (id === "launcher") { mirrorState.stopMirror(); win.close(); }
+                                else if (id === "volUp") mirrorState.sendKey(24);
                                 else if (id === "volDn") mirrorState.sendKey(25);
                                 else if (id === "screen") netState.togglePhoneScreenOff();
                                 else if (id === "back") mirrorState.sendKey(4);

@@ -55,6 +55,7 @@ SyncConfigData ConfigSyncManifest::deserializeJson(const std::string& j) {
     c.graphicsMode = gStr(j, "graphicsMode", "High");
     c.activeWallpaper = gStr(j, "activeWallpaper", "rostam");
     c.lightIntensity = std::clamp(gNum(j, "lightIntensity", 0.95), 0.0, 1.5);
+    c.glassBlurLevel = std::clamp(gNum(j, "glassBlurLevel", 0.72), 0.0, 1.0);
     c.wallpaperDim = std::clamp(gNum(j, "wallpaperDim", 0.0), 0.0, 0.65);
     c.lightMotion = gBool(j, "lightMotion", true);
     c.floorReflection = gBool(j, "floorReflection", true);

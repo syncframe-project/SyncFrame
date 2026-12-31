@@ -8,6 +8,7 @@ struct SyncConfigData {
     std::string graphicsMode = "High";
     std::string activeWallpaper = "rostam";
     double lightIntensity = 0.95;
+    double glassBlurLevel = 0.72;
     double wallpaperDim = 0.0;
     bool lightMotion = true;
     bool floorReflection = true;

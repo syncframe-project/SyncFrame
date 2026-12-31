@@ -1,6 +1,6 @@
 #pragma once
 
-#include "VideoDecoder.hpp"
+#include <QImage>
 #include <QMutex>
 #include <QQuickItem>
 #include <QString>
@@ -21,7 +21,7 @@ public:
     QString channelId() const { return m_channelId; }
     void setChannelId(const QString& id);
 
-    void presentYuvFrame(const YuvVideoFrame& yuv);
+    void presentFrame(const QImage& rgbaFrame);
     void clearFrame();
 
     int videoWidth() const { return m_videoW; }
@@ -42,7 +42,7 @@ private:
 
     QString m_channelId = QStringLiteral("mirror");
     mutable QMutex m_mutex;
-    YuvVideoFrame m_pendingYuv;
+    QImage m_pendingFrame;
     bool m_dirty = false;
     bool m_hasFrame = false;
     int m_videoW = 0;

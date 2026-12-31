@@ -1,4 +1,4 @@
-name: Build SyncFrame 2.0 (Phase 4.5-A Multi-Window + HEVC/AV1 GPU YUV)
+name: Build SyncFrame 2.0 (Phase 4.5 Windows + Android Companion APK)
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-phase45a:
+  build-windows:
     runs-on: windows-latest
     defaults:
       run:
@@ -14,9 +14,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Compile Android Daemon JAR (syncframe-daemon.jar — HEVC/AV1 + Android 17 DisplayControl)
+      - name: Compile Android Daemon JAR (syncframe-daemon.jar)
         run: |
           $sdk = $env:ANDROID_HOME
           if ([string]::IsNullOrWhiteSpace($sdk)) { $sdk = $env:ANDROID_SDK_ROOT }
@@ -39,7 +39,6 @@ jobs:
           $jarOut = Join-Path $outDir "syncframe-daemon.jar"
           & $d8.FullName --min-api 29 --lib $androidJar.FullName --output $jarOut $classFiles
           if ($LASTEXITCODE -ne 0) { throw "d8 jar packaging failed!" }
-
           Write-Host "[SUCCESS] Built syncframe-daemon.jar ($((Get-Item $jarOut).Length) bytes)"
 
       - name: Download FFmpeg LGPL Win64 Shared SDK
@@ -60,45 +59,58 @@ jobs:
           $ffResolved = (Get-ChildItem -Path $ffDir -Directory | Select-Object -First 1).FullName
           "FFMPEG_ROOT_RESOLVED=$ffResolved" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Setup MSVC Developer Environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
+      - name: Install Qt 6.8.3 + Shader Tools via Python aqtinstall (Zero Node 20 Actions!)
+        run: |
+          python -m pip install -q --upgrade pip aqtinstall
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtshadertools -O C:\Qt
+          $qtDir = "C:\Qt\6.8.3\msvc2022_64"
+          if (-not (Test-Path (Join-Path $qtDir "bin\windeployqt.exe"))) {
+            throw "Qt 6.8.3 installation verification failed at $qtDir"
+          }
+          "Qt6_DIR=$qtDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "QT_ROOT_DIR=$qtDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "[SUCCESS] Installed Qt 6.8.3 at $qtDir"
 
-      - name: Install Qt 6.8 + Shader Tools
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_msvc2022_64'
-          modules: 'qtshadertools'
-
-      - name: Configure CMake (Ninja + MSVC + OpenSSL 3 + FFmpeg)
+      - name: Configure, Build & Test with Native Visual Studio DevShell (Zero Node 20 Actions!)
         run: |
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+
+          # Locate Visual Studio natively via vswhere.exe (eliminates deprecated ilammy/msvc-dev-cmd@v1!)
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ([string]::IsNullOrWhiteSpace($vsPath)) { throw "Visual Studio C++ tools not found!" }
+          $devShellDll = Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Import-Module $devShellDll
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+
           $osslRoot = ""
           foreach ($cand in @("C:\Program Files\OpenSSL-Win64", "C:\Program Files\OpenSSL", "C:\OpenSSL-Win64", $env:OPENSSL_ROOT_DIR)) {
             if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path (Join-Path $cand "include\openssl\ssl.h"))) { $osslRoot = $cand; break }
           }
           if ([string]::IsNullOrWhiteSpace($osslRoot)) { choco install openssl -y --no-progress; $osslRoot = "C:\Program Files\OpenSSL-Win64" }
           "OPENSSL_ROOT_RESOLVED=$osslRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          if (-not [string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) {
+            "VC_REDIST_RESOLVED=$env:VCToolsRedistDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
           $qtPrefix = $env:Qt6_DIR
           if ([string]::IsNullOrWhiteSpace($qtPrefix)) { $qtPrefix = $env:QT_ROOT_DIR }
+
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_PREFIX_PATH=$qtPrefix" `
             "-DOPENSSL_ROOT_DIR=$osslRoot" `
             "-DFFMPEG_ROOT=$env:FFMPEG_ROOT_RESOLVED"
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
-      - name: Build SyncFrame 2.0 (Phase 4.5-A)
-        run: cmake --build build --parallel
+          cmake --build build --parallel
+          if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
 
-      - name: Run All 67 C++20 Unit Tests
-        run: ctest --test-dir build --output-on-failure
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
 
-      - name: Package Clean Portable Win64 Build + Live Smoke, Crypto, HEVC/AV1 & JAR Self-Test
+      - name: Package Clean Portable Win64 Build + Live Smoke Self-Test
         run: |
-          $dist    = "dist\SyncFrame_v2_Phase4.5A"
+          $dist    = "dist\SyncFrame_v2_Phase4.5"
           $runtime = Join-Path $dist "runtime"
           New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 
@@ -113,9 +125,8 @@ jobs:
           & $windeployqt --release --no-translations --no-compiler-runtime --qmldir qml (Join-Path $runtime "SyncFrameCore.exe")
           Get-ChildItem -Path $dist -Recurse -Filter "vc_redist*.exe" | Remove-Item -Force -ErrorAction SilentlyContinue
 
-          # Copy ONLY avcodec, avutil, swresample (no swscale needed thanks to GPU YUV shader!)
           $ffBin = Join-Path $env:FFMPEG_ROOT_RESOLVED "bin"
-          foreach ($pat in @("avcodec-*.dll", "avutil-*.dll", "swresample-*.dll")) {
+          foreach ($pat in @("avcodec-*.dll", "avutil-*.dll", "swscale-*.dll", "swresample-*.dll")) {
             Get-ChildItem -Path $ffBin -Filter $pat -ErrorAction SilentlyContinue | Copy-Item -Destination $runtime -Force
           }
 
@@ -125,8 +136,9 @@ jobs:
             if (Test-Path $src) { Copy-Item $src -Destination $runtime -Force }
           }
 
-          if (-not [string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) {
-            $crtDir = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir "x64") -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+          $vcRedist = $env:VC_REDIST_RESOLVED
+          if (-not [string]::IsNullOrWhiteSpace($vcRedist)) {
+            $crtDir = Get-ChildItem -Path (Join-Path $vcRedist "x64") -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
             if ($crtDir) {
               foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "concrt140.dll")) {
                 $srcDll = Join-Path $crtDir.FullName $dll
@@ -144,10 +156,44 @@ jobs:
             throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
           }
           Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase4.5A_Win64.zip" -Force
+          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase4.5_Win64.zip" -Force
 
-      - name: Upload Windows Phase 4.5-A Build Artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload Windows Phase 4.5 Build Artifact
+        uses: actions/upload-artifact@v7
         with:
-          name: SyncFrame_v2_Phase4.5A_Win64
-          path: SyncFrame_v2_Phase4.5A_Win64.zip
+          name: SyncFrame_v2_Phase4.5_Win64
+          path: SyncFrame_v2_Phase4.5_Win64.zip
+
+  build-android-companion:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 9.9.4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Build Signed Release SyncFrameLink2.apk
+        working-directory: companion
+        run: gradle assembleRelease --no-daemon
+
+      - name: Verify APK & Prepare Artifact
+        run: |
+          mkdir -p dist
+          cp companion/app/build/outputs/apk/release/app-release.apk dist/SyncFrameLink2.apk
+          ls -lh dist/SyncFrameLink2.apk
+          keytool -printcert -jarfile dist/SyncFrameLink2.apk
+
+      - name: Upload SyncFrameLink2.apk Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SyncFrameLink2-APK
+          path: dist/SyncFrameLink2.apk

@@ -1,6 +1,5 @@
 package com.syncframe.daemon;
 
-import android.os.Build;
 import android.os.IBinder;
 import dalvik.system.PathClassLoader;
 import java.io.BufferedReader;
@@ -19,6 +18,7 @@ public final class DisplayPowerService {
     private String lastError = "";
 
     private static Class<?> cachedDisplayControlClass;
+    private static String cachedLoadTrace = "";
 
     private static String describeThrowable(Throwable t) {
         if (t instanceof InvocationTargetException && t.getCause() != null) {
@@ -28,48 +28,76 @@ public final class DisplayPowerService {
         return t.getClass().getSimpleName() + (msg != null && !msg.isEmpty() ? (":" + msg) : "");
     }
 
+    private static void ensureAndroidServersNativeLib(ClassLoader loader) {
+        // 1. Official Android ART internal binding: Runtime.getRuntime().loadLibrary0(ClassLoader, "android_servers")
+        try {
+            Method m = Runtime.class.getDeclaredMethod("loadLibrary0", ClassLoader.class, String.class);
+            m.setAccessible(true);
+            m.invoke(Runtime.getRuntime(), loader, "android_servers");
+            return;
+        } catch (Throwable ignored) {}
+
+        // 2. Fallback direct shared-object load
+        for (String path : new String[]{"/system/lib64/libandroid_servers.so", "/system/lib/libandroid_servers.so"}) {
+            try {
+                System.load(path);
+                return;
+            } catch (Throwable ignored) {}
+        }
+    }
+
     public static synchronized Class<?> loadDisplayControlClass() {
         if (cachedDisplayControlClass != null) return cachedDisplayControlClass;
+        StringBuilder trace = new StringBuilder();
 
-        // 1. Direct load (Android <= 13 or already on bootclasspath)
+        // 1. Direct load
         try {
             cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl");
             return cachedDisplayControlClass;
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            trace.append("direct:").append(describeThrowable(t)).append(";");
+        }
 
-        // 2. Android 14-17 official scrcpy technique: ClassLoaderFactory with isNamespaceShared=true
-        //    so native JNI symbols in /system/lib64/libandroid_servers.so resolve cleanly!
+        // 2. Android 14-17 official scrcpy recipe: ClassLoaderFactory(targetSdk=0, isNamespaceShared=true) + loadLibrary0("android_servers")
         try {
             Class<?> clf = Class.forName("com.android.internal.os.ClassLoaderFactory");
             Method create = clf.getDeclaredMethod(
                     "createClassLoader",
                     String.class, String.class, String.class,
                     ClassLoader.class, int.class, boolean.class, String.class);
+            create.setAccessible(true);
             ClassLoader loader = (ClassLoader) create.invoke(
                     null,
                     "/system/framework/services.jar",
                     null,
                     null,
                     ClassLoader.getSystemClassLoader(),
-                    Build.VERSION.SDK_INT,
+                    0,
                     true,
                     null);
             if (loader != null) {
-                cachedDisplayControlClass = loader.loadClass("com.android.server.display.DisplayControl");
+                ensureAndroidServersNativeLib(loader);
+                cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl", true, loader);
                 return cachedDisplayControlClass;
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            trace.append("clf:").append(describeThrowable(t)).append(";");
+        }
 
-        // 3. Fallback: PathClassLoader with /system/lib64 library search path
+        // 3. Fallback: PathClassLoader with /system/lib64
         try {
             PathClassLoader loader = new PathClassLoader(
                     "/system/framework/services.jar",
                     "/system/lib64:/system/lib",
                     ClassLoader.getSystemClassLoader());
-            cachedDisplayControlClass = loader.loadClass("com.android.server.display.DisplayControl");
+            ensureAndroidServersNativeLib(loader);
+            cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl", true, loader);
             return cachedDisplayControlClass;
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            trace.append("pcl:").append(describeThrowable(t)).append(";");
+        }
 
+        cachedLoadTrace = trace.toString();
         return null;
     }
 
@@ -106,52 +134,67 @@ public final class DisplayPowerService {
 
     public synchronized boolean setDisplayPowerMode(boolean screenOn) {
         int mode = screenOn ? 2 : 0; // POWER_MODE_NORMAL=2, POWER_MODE_OFF=0
-        lastError = "";
-        IBinder token = getMainDisplayToken();
-        if (token == null) {
-            lastError = "display_token_null";
-            return false;
-        }
+        StringBuilder errs = new StringBuilder();
+        IBinder token = getMainDisplayToken(errs);
 
-        // Path 1: SurfaceControl.setDisplayPowerMode(IBinder, int)
-        try {
-            Class<?> sc = Class.forName("android.view.SurfaceControl");
-            Method setPower = sc.getMethod("setDisplayPowerMode", IBinder.class, int.class);
-            setPower.invoke(null, token, mode);
-            panelTurnedOff = !screenOn;
-            return true;
-        } catch (Throwable t) {
-            lastError = "SC(" + describeThrowable(t) + ")";
-        }
-
-        // Path 2: DisplayControl.setDisplayPowerMode(IBinder, int)
-        try {
-            Class<?> dc = loadDisplayControlClass();
-            if (dc != null) {
-                Method setPower = dc.getMethod("setDisplayPowerMode", IBinder.class, int.class);
+        if (token != null) {
+            try {
+                Class<?> sc = Class.forName("android.view.SurfaceControl");
+                Method setPower = sc.getDeclaredMethod("setDisplayPowerMode", IBinder.class, int.class);
+                setPower.setAccessible(true);
                 setPower.invoke(null, token, mode);
                 panelTurnedOff = !screenOn;
+                lastError = "";
                 return true;
+            } catch (Throwable t) {
+                errs.append("SC:").append(describeThrowable(t)).append(";");
             }
-        } catch (Throwable t) {
-            lastError += "|DC(" + describeThrowable(t) + ")";
+
+            try {
+                Class<?> dc = loadDisplayControlClass();
+                if (dc != null) {
+                    Method setPower = dc.getDeclaredMethod("setDisplayPowerMode", IBinder.class, int.class);
+                    setPower.setAccessible(true);
+                    setPower.invoke(null, token, mode);
+                    panelTurnedOff = !screenOn;
+                    lastError = "";
+                    return true;
+                }
+            } catch (Throwable t) {
+                errs.append("DC:").append(describeThrowable(t)).append(";");
+            }
         }
 
-        // Path 3: DisplayManagerGlobal.requestDisplayPower(int displayId, boolean on) (Android 15-17)
+        // Android 15-17 DisplayManagerGlobal fallback
         try {
             Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
             Object dmg = dmgCls.getMethod("getInstance").invoke(null);
-            for (Method m : dmgCls.getMethods()) {
+            for (Method m : dmgCls.getDeclaredMethods()) {
                 if ("setDisplayPowerMode".equals(m.getName()) && m.getParameterTypes().length == 2) {
+                    m.setAccessible(true);
                     m.invoke(dmg, 0, mode);
                     panelTurnedOff = !screenOn;
+                    lastError = "";
                     return true;
                 }
             }
         } catch (Throwable t) {
-            lastError += "|DMG(" + describeThrowable(t) + ")";
+            errs.append("DMG:").append(describeThrowable(t)).append(";");
         }
 
+        // Append available power/token methods for instant Android 17 diagnostics if ROM changed signatures
+        try {
+            Class<?> sc = Class.forName("android.view.SurfaceControl");
+            StringBuilder found = new StringBuilder("availSC[");
+            for (Method m : sc.getDeclaredMethods()) {
+                String n = m.getName();
+                if (n.contains("Power") || n.contains("PhysicalDisplay")) found.append(n).append(",");
+            }
+            found.append("]");
+            errs.append(found);
+        } catch (Throwable ignored) {}
+
+        lastError = errs.toString();
         return false;
     }
 
@@ -172,37 +215,53 @@ public final class DisplayPowerService {
     }
 
     public static IBinder getMainDisplayToken() {
-        // 1. Android 14-17: DisplayControl loaded via shared-namespace ClassLoaderFactory
+        return getMainDisplayToken(null);
+    }
+
+    private static IBinder getMainDisplayToken(StringBuilder errs) {
         try {
             Class<?> dc = loadDisplayControlClass();
             if (dc != null) {
-                Method getIds = dc.getMethod("getPhysicalDisplayIds");
+                Method getIds = dc.getDeclaredMethod("getPhysicalDisplayIds");
+                getIds.setAccessible(true);
                 long[] ids = (long[]) getIds.invoke(null);
                 if (ids != null && ids.length > 0) {
-                    Method getTok = dc.getMethod("getPhysicalDisplayToken", long.class);
+                    Method getTok = dc.getDeclaredMethod("getPhysicalDisplayToken", long.class);
+                    getTok.setAccessible(true);
                     IBinder tok = (IBinder) getTok.invoke(null, ids[0]);
                     if (tok != null) return tok;
                 }
+            } else if (errs != null && !cachedLoadTrace.isEmpty()) {
+                errs.append("loadDC[").append(cachedLoadTrace).append("];");
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            if (errs != null) errs.append("dcTok:").append(describeThrowable(t)).append(";");
+        }
 
-        // 2. Android 12-13: SurfaceControl.getPhysicalDisplayIds()
         try {
             Class<?> sc = Class.forName("android.view.SurfaceControl");
-            Method getIds = sc.getMethod("getPhysicalDisplayIds");
+            Method getIds = sc.getDeclaredMethod("getPhysicalDisplayIds");
+            getIds.setAccessible(true);
             long[] ids = (long[]) getIds.invoke(null);
             if (ids != null && ids.length > 0) {
-                Method getTok = sc.getMethod("getPhysicalDisplayToken", long.class);
+                Method getTok = sc.getDeclaredMethod("getPhysicalDisplayToken", long.class);
+                getTok.setAccessible(true);
                 IBinder tok = (IBinder) getTok.invoke(null, ids[0]);
                 if (tok != null) return tok;
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            if (errs != null) errs.append("scIds:").append(describeThrowable(t)).append(";");
+        }
 
-        // 3. Legacy fallback
         try {
             Class<?> sc = Class.forName("android.view.SurfaceControl");
-            return (IBinder) sc.getMethod("getInternalDisplayToken").invoke(null);
-        } catch (Throwable ignored) {}
+            Method getInt = sc.getDeclaredMethod("getInternalDisplayToken");
+            getInt.setAccessible(true);
+            IBinder tok = (IBinder) getInt.invoke(null);
+            if (tok != null) return tok;
+        } catch (Throwable t) {
+            if (errs != null) errs.append("scInt:").append(describeThrowable(t)).append(";");
+        }
 
         return null;
     }

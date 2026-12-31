@@ -46,7 +46,7 @@ Item {
         id: glassEffect
         anchors.fill: parent
 
-        property variant backdropTex: sampledBackdrop
+        property var backdropTex: sampledBackdrop
         property real uWidth: Math.max(2, root.width)
         property real uHeight: Math.max(2, root.height)
         property real uRadius: root.radius

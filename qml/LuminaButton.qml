@@ -45,7 +45,7 @@ Item {
         color: root.active
             ? root.theme.primaryContainer
             : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
-        border.width: root.active ? 1.35 : 1.0
+        border.width: root.active ? 2 : 1
         border.color: root.active
             ? Qt.rgba(root.theme.primary.r, root.theme.primary.g, root.theme.primary.b, 0.88)
             : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(1, 1, 1, 0.12))
@@ -85,7 +85,7 @@ Item {
                 text: root.text
                 color: root.active ? "#FFFFFF" : root.theme.textPrimary
                 font.family: root.theme.fontFamily
-                font.pixelSize: root.compact ? 11.5 : 12.5
+                font.pixelSize: root.compact ? 12 : 13
                 font.weight: root.active ? Font.DemiBold : Font.Medium
                 anchors.verticalCenter: parent.verticalCenter
             }

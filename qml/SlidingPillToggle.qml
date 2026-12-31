@@ -33,7 +33,7 @@ Item {
             x: root.selectedIndex === 0 ? pad : (pad + slotW)
             radius: root.theme.isLiquidGlass ? height * 0.5 : 11
             color: root.theme.primaryContainer
-            border.width: 1.3
+            border.width: 2
             border.color: Qt.rgba(root.theme.primary.r, root.theme.primary.g, root.theme.primary.b, 0.85)
 
             Behavior on x {
@@ -59,7 +59,7 @@ Item {
                     text: root.leftText
                     color: root.selectedIndex === 0 ? "#FFFFFF" : root.theme.textSecondary
                     font.family: root.theme.fontFamily
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                     font.weight: root.selectedIndex === 0 ? Font.DemiBold : Font.Normal
                     Behavior on color { ColorAnimation { duration: root.motion.opticalColorMs } }
                 }
@@ -77,7 +77,7 @@ Item {
                     text: root.rightText
                     color: root.selectedIndex === 1 ? "#FFFFFF" : root.theme.textSecondary
                     font.family: root.theme.fontFamily
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                     font.weight: root.selectedIndex === 1 ? Font.DemiBold : Font.Normal
                     Behavior on color { ColorAnimation { duration: root.motion.opticalColorMs } }
                 }

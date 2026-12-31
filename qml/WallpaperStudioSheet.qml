@@ -39,7 +39,7 @@ LuminaMorphSheet {
                             : "Real-time 120Hz GPU Monet dual-tone refraction & live mirrored floor"
                         color: root.theme.textSecondary
                         font.family: root.theme.fontFamily
-                        font.pixelSize: 10.5
+                        font.pixelSize: 11
                     }
                 }
                 LuminaButton {
@@ -82,7 +82,7 @@ LuminaMorphSheet {
                             anchors.fill: parent
                             radius: 14
                             color: isActive ? root.theme.primaryContainer : Qt.rgba(1, 1, 1, 0.05)
-                            border.width: isActive ? 1.5 : 1.0
+                            border.width: isActive ? 2 : 1
                             border.color: isActive ? root.theme.primary : Qt.rgba(1, 1, 1, 0.14)
 
                             Behavior on color { ColorAnimation { duration: root.motion.opticalColorMs } }
@@ -181,7 +181,7 @@ LuminaMorphSheet {
                         text: appState.primaryHex + "  /  " + appState.secondaryHex + " (" + Math.round(appState.hueSeparationDeg) + "°)"
                         color: root.theme.primary
                         font.family: "Consolas"
-                        font.pixelSize: 10.5
+                        font.pixelSize: 11
                     }
                 }
 
@@ -204,7 +204,7 @@ LuminaMorphSheet {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
                             radius: 14
-                            border.width: 1.4
+                            border.width: 1
                             border.color: Qt.rgba(1, 1, 1, swMa.containsMouse ? 0.80 : 0.25)
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
@@ -243,14 +243,14 @@ LuminaMorphSheet {
                         text: appState.isRtl ? "شدت نور کریستالی GPU" : "GPU Crystal Light Intensity"
                         color: root.theme.textSecondary
                         font.family: root.theme.fontFamily
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                         Layout.fillWidth: true
                     }
                     Text {
                         text: Math.round(appState.lightIntensity * 100) + "%"
                         color: root.theme.primary
                         font.family: "Consolas"
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                         font.weight: Font.Bold
                     }
                 }
@@ -266,14 +266,14 @@ LuminaMorphSheet {
                         text: appState.isRtl ? "تیرگی ملایم پس‌زمینه" : "Wallpaper Dimmer"
                         color: root.theme.textSecondary
                         font.family: root.theme.fontFamily
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                         Layout.fillWidth: true
                     }
                     Text {
                         text: Math.round(appState.wallpaperDim * 100) + "%"
                         color: root.theme.textSecondary
                         font.family: "Consolas"
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                     }
                 }
                 Slider {

@@ -97,7 +97,7 @@ Window {
                         text: "SyncFrame 2.0"
                         color: lumina.textPrimary
                         font.family: lumina.fontFamily
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                         font.weight: Font.Bold
                         anchors.verticalCenter: parent.verticalCenter
                     }

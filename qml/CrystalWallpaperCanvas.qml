@@ -86,9 +86,9 @@ Item {
         id: crystalShader
         anchors.fill: parent
 
-        property variant albedoTex: albedoSrc
-        property variant normalTex: normalSrc
-        property variant maskTex: maskSrc
+        property var albedoTex: albedoSrc
+        property var normalTex: normalSrc
+        property var maskTex: maskSrc
 
         property real uPhase: root.phase
         property real uIntensity: appState.lightIntensity

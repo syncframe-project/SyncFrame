@@ -124,7 +124,7 @@ Item {
                             text: appState.isRtl ? modelData.fa : modelData.en
                             color: modelData.ready ? root.theme.textPrimary : root.theme.textSecondary
                             font.family: root.theme.fontFamily
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             font.weight: modelData.ready ? Font.DemiBold : Font.Normal
                             Layout.fillWidth: true
                             elide: Text.ElideRight
@@ -140,7 +140,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: modelData.ready ? (appState.isRtl ? "فعال" : "LIVE") : modelData.phase
                                 color: modelData.ready ? "#6EE7B7" : root.theme.textSecondary
-                                font.pixelSize: 9.5
+                                font.pixelSize: 10
                                 font.weight: Font.Bold
                             }
                         }

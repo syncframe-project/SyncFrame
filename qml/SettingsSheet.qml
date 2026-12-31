@@ -20,7 +20,7 @@ LuminaMorphSheet {
                 text: appState.isRtl ? "زبان طراحی، انیمیشن و عیب‌یابی فاز ۰" : "Design, Motion & Phase 0 Telemetry"
                 color: root.theme.textPrimary
                 font.family: root.theme.fontFamily
-                font.pixelSize: 13.5
+                font.pixelSize: 14
                 font.weight: Font.Bold
                 Layout.fillWidth: true
             }
@@ -163,7 +163,7 @@ LuminaMorphSheet {
                     }
                     Text {
                         text: "Active .sfwall  : " + appState.wallpaperName + " (" + (appState.isSmoothGlass ? "SmoothGlass" : "FacetedCrystal") + ", y=" + appState.contactY.toFixed(3) + ")"
-                        color: root.theme.textSecondary; font.family: "Consolas"; font.pixelSize: 10.5
+                        color: root.theme.textSecondary; font.family: "Consolas"; font.pixelSize: 11
                         elide: Text.ElideRight; Layout.fillWidth: true
                     }
                 }

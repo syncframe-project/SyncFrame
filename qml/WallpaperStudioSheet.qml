@@ -149,7 +149,7 @@ LuminaMorphSheet {
                     theme: root.theme
                     motion: root.motion
                     compact: true
-                    iconGlyph: "📂"
+                    iconGlyph: "⊕"
                     text: appState.isRtl ? "انتخاب عکس / .sfwall" : "Import Image / .sfwall"
                     onClicked: appState.browseAndImportWallpaper()
                 }
@@ -158,7 +158,7 @@ LuminaMorphSheet {
                     theme: root.theme
                     motion: root.motion
                     compact: true
-                    iconGlyph: "📋"
+                    iconGlyph: "⧉"
                     text: appState.isRtl ? "کپی پرامپت 4K" : "Copy 4K AI Prompt"
                     onClicked: appState.copyAiWallpaperPrompt()
                 }

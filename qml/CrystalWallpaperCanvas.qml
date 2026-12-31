@@ -1,9 +1,7 @@
 import QtQuick
-
 Item {
     id: root
     clip: true
-
     property real phase: 0.65
     property color animPrimary: appState.primaryColor
     property color animSecondary: appState.secondaryColor
@@ -12,84 +10,35 @@ Item {
     Behavior on animSecondary { ColorAnimation { duration: appState.reduceMotion ? 1 : 420; easing.type: Easing.OutCubic } }
 
     NumberAnimation on phase {
-        from: 0.0
-        to: Math.PI * 2.0
-        duration: 15000
-        loops: Animation.Infinite
-        running: appState.lightMotion && !appState.reduceMotion
+        from: 0.0; to: Math.PI * 2.0; duration: 15000; loops: Animation.Infinite
+        running: appState.lightMotion && appState.graphicsMode === "High"
     }
-
-    // Source images MUST remain visible:true while ShaderEffectSource.hideSource:true hides them cleanly on GPU!
-    Image {
-        id: albedoImg
-        anchors.fill: parent
-        source: "image://sfwall/albedo?v=" + appState.wallpaperRevision
-        fillMode: Image.PreserveAspectCrop
-        smooth: true
-        mipmap: true
-        cache: false
+    Timer {
+        interval: 16; repeat: true
+        running: appState.lightMotion && appState.graphicsMode === "Balanced"
+        onTriggered: { var n = root.phase + 0.0067; if (n >= Math.PI * 2.0) n -= Math.PI * 2.0; root.phase = n; }
     }
-
-    Image {
-        id: normalImg
-        anchors.fill: parent
-        source: "image://sfwall/normal?v=" + appState.wallpaperRevision
-        fillMode: Image.PreserveAspectCrop
-        smooth: true
-        mipmap: true
-        cache: false
+    function refreshStaticTextures() {
+        if (width < 4 || height < 4) return;
+        albedoSrc.scheduleUpdate(); normalSrc.scheduleUpdate(); maskSrc.scheduleUpdate();
     }
+    onWidthChanged: Qt.callLater(refreshStaticTextures)
+    onHeightChanged: Qt.callLater(refreshStaticTextures)
 
-    Image {
-        id: maskImg
-        anchors.fill: parent
-        source: "image://sfwall/mask?v=" + appState.wallpaperRevision
-        fillMode: Image.PreserveAspectCrop
-        smooth: true
-        mipmap: true
-        cache: false
-    }
+    Image { id: albedoImg; anchors.fill: parent; source: "image://sfwall/albedo?v=" + appState.wallpaperRevision; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false; onStatusChanged: if (status === Image.Ready) albedoSrc.scheduleUpdate() }
+    Image { id: normalImg; anchors.fill: parent; source: "image://sfwall/normal?v=" + appState.wallpaperRevision; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false; onStatusChanged: if (status === Image.Ready) normalSrc.scheduleUpdate() }
+    Image { id: maskImg;   anchors.fill: parent; source: "image://sfwall/mask?v="   + appState.wallpaperRevision; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false; onStatusChanged: if (status === Image.Ready) maskSrc.scheduleUpdate() }
 
-    ShaderEffectSource {
-        id: albedoSrc
-        sourceItem: albedoImg
-        hideSource: true
-        live: true
-        smooth: true
-        mipmap: true
-    }
+    ShaderEffectSource { id: albedoSrc; sourceItem: albedoImg; hideSource: true; live: false; smooth: true; textureSize: Qt.size(Math.max(2, Math.min(1920, Math.round(root.width))), Math.max(2, Math.min(1080, Math.round(root.height)))) }
+    ShaderEffectSource { id: normalSrc; sourceItem: normalImg; hideSource: true; live: false; smooth: true; textureSize: Qt.size(Math.max(2, Math.min(960, Math.round(root.width * 0.65))), Math.max(2, Math.min(540, Math.round(root.height * 0.65)))) }
+    ShaderEffectSource { id: maskSrc;   sourceItem: maskImg;   hideSource: true; live: false; smooth: true; textureSize: Qt.size(Math.max(2, Math.min(960, Math.round(root.width * 0.65))), Math.max(2, Math.min(540, Math.round(root.height * 0.65)))) }
 
-    ShaderEffectSource {
-        id: normalSrc
-        sourceItem: normalImg
-        hideSource: true
-        live: true
-        smooth: true
-        mipmap: true
-    }
-
-    ShaderEffectSource {
-        id: maskSrc
-        sourceItem: maskImg
-        hideSource: true
-        live: true
-        smooth: true
-        mipmap: true
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: "#000000"
-    }
-
+    Rectangle { anchors.fill: parent; color: "#000000" }
     ShaderEffect {
-        id: crystalShader
         anchors.fill: parent
-
         property var albedoTex: albedoSrc
         property var normalTex: normalSrc
         property var maskTex: maskSrc
-
         property real uPhase: root.phase
         property real uIntensity: appState.lightIntensity
         property real uIsSmooth: appState.isSmoothGlass ? 1.0 : 0.0
@@ -103,7 +52,6 @@ Item {
         property real uPad1: 0.0
         property real uPad2: 0.0
         property real uPad3: 0.0
-
         fragmentShader: "qrc:/shaders/crystal_monet.frag.qsb"
     }
 }

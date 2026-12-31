@@ -3,10 +3,8 @@ import QtQuick.Layouts
 
 LuminaMorphSheet {
     id: root
-
     signal closeRequested()
-
-    targetWidth: 420
+    targetWidth: 446
     targetHeight: setCol.implicitHeight + 32
 
     ColumnLayout {
@@ -16,155 +14,73 @@ LuminaMorphSheet {
 
         RowLayout {
             Layout.fillWidth: true
-            Text {
-                text: appState.isRtl ? "زبان طراحی، انیمیشن و عیب‌یابی فاز ۰" : "Design, Motion & Phase 0 Telemetry"
-                color: root.theme.textPrimary
-                font.family: root.theme.fontFamily
-                font.pixelSize: 14
-                font.weight: Font.Bold
-                Layout.fillWidth: true
-            }
-            LuminaButton {
-                theme: root.theme
-                motion: root.motion
-                compact: true
-                text: "✕"
-                onClicked: root.closeRequested()
-            }
+            Text { text: appState.isRtl ? "زبان طراحی، گرافیک و تله‌متری" : "Design, Graphics & Telemetry"; color: root.theme.textPrimary; font.family: root.theme.fontFamily; font.pixelSize: 14; font.weight: Font.Bold; Layout.fillWidth: true }
+            LuminaButton { theme: root.theme; motion: root.motion; compact: true; text: "✕"; onClicked: root.closeRequested() }
         }
 
-        // Elastic Sliding Pill for Design Mode
         StaggeredReveal {
-            motion: root.motion
-            active: root.open
-            orderIndex: 1
-            Layout.fillWidth: true
-            Layout.preferredHeight: 60
-
+            motion: root.motion; active: root.open; orderIndex: 1; Layout.fillWidth: true; Layout.preferredHeight: 60
             ColumnLayout {
-                anchors.fill: parent
-                spacing: 5
-                Text {
-                    text: appState.isRtl ? "زبان طراحی (Lumina Frame 2.0)" : "Design Language (Lumina Frame 2.0)"
-                    color: root.theme.textSecondary
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: 11
-                }
+                anchors.fill: parent; spacing: 5
+                Text { text: appState.isRtl ? "زبان طراحی (Lumina Frame 2.0)" : "Design Language (Lumina Frame 2.0)"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 11 }
                 SlidingPillToggle {
-                    Layout.fillWidth: true
-                    theme: root.theme
-                    motion: root.motion
-                    leftText: appState.isRtl ? "شیشه مایع (Liquid Glass)" : "Liquid Glass (GPU)"
-                    rightText: "Material 3 Expressive"
+                    Layout.fillWidth: true; theme: root.theme; motion: root.motion
+                    options: [ appState.isRtl ? "شیشه مایع (Liquid Glass)" : "Liquid Glass (GPU)", "Material 3 Expressive" ]
                     selectedIndex: appState.isLiquidGlass ? 0 : 1
                     onSelected: function(idx) { appState.designMode = (idx === 0) ? "LiquidGlass" : "Material3"; }
                 }
             }
         }
 
-        // Elastic Sliding Pill for Language (RTL vs LTR)
         StaggeredReveal {
-            motion: root.motion
-            active: root.open
-            orderIndex: 2
-            Layout.fillWidth: true
-            Layout.preferredHeight: 60
-
+            motion: root.motion; active: root.open; orderIndex: 2; Layout.fillWidth: true; Layout.preferredHeight: 60
             ColumnLayout {
-                anchors.fill: parent
-                spacing: 5
-                Text {
-                    text: appState.isRtl ? "زبان و جهت رابط کاربری" : "Language & Layout Direction"
-                    color: root.theme.textSecondary
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: 11
-                }
+                anchors.fill: parent; spacing: 5
+                Text { text: appState.isRtl ? "زبان و جهت رابط کاربری" : "Language & Layout Direction"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 11 }
                 SlidingPillToggle {
-                    Layout.fillWidth: true
-                    theme: root.theme
-                    motion: root.motion
-                    leftText: "فارسی (راست‌به‌چپ RTL)"
-                    rightText: "English (LTR)"
+                    Layout.fillWidth: true; theme: root.theme; motion: root.motion
+                    options: ["فارسی (راست‌به‌چپ)", "English (LTR)"]
                     selectedIndex: appState.isRtl ? 0 : 1
                     onSelected: function(idx) { appState.language = (idx === 0) ? "FA" : "EN"; }
                 }
             }
         }
 
-        // Lumina Motion 2.0 Toggle (Fluid Jelly Physics vs Reduce Motion)
         StaggeredReveal {
-            motion: root.motion
-            active: root.open
-            orderIndex: 3
-            Layout.fillWidth: true
-            Layout.preferredHeight: 60
-
+            motion: root.motion; active: root.open; orderIndex: 3; Layout.fillWidth: true; Layout.preferredHeight: 74
             ColumnLayout {
-                anchors.fill: parent
-                spacing: 5
-                Text {
-                    text: appState.isRtl ? "موتور انیمیشن (Lumina Motion 2.0)" : "Motion Engine (Lumina Motion 2.0)"
-                    color: root.theme.textSecondary
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: 11
-                }
+                anchors.fill: parent; spacing: 5
+                Text { text: appState.isRtl ? "حالت گرافیکی و نرخ فریم" : "Graphics Performance & Refresh Profile"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 11 }
                 SlidingPillToggle {
-                    Layout.fillWidth: true
-                    theme: root.theme
-                    motion: root.motion
-                    leftText: appState.isRtl ? "فیزیک ژله‌ای ۱۲۰ هرتز" : "120Hz Fluid Jelly"
-                    rightText: appState.isRtl ? "کاهش حرکت" : "Reduce Motion"
-                    selectedIndex: appState.reduceMotion ? 1 : 0
-                    onSelected: function(idx) { appState.reduceMotion = (idx === 1); }
+                    Layout.fillWidth: true; theme: root.theme; motion: root.motion
+                    options: appState.isRtl ? ["بالا (حداکثر Hz)", "متعادل (60 FPS)", "کم‌مصرف (Low)"] : ["High (Max Hz)", "Balanced (60 FPS)", "Low (Power Save)"]
+                    selectedIndex: appState.graphicsModeIndex
+                    onSelected: function(idx) { appState.setGraphicsModeByIndex(idx); }
+                }
+                Text {
+                    text: appState.graphicsMode === "High"
+                        ? (appState.isRtl ? "حداکثر رفرش‌ریت مانیتور (144Hz) + تمام انیمیشن‌های ژله‌ای بدون محدودیت" : "Max monitor refresh rate + all 120Hz+ jelly animations uncapped")
+                        : (appState.graphicsMode === "Balanced"
+                            ? (appState.isRtl ? "حداکثر ۶۰ فریم نرم با حفظ تمام انیمیشن‌ها و مصرف انرژی کمتر" : "Smooth 60 FPS cap keeping ALL Lumina Motion 2.0 animations active")
+                            : (appState.isRtl ? "کاهش حرکت و توقف چرخش مداوم (۱ تا ۴۸ فریم فقط هنگام تعامل)" : "Reduce Motion & idle static wallpaper (1-48 FPS on demand)"))
+                    color: root.theme.primary; font.family: root.theme.fontFamily; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true
                 }
             }
         }
 
-        // Phase 0 Live Exit-Criteria Telemetry
         StaggeredReveal {
-            motion: root.motion
-            active: root.open
-            orderIndex: 4
-            Layout.fillWidth: true
-            Layout.preferredHeight: diagCol.implicitHeight + 20
-
+            motion: root.motion; active: root.open; orderIndex: 4; Layout.fillWidth: true; Layout.preferredHeight: diagCol.implicitHeight + 20
             Rectangle {
-                anchors.fill: parent
-                radius: 14
-                color: Qt.rgba(0, 0, 0, 0.36)
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.10)
-
+                anchors.fill: parent; radius: 14; color: Qt.rgba(0, 0, 0, 0.36); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
                 ColumnLayout {
-                    id: diagCol
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 5
-
-                    Text {
-                        text: appState.isRtl ? "گزارش زنده سخت‌افزار (معیار خروج فاز ۰)" : "Live Hardware Telemetry (Phase 0 Exit Criteria)"
-                        color: root.theme.primary
-                        font.family: root.theme.fontFamily
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                    Text {
-                        text: "GPU RHI Backend : " + appState.rhiBackend
-                        color: root.theme.textPrimary; font.family: "Consolas"; font.pixelSize: 11
-                    }
-                    Text {
-                        text: "Process RAM     : " + appState.ramUsageMb.toFixed(1) + " MB (Single Native Process)"
-                        color: appState.ramUsageMb < 85 ? "#6EE7B7" : "#FCD34D"
-                        font.family: "Consolas"; font.pixelSize: 11
-                    }
-                    Text {
-                        text: "Render Rate     : " + appState.fps + " FPS (GPU ShaderEffect)"
-                        color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 11
-                    }
-                    Text {
-                        text: "Active .sfwall  : " + appState.wallpaperName + " (" + (appState.isSmoothGlass ? "SmoothGlass" : "FacetedCrystal") + ", y=" + appState.contactY.toFixed(3) + ")"
-                        color: root.theme.textSecondary; font.family: "Consolas"; font.pixelSize: 11
-                        elide: Text.ElideRight; Layout.fillWidth: true
+                    id: diagCol; anchors.fill: parent; anchors.margins: 10; spacing: 5
+                    Text { text: appState.isRtl ? "گزارش زنده سخت‌افزار و هسته" : "Live Hardware & Core Telemetry"; color: root.theme.primary; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true }
+                    ColumnLayout {
+                        Layout.fillWidth: true; LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true; spacing: 3
+                        Text { text: "GPU RHI Backend : " + appState.rhiBackend + " (" + appState.graphicsMode + ")"; color: root.theme.textPrimary; font.family: "Consolas"; font.pixelSize: 11; horizontalAlignment: Text.AlignLeft; Layout.fillWidth: true }
+                        Text { text: "Process RAM     : " + appState.ramUsageMb.toFixed(1) + " MB (Shared Backdrop FBO)"; color: appState.ramUsageMb < 260 ? "#6EE7B7" : "#FCD34D"; font.family: "Consolas"; font.pixelSize: 11; horizontalAlignment: Text.AlignLeft; Layout.fillWidth: true }
+                        Text { text: "Render Rate     : " + appState.fps + " FPS"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 11; horizontalAlignment: Text.AlignLeft; Layout.fillWidth: true }
+                        Text { text: "Native Core     : Phase 1 (Zero adb.exe | SAS " + netState.e2eSasCode + ")"; color: root.theme.textSecondary; font.family: "Consolas"; font.pixelSize: 10; horizontalAlignment: Text.AlignLeft; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                 }
             }

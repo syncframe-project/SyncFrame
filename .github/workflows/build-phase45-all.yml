@@ -167,12 +167,12 @@ jobs:
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:QSG_RHI_BACKEND = "software"
           $proc = Start-Process -FilePath (Join-Path $runtime "SyncFrameCore.exe") -ArgumentList "--smoke-test" -WorkingDirectory $runtime -NoNewWindow -Wait -PassThru
+          $logFile = Join-Path $dist "syncframe_startup.log"
+          if (Test-Path $logFile) { Get-Content $logFile }
           if ($proc.ExitCode -ne 0) {
-            $logFile = Join-Path $dist "syncframe_startup.log"
-            if (Test-Path $logFile) { Get-Content $logFile }
             throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
           }
-          Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
+          Remove-Item $logFile -Force -ErrorAction SilentlyContinue
           Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase4.5_Win64.zip" -Force
 
       - name: Upload Windows Portable Build (With Bundled Companion APK)

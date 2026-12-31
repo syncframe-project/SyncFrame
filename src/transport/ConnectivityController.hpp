@@ -158,6 +158,7 @@ public:
 
     QString resolveDaemonDexPath() const;
     QString resolveCompanionApkPath() const;
+    void detachImageProvider() { m_imgProvider = nullptr; }
 
 signals:
     void stateChanged();

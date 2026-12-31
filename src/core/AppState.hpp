@@ -56,6 +56,7 @@ class AppState : public QObject {
 public:
     explicit AppState(WallpaperImageProvider* provider, const QString& appBaseDir, const QString& dataDir, QObject* parent = nullptr);
     void attachWindow(QWindow* window, const QString& rhiName);
+    void detachImageProvider() { m_provider = nullptr; }
 
     QString designMode() const { return m_designMode; }
     bool isLiquidGlass() const { return m_designMode == QStringLiteral("LiquidGlass"); }

@@ -18,8 +18,12 @@ Canvas {
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
 
+    onVisibleChanged: if (visible) requestPaint()
+
     onPaint: {
+        if (!visible || width <= 1 || height <= 1) return;
         var ctx = getContext("2d");
+        if (!ctx) return;
         ctx.reset();
         var s = Math.min(width, height) / 24.0;
         ctx.scale(s, s);

@@ -58,14 +58,25 @@ static QString resolvePersistentDataDir(const QString& appDir) {
     QDir().mkpath(local); return local;
 }
 
-static void reportFatalStartup(const QString& logPath, const QString& title, const QString& details, bool silent) {
+static void appendTrace(const QString& logPath, const QString& line) {
     QFile f(logPath);
-    if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
-        QTextStream ts(&f); ts << title << "\n" << details << "\n";
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append)) {
+        QTextStream ts(&f);
+        ts << line << "\n";
+        ts.flush();
     }
+}
+
+static void reportFatalStartup(const QString& logPath, const QString& title, const QString& details, bool silent) {
+    appendTrace(logPath, title + QStringLiteral("\n") + details);
     std::fprintf(stderr, "%s\n%s\n", title.toUtf8().constData(), details.toUtf8().constData());
 #ifdef _WIN32
-    if (!silent) MessageBoxW(nullptr, reinterpret_cast<const wchar_t*>(details.utf16()), reinterpret_cast<const wchar_t*>(title.utf16()), MB_ICONERROR | MB_OK);
+    if (!silent) {
+        MessageBoxW(nullptr,
+                    reinterpret_cast<const wchar_t*>(details.utf16()),
+                    reinterpret_cast<const wchar_t*>(title.utf16()),
+                    MB_ICONERROR | MB_OK);
+    }
 #else
     Q_UNUSED(silent);
 #endif
@@ -77,23 +88,24 @@ int main(int argc, char* argv[]) {
         if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--smoke-test")) smokeTest = true;
     }
 
-    // CRITICAL FIX #1: Enable 8-bit Alpha Channel on Direct3D 11 Swapchain so Windows 11 Acrylic shows cleanly (ZERO opaque black layer!)
-    QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
-    fmt.setAlphaBufferSize(8);
-    QSurfaceFormat::setDefaultFormat(fmt);
-
+    // Enable 8-bit Alpha Channel on Direct3D 11 Swapchain for true Win11 Acrylic (skip under offscreen software smoke-test!)
+    if (!smokeTest) {
+        QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
+        fmt.setAlphaBufferSize(8);
+        QSurfaceFormat::setDefaultFormat(fmt);
 #ifdef _WIN32
-    if (!smokeTest) QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
 #endif
+    }
+
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame2"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
     app.setApplicationVersion(QStringLiteral("2.0.8"));
-
-    // CRITICAL FIX #2: Prevent Qt from killing the process when Launcher hides while transitioning to DeX/Mirror/Webcam/Sync!
     app.setQuitOnLastWindowClosed(false);
+
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {
         syncframe::core::Win32GlassHelper::cleanupTrayNotification();
     });
@@ -105,13 +117,18 @@ int main(int argc, char* argv[]) {
     const QString appDir = QCoreApplication::applicationDirPath();
     const QString dataDir = resolvePersistentDataDir(appDir);
     const QString logPath = QDir(appDir).filePath(QStringLiteral("../syncframe_startup.log"));
+    if (smokeTest) {
+        QFile::remove(logPath);
+        appendTrace(logPath, QStringLiteral("[1/6] Smoke test started"));
+    }
 
     if (smokeTest) {
         std::string sr, ar, vr;
         if (!syncframe::security::SecureChannel::runSelfTest(sr)) { reportFatalStartup(logPath, QStringLiteral("E2E Fail"), QString::fromStdString(sr), true); return 3; }
         if (!syncframe::transport::AdbCrypto::runSelfTest(ar)) { reportFatalStartup(logPath, QStringLiteral("ADB Crypto Fail"), QString::fromStdString(ar), true); return 4; }
         if (!syncframe::video::VideoDecoder::runSelfTest(vr)) { reportFatalStartup(logPath, QStringLiteral("FFmpeg Video Fail"), QString::fromStdString(vr), true); return 7; }
-        std::printf("[CORE-PASS] %s | %s | %s\n", sr.c_str(), ar.c_str(), vr.c_str());
+        appendTrace(logPath, QStringLiteral("[2/6] CORE-PASS: %1 | %2 | %3")
+                                 .arg(QString::fromStdString(sr), QString::fromStdString(ar), QString::fromStdString(vr)));
     }
 
     qmlRegisterType<syncframe::video::MirrorVideoItem>("SyncFrame.Video", 2, 0, "MirrorVideoItem");
@@ -121,24 +138,17 @@ int main(int argc, char* argv[]) {
     QIcon appIcon(ic);
     if (!appIcon.isNull()) app.setWindowIcon(appIcon);
 
-    QQmlApplicationEngine engine;
+    // LIFETIME SAFETY FIX:
+    // Construct ALL C++ controllers & `warns` BEFORE `QQmlApplicationEngine` so `~QQmlApplicationEngine()`
+    // destroys every QML window/binding while all C++ context objects are still 100% alive (ZERO heap corruption on exit!)
     QStringList warns;
-
     auto* imgProv = new syncframe::core::WallpaperImageProvider();
-    engine.addImageProvider(QStringLiteral("sfwall"), imgProv);
 
     syncframe::core::AppState appState(imgProv, appDir, dataDir);
     syncframe::transport::ConnectivityController netState(imgProv, &appState, appDir, dataDir);
     syncframe::video::MirrorController mirrorState(&netState);
     syncframe::video::WebcamController webcamState(&netState, &mirrorState);
     syncframe::sync::SyncHubController syncState(&netState);
-
-    QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app, [&](const QList<QQmlError>& l) {
-        for (const auto& e : l) {
-            warns << e.toString();
-            netState.logMessage(QStringLiteral("[QML] ") + e.toString());
-        }
-    });
 
     QObject::connect(&netState, &syncframe::transport::ConnectivityController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&mirrorState, &syncframe::video::MirrorController::toastRequested, &appState, &syncframe::core::AppState::showToast);
@@ -154,42 +164,70 @@ int main(int argc, char* argv[]) {
             reportFatalStartup(logPath, QStringLiteral("Smoke Fail"), QStringLiteral("Invalid JAR/DEX header"), true);
             return 6;
         }
-        std::printf("[DAEMON-PASS] Verified %s (%lld bytes)\n", jarPath.toUtf8().constData(), static_cast<long long>(dfCheck.size()));
+        appendTrace(logPath, QStringLiteral("[3/6] DAEMON-PASS: %1 (%2 bytes)").arg(jarPath).arg(dfCheck.size()));
     }
 
-    engine.rootContext()->setContextProperty(QStringLiteral("appState"), &appState);
-    engine.rootContext()->setContextProperty(QStringLiteral("netState"), &netState);
-    engine.rootContext()->setContextProperty(QStringLiteral("mirrorState"), &mirrorState);
-    engine.rootContext()->setContextProperty(QStringLiteral("webcamState"), &webcamState);
-    engine.rootContext()->setContextProperty(QStringLiteral("syncState"), &syncState);
+    int exitCode = 0;
+    {
+        QQmlApplicationEngine engine;
+        engine.addImageProvider(QStringLiteral("sfwall"), imgProv);
 
-    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&]() {
-        reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"), warns.isEmpty() ? QStringLiteral("Main failed") : warns.join('\n'), smokeTest);
-        QCoreApplication::exit(-1);
-    }, Qt::QueuedConnection);
+        auto warnConn = QObject::connect(&engine, &QQmlApplicationEngine::warnings, &netState, [&](const QList<QQmlError>& l) {
+            for (const auto& e : l) {
+                warns << e.toString();
+                netState.logMessage(QStringLiteral("[QML] ") + e.toString());
+            }
+        });
 
-    engine.loadFromModule(QStringLiteral("SyncFrame"), QStringLiteral("Main"));
-    if (engine.rootObjects().isEmpty()) {
-        reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"), warns.isEmpty() ? QStringLiteral("No root") : warns.join('\n'), smokeTest);
-        return -1;
-    }
+        engine.rootContext()->setContextProperty(QStringLiteral("appState"), &appState);
+        engine.rootContext()->setContextProperty(QStringLiteral("netState"), &netState);
+        engine.rootContext()->setContextProperty(QStringLiteral("mirrorState"), &mirrorState);
+        engine.rootContext()->setContextProperty(QStringLiteral("webcamState"), &webcamState);
+        engine.rootContext()->setContextProperty(QStringLiteral("syncState"), &syncState);
 
-    if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst())) {
-        if (!smokeTest) {
-            appState.attachWindow(win, graphicsApiLabel(QQuickWindow::graphicsApi()));
-            syncState.attachWindow(win);
-            QObject::connect(win, &QQuickWindow::frameSwapped, &appState, &syncframe::core::AppState::recordFrameTick, Qt::QueuedConnection);
-            // Auto-connect to last saved phone cleanly after UI renders
-            QTimer::singleShot(900, &netState, &syncframe::transport::ConnectivityController::tryAutoConnectLastDevice);
+        QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&]() {
+            reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"),
+                               warns.isEmpty() ? QStringLiteral("Main failed") : warns.join('\n'), smokeTest);
+            QCoreApplication::exit(-1);
+        }, Qt::QueuedConnection);
+
+        engine.loadFromModule(QStringLiteral("SyncFrame"), QStringLiteral("Main"));
+        if (engine.rootObjects().isEmpty()) {
+            reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"),
+                               warns.isEmpty() ? QStringLiteral("No root") : warns.join('\n'), smokeTest);
+            appState.detachImageProvider();
+            netState.detachImageProvider();
+            return -1;
         }
-    }
 
-    if (smokeTest) {
-        if (!warns.isEmpty()) { reportFatalStartup(logPath, QStringLiteral("QML Smoke Warnings"), warns.join('\n'), true); return 2; }
-        std::printf("[SMOKE-TEST PASS] Phase 4.5 v2.0.8 OK (sas=%s, decoder=%s)\n",
-                    netState.e2eSasCode().toUtf8().constData(),
-                    mirrorState.decoderBackend().toUtf8().constData());
-        QTimer::singleShot(150, &app, &QCoreApplication::quit);
-    }
-    return app.exec();
+        if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst())) {
+            if (!smokeTest) {
+                appState.attachWindow(win, graphicsApiLabel(QQuickWindow::graphicsApi()));
+                syncState.attachWindow(win);
+                QObject::connect(win, &QQuickWindow::frameSwapped, &appState, &syncframe::core::AppState::recordFrameTick, Qt::QueuedConnection);
+                QTimer::singleShot(900, &netState, &syncframe::transport::ConnectivityController::tryAutoConnectLastDevice);
+            }
+        }
+
+        if (smokeTest) {
+            appendTrace(logPath, QStringLiteral("[4/6] QML Main loaded (warnings=%1)").arg(warns.size()));
+            if (!warns.isEmpty()) {
+                reportFatalStartup(logPath, QStringLiteral("QML Smoke Warnings"), warns.join('\n'), true);
+                QObject::disconnect(warnConn);
+                appState.detachImageProvider();
+                netState.detachImageProvider();
+                return 2;
+            }
+            QTimer::singleShot(150, &app, &QCoreApplication::quit);
+        }
+
+        exitCode = app.exec();
+        QObject::disconnect(warnConn);
+        appState.detachImageProvider();
+        netState.detachImageProvider();
+        if (smokeTest) appendTrace(logPath, QStringLiteral("[5/6] Event loop exited cleanly (rc=%1)").arg(exitCode));
+    } // `engine` & QML windows destroy cleanly RIGHT HERE while all C++ controllers are still alive!
+
+    if (smokeTest) appendTrace(logPath, QStringLiteral("[6/6] SMOKE-TEST PASS"));
+    return exitCode;
 }

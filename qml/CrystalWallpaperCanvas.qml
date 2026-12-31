@@ -9,15 +9,19 @@ Item {
     Behavior on animPrimary { ColorAnimation { duration: appState.reduceMotion ? 1 : 420; easing.type: Easing.OutCubic } }
     Behavior on animSecondary { ColorAnimation { duration: appState.reduceMotion ? 1 : 420; easing.type: Easing.OutCubic } }
 
+    // High: Full native refresh rate (e.g. 144Hz) uncapped
     NumberAnimation on phase {
         from: 0.0; to: Math.PI * 2.0; duration: 15000; loops: Animation.Infinite
         running: appState.lightMotion && appState.graphicsMode === "High"
     }
+
+    // Balanced (Variable Adaptive FPS): calm ~30Hz idle orbit -> ramps smoothly to full refresh ONLY during interactive animations!
     Timer {
-        interval: 16; repeat: true
+        interval: 32; repeat: true
         running: appState.lightMotion && appState.graphicsMode === "Balanced"
-        onTriggered: { var n = root.phase + 0.0067; if (n >= Math.PI * 2.0) n -= Math.PI * 2.0; root.phase = n; }
+        onTriggered: { var n = root.phase + 0.0134; if (n >= Math.PI * 2.0) n -= Math.PI * 2.0; root.phase = n; }
     }
+
     function refreshStaticTextures() {
         if (width < 4 || height < 4) return;
         albedoSrc.scheduleUpdate(); normalSrc.scheduleUpdate(); maskSrc.scheduleUpdate();

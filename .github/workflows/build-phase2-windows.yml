@@ -1,12 +1,12 @@
-name: Build SyncFrame 2.0 (Phase 1 Windows)
+name: Build SyncFrame 2.0 (Phase 2 Windows + Android Daemon DEX)
 
 on:
   push:
-    branches: [ "v2-phase0", "v2-phase1", "v2*" ]
+    branches: [ "v2-phase0", "v2-phase1", "v2-phase2", "v2*" ]
   workflow_dispatch:
 
 jobs:
-  build-windows:
+  build-phase2:
     runs-on: windows-latest
     defaults:
       run:
@@ -15,6 +15,38 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Compile Phase 2 Android Daemon (syncframe-daemon.dex)
+        run: |
+          $sdk = $env:ANDROID_HOME
+          if ([string]::IsNullOrWhiteSpace($sdk)) { $sdk = $env:ANDROID_SDK_ROOT }
+          if ([string]::IsNullOrWhiteSpace($sdk)) { throw "ANDROID_HOME not found on runner" }
+
+          $androidJar = Get-ChildItem -Path (Join-Path $sdk "platforms") -Recurse -Filter "android.jar" |
+                        Sort-Object FullName -Descending | Select-Object -First 1
+          $d8 = Get-ChildItem -Path (Join-Path $sdk "build-tools") -Recurse -Filter "d8.bat" |
+                Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $androidJar) { throw "android.jar not found in $sdk\platforms" }
+          if (-not $d8) { throw "d8.bat not found in $sdk\build-tools" }
+
+          Write-Host "Using Android SDK jar: $($androidJar.FullName)"
+          Write-Host "Using Android d8     : $($d8.FullName)"
+
+          $clsDir = "build-daemon\classes"
+          $outDir = "assets\daemon"
+          New-Item -ItemType Directory -Force -Path $clsDir, $outDir | Out-Null
+
+          $javaFiles = (Get-ChildItem -Path "daemon\src" -Recurse -Filter "*.java").FullName
+          & javac --release 11 -encoding UTF-8 -cp $androidJar.FullName -d $clsDir $javaFiles
+          if ($LASTEXITCODE -ne 0) { throw "javac compilation of syncframe-daemon failed!" }
+
+          $classFiles = (Get-ChildItem -Path $clsDir -Recurse -Filter "*.class").FullName
+          & $d8.FullName --min-api 29 --lib $androidJar.FullName --output $outDir $classFiles
+          if ($LASTEXITCODE -ne 0) { throw "d8 dex packaging failed!" }
+
+          Move-Item -Path (Join-Path $outDir "classes.dex") -Destination (Join-Path $outDir "syncframe-daemon.dex") -Force
+          $dexInfo = Get-Item (Join-Path $outDir "syncframe-daemon.dex")
+          Write-Host "[SUCCESS] Built syncframe-daemon.dex ($($dexInfo.Length) bytes)"
 
       - name: Setup MSVC Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -44,15 +76,15 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($qtPrefix)) { $qtPrefix = $env:QT_ROOT_DIR }
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qtPrefix" "-DOPENSSL_ROOT_DIR=$osslRoot"
 
-      - name: Build SyncFrame 2.0 (Phase 1 Native Core + GPU Shaders)
+      - name: Build SyncFrame 2.0 (Phase 2 Native Core + WinUSB + GPU Shaders)
         run: cmake --build build --parallel
 
-      - name: Run All 36 C++20 Unit Tests (Phase 0 + Phase 1)
+      - name: Run All 48 C++20 Unit Tests (Phase 0 + Phase 1 + Phase 2)
         run: ctest --test-dir build --output-on-failure
 
-      - name: Package Clean Portable Win64 Build + Live Smoke & Crypto Self-Test
+      - name: Package Clean Portable Win64 Build + Live Smoke, Crypto & DEX Self-Test
         run: |
-          $dist    = "dist\SyncFrame_v2_Phase1"
+          $dist    = "dist\SyncFrame_v2_Phase2"
           $runtime = Join-Path $dist "runtime"
           New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 
@@ -86,6 +118,7 @@ jobs:
             }
           }
 
+          # Live Smoke Test: verifies OpenSSL BIO-PEM, QML LauncherHome + DeX, 4 Shaders, AND syncframe-daemon.dex!
           $env:QT_QPA_PLATFORM = "offscreen"
           $env:QSG_RHI_BACKEND = "software"
           $proc = Start-Process -FilePath (Join-Path $runtime "SyncFrameCore.exe") -ArgumentList "--smoke-test" -WorkingDirectory $runtime -NoNewWindow -Wait -PassThru
@@ -95,10 +128,10 @@ jobs:
             throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
           }
           Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase1_Win64.zip" -Force
+          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase2_Win64.zip" -Force
 
-      - name: Upload Windows Phase 1 Build Artifact
+      - name: Upload Windows Phase 2 Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SyncFrame_v2_Phase1_Win64
-          path: SyncFrame_v2_Phase1_Win64.zip
+          name: SyncFrame_v2_Phase2_Win64
+          path: SyncFrame_v2_Phase2_Win64.zip

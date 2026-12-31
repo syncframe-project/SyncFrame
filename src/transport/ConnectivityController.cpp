@@ -3,159 +3,527 @@
 #include "../security/PrivacyMasker.hpp"
 #include <QClipboard>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QRandomGenerator>
 #include <QVariantMap>
+#include <chrono>
 #include <thread>
 
 namespace syncframe::transport {
-ConnectivityController::ConnectivityController(syncframe::core::WallpaperImageProvider* imgProvider, const QString& dataDir, QObject* parent)
-    : QObject(parent), m_imgProvider(imgProvider), m_dataDir(dataDir) {
+
+ConnectivityController::ConnectivityController(syncframe::core::WallpaperImageProvider* imgProvider,
+                                               const QString& appBaseDir,
+                                               const QString& dataDir,
+                                               QObject* parent)
+    : QObject(parent), m_imgProvider(imgProvider), m_appBaseDir(appBaseDir), m_dataDir(dataDir) {
+
     std::string kp = QDir(m_dataDir).filePath(QStringLiteral("adbkey.pem")).toStdString(), err;
     if (m_crypto.ensureKeyPair(kp, err)) appendLog(QStringLiteral("RSA-2048 ADB key ready (fp=%1)").arg(adbKeyFingerprint()));
     else appendLog(QStringLiteral("ADB key notice: %1").arg(QString::fromStdString(err)));
+
     runE2eSecurityCheck();
     regeneratePairingQr();
 
-    connect(&m_mdns, &MdnsDiscovery::serviceDiscovered, this, [this](const QString& inst, const QString& st, const QString& ip, int port, const QString& txt) {
-        for (int i=0; i<m_discoveredDevices.size(); ++i) {
-            auto m = m_discoveredDevices[i].toMap();
-            if (m.value(QStringLiteral("ip")).toString()==ip && m.value(QStringLiteral("port")).toInt()==port) return;
-        }
+    connect(&m_mdns, &MdnsDiscovery::serviceDiscovered, this,
+            [this](const QString& inst, const QString& st, const QString& ip, int port, const QString& txt) {
+        const bool isPairing = st.contains(QStringLiteral("pairing"), Qt::CaseInsensitive);
+        const QString shortName = inst.section('.', 0, 0);
+
         QVariantMap item;
-        item.insert(QStringLiteral("name"), inst.section('.', 0, 0));
+        item.insert(QStringLiteral("name"), shortName);
         item.insert(QStringLiteral("serviceType"), st);
         item.insert(QStringLiteral("ip"), ip);
         item.insert(QStringLiteral("port"), port);
-        item.insert(QStringLiteral("isPairing"), st.contains(QStringLiteral("pairing"), Qt::CaseInsensitive));
+        item.insert(QStringLiteral("isPairing"), isPairing);
         item.insert(QStringLiteral("txt"), txt);
-        m_discoveredDevices.append(item);
-        appendLog(QStringLiteral("mDNS found %1 at %2:%3").arg(item.value(QStringLiteral("name")).toString(), ip).arg(port));
+
+        // DEDUPLICATE: replace stale port for same device IP + service role so toggled Wireless Debugging never leaves dead ports!
+        bool replaced = false;
+        for (int i = 0; i < m_discoveredDevices.size(); ++i) {
+            auto m = m_discoveredDevices[i].toMap();
+            if (m.value(QStringLiteral("ip")).toString() == ip &&
+                m.value(QStringLiteral("isPairing")).toBool() == isPairing) {
+                if (m.value(QStringLiteral("port")).toInt() == port) return;
+                m_discoveredDevices[i] = item;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) m_discoveredDevices.append(item);
+        appendLog(QStringLiteral("mDNS %1 %2 at %3:%4").arg(replaced ? "updated" : "found", shortName, ip).arg(port));
         emit devicesChanged();
     });
-    m_usbTimer.setInterval(3500);
+
+    m_usbTimer.setInterval(3000);
     connect(&m_usbTimer, &QTimer::timeout, this, &ConnectivityController::refreshUsbScan);
+
     m_reconnectTimer.setSingleShot(true);
     connect(&m_reconnectTimer, &QTimer::timeout, this, [this]() {
-        if (!m_userDisconnected && !m_lastHost.isEmpty() && m_lastPort > 0 && !isConnected()) connectWireless(m_lastHost, m_lastPort);
+        if (!m_userDisconnected && !m_lastHost.isEmpty() && m_lastPort > 0 && !isConnected()) {
+            connectWireless(m_lastHost, m_lastPort);
+        }
     });
 }
-ConnectivityController::~ConnectivityController() { m_mdns.stop(); m_transport.disconnect(); }
-void ConnectivityController::appendLog(const QString& l) { m_diagLog.append(l); if (m_diagLog.size() > 80) m_diagLog.removeFirst(); }
+
+ConnectivityController::~ConnectivityController() {
+    m_mdns.stop();
+    m_transport.disconnect();
+}
+
+void ConnectivityController::appendLog(const QString& l) {
+    m_diagLog.append(l);
+    if (m_diagLog.size() > 80) m_diagLog.removeFirst();
+}
+
+QString ConnectivityController::resolveDaemonDexPath() const {
+    const QString rel = QStringLiteral("assets/daemon/syncframe-daemon.dex");
+    for (const QString& c : {
+            QDir(m_appBaseDir).filePath(rel),
+            QDir(m_appBaseDir).filePath(QStringLiteral("../") + rel),
+            QDir(m_appBaseDir).filePath(QStringLiteral("../../") + rel),
+            QDir::current().filePath(rel)
+        }) {
+        if (QFileInfo::exists(c)) return c;
+    }
+    return QString();
+}
 
 void ConnectivityController::startDiscovery() {
-    if (!m_mdns.isRunning()) m_mdns.start(); else m_mdns.sendQueryNow();
-    refreshUsbScan(); if (!m_usbTimer.isActive()) m_usbTimer.start();
-    if (!isConnected()) { m_fsm.transitionTo(SessionState::Discovering, "mDNS + WinUSB"); m_statusMessage = QStringLiteral("Scanning Wi-Fi mDNS & USB ADB..."); emit stateChanged(); }
+    if (!m_mdns.isRunning()) m_mdns.start();
+    else m_mdns.sendQueryNow();
+    refreshUsbScan();
+    if (!m_usbTimer.isActive()) m_usbTimer.start();
+    if (!isConnected()) {
+        m_fsm.transitionTo(SessionState::Discovering, "mDNS + WinUSB");
+        m_statusMessage = QStringLiteral("Scanning USB (WinUSB) & Wi-Fi (mDNS)...");
+        emit stateChanged();
+    }
 }
+
+void ConnectivityController::clearAndRescanDiscovery() {
+    m_discoveredDevices.clear();
+    emit devicesChanged();
+    startDiscovery();
+    emit toastRequested(QStringLiteral("Cleared stale mDNS ports & rescanning..."));
+}
+
 void ConnectivityController::stopDiscovery() {
-    m_mdns.stop(); m_usbTimer.stop();
-    if (!isConnected()) { m_fsm.transitionTo(SessionState::Idle, "Stopped"); m_statusMessage = QStringLiteral("Discovery paused"); emit stateChanged(); }
+    m_mdns.stop();
+    m_usbTimer.stop();
+    if (!isConnected()) {
+        m_fsm.transitionTo(SessionState::Idle, "Stopped");
+        m_statusMessage = QStringLiteral("Discovery paused");
+        emit stateChanged();
+    }
 }
+
 void ConnectivityController::refreshUsbScan() {
     QVariantList next;
     for (const auto& d : AdbTransport::scanConnectedUsbAdbDevices()) {
-        QVariantMap m; m.insert(QStringLiteral("name"), QString::fromStdString(d.friendlyName)); m.insert(QStringLiteral("serial"), QString::fromStdString(d.serialHint)); next.append(m);
+        QVariantMap m;
+        m.insert(QStringLiteral("name"), QString::fromStdString(d.friendlyName));
+        m.insert(QStringLiteral("serial"), QString::fromStdString(d.serialHint));
+        m.insert(QStringLiteral("devicePath"), QString::fromStdString(d.devicePath));
+        next.append(m);
     }
-    if (next != m_usbDevices) { m_usbDevices = next; emit devicesChanged(); }
+    if (next != m_usbDevices) {
+        m_usbDevices = next;
+        emit devicesChanged();
+    }
 }
+
 void ConnectivityController::regeneratePairingQr() {
     auto* rng = QRandomGenerator::global();
     m_qrPin = QString::number(100000 + (rng->generate() % 900000));
     quint32 sid = 0x1000 + (rng->generate() % 0xEFFF);
-    m_qrPayload = QStringLiteral("WIFI:T:ADB;S:SyncFrame-%1;P:%2;;").arg(QString::number(sid, 16).toUpper(), m_qrPin);
+    m_qrPayload = QStringLiteral("WIFI:T:ADB;S:SyncFrame-%1;P:%2;;")
+                      .arg(QString::number(sid, 16).toUpper(), m_qrPin);
+
     auto mat = QrCodeEncoder::encodeText(m_qrPayload.toStdString());
     if (m_imgProvider && mat.size > 0) {
-        const int quiet=3, scale=8, dim=(mat.size+quiet*2)*scale;
-        QImage qi(dim, dim, QImage::Format_RGBA8888); qi.fill(Qt::white);
-        for (int y=0; y<mat.size; ++y) for (int x=0; x<mat.size; ++x) {
-            if (!mat.get(x, y)) continue;
-            for (int dy=0; dy<scale; ++dy) {
-                QRgb* sc = reinterpret_cast<QRgb*>(qi.scanLine((y+quiet)*scale + dy));
-                for (int dx=0; dx<scale; ++dx) sc[(x+quiet)*scale + dx] = qRgba(12, 16, 28, 255);
+        const int quiet = 3, scale = 8, dim = (mat.size + quiet * 2) * scale;
+        QImage qi(dim, dim, QImage::Format_RGBA8888);
+        qi.fill(Qt::white);
+        for (int y = 0; y < mat.size; ++y) {
+            for (int x = 0; x < mat.size; ++x) {
+                if (!mat.get(x, y)) continue;
+                for (int dy = 0; dy < scale; ++dy) {
+                    QRgb* sc = reinterpret_cast<QRgb*>(qi.scanLine((y + quiet) * scale + dy));
+                    for (int dx = 0; dx < scale; ++dx) sc[(x + quiet) * scale + dx] = qRgba(12, 16, 28, 255);
+                }
             }
         }
-        m_imgProvider->setQrImage(qi); ++m_qrRevision;
+        m_imgProvider->setQrImage(qi);
+        ++m_qrRevision;
     }
     emit qrChanged();
 }
+
+void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& banner, bool viaUsb) {
+    std::string po, pe;
+    m_transport.runShellCommand("getprop", po, pe);
+    DeviceProfile prof = DeviceProfiler::profileFromGetProp(po);
+
+    std::string ipOut, ipErr;
+    m_transport.runShellCommand("ip -f inet addr show wlan0", ipOut, ipErr);
+    std::string wifiIp = syncframe::daemon::DaemonProtocol::extractWlanIpv4(ipOut);
+
+    QMetaObject::invokeMethod(this, [this, banner, prof, wifiIp, viaUsb]() {
+        m_fsm.transitionTo(SessionState::Connected, banner);
+        m_statusMessage = viaUsb
+            ? QStringLiteral("Connected via Native WinUSB (Zero adb.exe!)")
+            : (m_transport.isTlsActive()
+                ? QStringLiteral("Connected via Native Wi-Fi TLS 1.3 (Zero adb.exe)")
+                : QStringLiteral("Connected via Native Wi-Fi TCP (Zero adb.exe)"));
+        if (!wifiIp.empty()) m_detectedWifiIp = QString::fromStdString(wifiIp);
+        m_deviceModel = QString::fromStdString(prof.manufacturer + " " + prof.model).trimmed();
+        if (m_deviceModel.isEmpty()) m_deviceModel = QString::fromStdString(banner);
+        m_deviceAndroid = QStringLiteral("Android %1 (SDK %2)").arg(QString::fromStdString(prof.androidVersion)).arg(prof.sdkInt);
+        m_deviceSoc = QString::fromStdString(prof.socHardware + " | " + prof.abi);
+        m_deviceQuirkNote = QString::fromStdString(prof.quirkNote);
+        appendLog(QStringLiteral("Connected (%1): %2 | %3").arg(viaUsb ? "WinUSB" : "Wi-Fi", m_deviceModel, m_deviceAndroid));
+        emit profileChanged();
+        emit stateChanged();
+        emit daemonChanged();
+        emit toastRequested(QStringLiteral("Connected natively to %1").arg(m_deviceModel));
+    }, Qt::QueuedConnection);
+}
+
+void ConnectivityController::connectUsb(const QString& devicePath) {
+    QString path = devicePath.trimmed();
+    if (path.isEmpty() && !m_usbDevices.isEmpty()) {
+        path = m_usbDevices.first().toMap().value(QStringLiteral("devicePath")).toString();
+    }
+    if (path.isEmpty()) {
+        emit toastRequested(QStringLiteral("No USB ADB phone detected — plug USB cable with USB Debugging ON"));
+        return;
+    }
+
+    m_userDisconnected = true; // Don't auto-reconnect to old Wi-Fi while connecting USB
+    m_reconnectTimer.stop();
+    m_fsm.transitionTo(SessionState::Connecting, "WinUSB");
+    m_statusMessage = QStringLiteral("Connecting native WinUSB (confirm 'Allow USB debugging' on phone)...");
+    emit stateChanged();
+
+    std::thread([this, path]() {
+        std::string banner, err;
+        bool ok = m_transport.connectUsb(path.toStdString(), m_crypto, 6000, banner, err);
+        if (ok) {
+            finalizeConnectedDeviceOnWorker(banner, true);
+        } else {
+            QMetaObject::invokeMethod(this, [this, err]() {
+                m_fsm.transitionTo(SessionState::Error, err);
+                m_statusMessage = QString::fromStdString(err);
+                appendLog(QStringLiteral("USB Connect error: %1").arg(m_statusMessage));
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            }, Qt::QueuedConnection);
+        }
+    }).detach();
+}
+
+void ConnectivityController::enableWirelessFromUsb() {
+    if (!isConnected() || !isUsbActive()) {
+        emit toastRequested(QStringLiteral("Connect phone via USB first, then click Enable Wireless 5555"));
+        return;
+    }
+    m_statusMessage = QStringLiteral("Enabling Wireless ADB on port 5555 via USB...");
+    emit stateChanged();
+
+    std::thread([this]() {
+        std::string ipOut, ipErr;
+        m_transport.runShellCommand("ip -f inet addr show wlan0", ipOut, ipErr);
+        std::string wifiIp = syncframe::daemon::DaemonProtocol::extractWlanIpv4(ipOut);
+
+        std::string rep, err;
+        bool ok = m_transport.enableTcpIp5555(rep, err);
+        QMetaObject::invokeMethod(this, [this, ok, wifiIp, rep, err]() {
+            if (ok) {
+                if (!wifiIp.empty()) m_detectedWifiIp = QString::fromStdString(wifiIp);
+                m_statusMessage = wifiIp.empty()
+                    ? QStringLiteral("Wireless TCP/IP 5555 enabled! Unplug USB & connect to phone IP:5555")
+                    : QStringLiteral("Wireless 5555 ready at %1:5555 — you can unplug USB and click Connect!").arg(m_detectedWifiIp);
+                appendLog(QStringLiteral("Enabled tcpip:5555 via WinUSB -> %1").arg(m_detectedWifiIp));
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            } else {
+                QString msg = QStringLiteral("Failed to enable Wireless 5555: %1").arg(QString::fromStdString(err));
+                m_statusMessage = msg;
+                emit stateChanged();
+                emit toastRequested(msg);
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
 void ConnectivityController::connectWireless(const QString& host, int port) {
     QString ch = host.trimmed();
-    if (ch.isEmpty() || port <= 0 || port > 65535) { emit toastRequested(QStringLiteral("Invalid IP or Port")); return; }
-    m_userDisconnected = false; m_lastHost = ch; m_lastPort = port;
+    if (ch.isEmpty() || port <= 0 || port > 65535) {
+        emit toastRequested(QStringLiteral("Invalid IP or Port"));
+        return;
+    }
+    m_userDisconnected = false;
+    m_lastHost = ch;
+    m_lastPort = port;
     m_fsm.transitionTo(SessionState::Connecting, ch.toStdString());
-    m_statusMessage = QStringLiteral("Connecting native ADB TLS 1.3 to %1:%2...").arg(ch).arg(port);
+    m_statusMessage = QStringLiteral("Connecting native ADB to %1:%2...").arg(ch).arg(port);
     emit stateChanged();
+
     std::thread([this, ch, port]() {
         std::string banner, err;
         bool ok = m_transport.connectTcpOrTls(ch.toStdString(), static_cast<uint16_t>(port), m_crypto, 5500, banner, err);
         if (ok) {
-            std::string po, pe; m_transport.runShellCommand("getprop", po, pe);
-            DeviceProfile prof = DeviceProfiler::profileFromGetProp(po);
-            QMetaObject::invokeMethod(this, [this, banner, prof]() {
-                m_fsm.transitionTo(SessionState::Connected, banner);
-                m_statusMessage = m_transport.isTlsActive() ? QStringLiteral("Connected (Native TLS 1.3 — Zero adb.exe)") : QStringLiteral("Connected (Native TCP — Zero adb.exe)");
-                m_deviceModel = QString::fromStdString(prof.manufacturer + " " + prof.model).trimmed();
-                if (m_deviceModel.isEmpty()) m_deviceModel = QString::fromStdString(banner);
-                m_deviceAndroid = QStringLiteral("Android %1 (SDK %2)").arg(QString::fromStdString(prof.androidVersion)).arg(prof.sdkInt);
-                m_deviceSoc = QString::fromStdString(prof.socHardware + " | " + prof.abi);
-                m_deviceQuirkNote = QString::fromStdString(prof.quirkNote);
-                appendLog(QStringLiteral("Connected native ADB: %1 | %2").arg(m_deviceModel, m_deviceAndroid));
-                emit profileChanged(); emit stateChanged();
-                emit toastRequested(QStringLiteral("Connected natively to %1").arg(m_deviceModel));
-            }, Qt::QueuedConnection);
+            finalizeConnectedDeviceOnWorker(banner, false);
         } else {
             QMetaObject::invokeMethod(this, [this, err]() {
-                m_fsm.transitionTo(SessionState::Error, err); m_statusMessage = QString::fromStdString(err);
-                appendLog(QStringLiteral("Connect error: %1").arg(m_statusMessage));
-                emit stateChanged(); emit toastRequested(m_statusMessage); scheduleReconnectIfNeeded();
+                m_fsm.transitionTo(SessionState::Error, err);
+                m_statusMessage = QString::fromStdString(err);
+                appendLog(QStringLiteral("Wi-Fi Connect error: %1").arg(m_statusMessage));
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+                scheduleReconnectIfNeeded();
             }, Qt::QueuedConnection);
         }
     }).detach();
 }
+
 void ConnectivityController::disconnectDevice() {
-    m_userDisconnected = true; m_reconnectTimer.stop(); m_transport.disconnect();
-    m_fsm.transitionTo(SessionState::Idle, "Disconnected"); m_statusMessage = QStringLiteral("Disconnected"); emit stateChanged();
+    m_userDisconnected = true;
+    m_reconnectTimer.stop();
+    m_transport.disconnect();
+    m_daemonRunning = false;
+    m_phonePanelOff = false;
+    m_fsm.transitionTo(SessionState::Idle, "Disconnected");
+    m_statusMessage = QStringLiteral("Disconnected");
+    emit daemonChanged();
+    emit stateChanged();
 }
+
 void ConnectivityController::scheduleReconnectIfNeeded() {
-    if (m_userDisconnected || m_fsm.reconnectAttempts() >= 3) return;
-    m_fsm.transitionTo(SessionState::Reconnecting, "Auto-retry"); m_reconnectTimer.start(m_fsm.nextReconnectBackoffMs()); emit stateChanged();
+    if (m_userDisconnected || m_fsm.reconnectAttempts() >= 2) return;
+    m_fsm.transitionTo(SessionState::Reconnecting, "Auto-retry");
+    m_reconnectTimer.start(m_fsm.nextReconnectBackoffMs());
+    emit stateChanged();
 }
+
 void ConnectivityController::runShellTest(const QString& command) {
     if (!isConnected()) { emit toastRequested(QStringLiteral("Connect a device first")); return; }
     QString cmd = command.trimmed().isEmpty() ? QStringLiteral("getprop ro.product.model && uname -r") : command.trimmed();
     std::thread([this, cmd]() {
-        std::string out, err; bool ok = m_transport.runShellCommand(cmd.toStdString(), out, err);
+        std::string out, err;
+        bool ok = m_transport.runShellCommand(cmd.toStdString(), out, err);
         QMetaObject::invokeMethod(this, [this, ok, out, err]() {
             m_lastShellOutput = ok ? QString::fromStdString(out).trimmed() : QStringLiteral("[ERR] %1").arg(QString::fromStdString(err));
-            emit shellOutputChanged(); emit stateChanged();
+            emit shellOutputChanged();
+            emit stateChanged();
         }, Qt::QueuedConnection);
     }).detach();
 }
+
 void ConnectivityController::pushTestFile() {
     if (!isConnected()) { emit toastRequested(QStringLiteral("Connect a device first")); return; }
     std::thread([this]() {
-        const std::string pl = "SyncFrame 2.0 Phase 1 Native ADB SYNC push test (Zero adb.exe!)\n";
-        std::string err; bool ok = m_transport.pushBytes(std::vector<uint8_t>(pl.begin(), pl.end()), "/sdcard/Download/syncframe2_phase1_test.txt", err);
+        const std::string pl = "SyncFrame 2.0 Native ADB SYNC push test (Zero adb.exe!)\n";
+        std::string err;
+        bool ok = m_transport.pushBytes(std::vector<uint8_t>(pl.begin(), pl.end()), "/sdcard/Download/syncframe2_phase1_test.txt", err);
         QMetaObject::invokeMethod(this, [this, ok, err]() {
             QString msg = ok ? QStringLiteral("Pushed /sdcard/Download/syncframe2_phase1_test.txt (Zero adb.exe!)") : QStringLiteral("Push failed: %1").arg(QString::fromStdString(err));
-            m_lastShellOutput = msg; emit shellOutputChanged(); emit toastRequested(msg);
+            m_lastShellOutput = msg;
+            emit shellOutputChanged();
+            emit toastRequested(msg);
         }, Qt::QueuedConnection);
     }).detach();
 }
-void ConnectivityController::runE2eSecurityCheck() {
-    std::string rep; bool ok = syncframe::security::SecureChannel::runSelfTest(rep); m_e2eVerified = ok;
-    QString rq = QString::fromStdString(rep); int idx = rq.indexOf(QStringLiteral("SAS="));
-    m_e2eSasCode = (ok && idx >= 0) ? rq.mid(idx + 4, 7) : QStringLiteral("N/A");
-    appendLog(QStringLiteral("E2E Self-Test: %1").arg(rq)); emit securityChanged();
+
+// =====================================================================
+// PHASE 2 DAEMON DEPLOYMENT & CONTROL (Zero adb.exe, Zero scrcpy-server!)
+// =====================================================================
+void ConnectivityController::deployAndStartDaemon() {
+    if (!isConnected()) {
+        emit toastRequested(QStringLiteral("Connect your phone via USB or Wi-Fi first"));
+        return;
+    }
+    QString dexPath = resolveDaemonDexPath();
+    if (dexPath.isEmpty()) {
+        emit toastRequested(QStringLiteral("assets/daemon/syncframe-daemon.dex not found in bundle"));
+        return;
+    }
+
+    m_statusMessage = QStringLiteral("Deploying syncframe-daemon.dex (UID 2000)...");
+    emit stateChanged();
+
+    std::thread([this, dexPath]() {
+        QFile f(dexPath);
+        if (!f.open(QIODevice::ReadOnly)) {
+            QMetaObject::invokeMethod(this, [this]() { emit toastRequested(QStringLiteral("Cannot open syncframe-daemon.dex")); }, Qt::QueuedConnection);
+            return;
+        }
+        QByteArray raw = f.readAll();
+        std::vector<uint8_t> bytes(reinterpret_cast<const uint8_t*>(raw.constData()), reinterpret_cast<const uint8_t*>(raw.constData()) + raw.size());
+
+        std::string err;
+        // 1. Push syncframe-daemon.dex natively over ADB SYNC
+        if (!m_transport.pushBytes(bytes, syncframe::daemon::DaemonProtocol::kRemoteDexPath, err)) {
+            QMetaObject::invokeMethod(this, [this, err]() {
+                m_statusMessage = QStringLiteral("Daemon push failed: %1").arg(QString::fromStdString(err));
+                emit stateChanged(); emit toastRequested(m_statusMessage);
+            }, Qt::QueuedConnection);
+            return;
+        }
+
+        // 2. Kill any stale instance & launch background app_process under UID 2000
+        std::string shOut, shErr;
+        m_transport.runShellCommand("pkill -f com.syncframe.daemon.Server 2>/dev/null; "
+                                    "nohup sh -c 'CLASSPATH=/data/local/tmp/syncframe-daemon.dex app_process / com.syncframe.daemon.Server' "
+                                    ">/data/local/tmp/syncframe-daemon.log 2>&1 </dev/null &", shOut, shErr);
+
+        // 3. Poll localabstract:syncframe_daemon_v2 for HELLO handshake
+        std::string helloReply;
+        bool handshaked = false;
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(220));
+            if (m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "HELLO", helloReply, err)) {
+                handshaked = true;
+                break;
+            }
+        }
+
+        if (!handshaked) {
+            std::string logOut;
+            m_transport.runShellCommand("cat /data/local/tmp/syncframe-daemon.log 2>/dev/null", logOut, shErr);
+            QMetaObject::invokeMethod(this, [this, err, logOut]() {
+                m_daemonRunning = false;
+                m_lastShellOutput = QString::fromStdString(logOut.empty() ? err : logOut);
+                m_statusMessage = QStringLiteral("Daemon failed to respond: %1").arg(QString::fromStdString(err));
+                emit daemonChanged(); emit shellOutputChanged(); emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            }, Qt::QueuedConnection);
+            return;
+        }
+
+        auto caps = syncframe::daemon::DaemonProtocol::parseCapsJson(helloReply);
+        std::string telReply;
+        m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "TELEMETRY", telReply, err);
+        auto tel = syncframe::daemon::DaemonProtocol::parseTelemetryJson(telReply);
+
+        QMetaObject::invokeMethod(this, [this, caps, tel, helloReply]() {
+            m_daemonRunning = caps.ok;
+            m_daemonVersion = QString::fromStdString(caps.version);
+            m_daemonUid = caps.uid;
+            QStringList cs;
+            if (caps.hasHevc) cs << QStringLiteral("H.265");
+            if (caps.hasAv1)  cs << QStringLiteral("AV1");
+            if (cs.isEmpty()) cs << QStringLiteral("H.264");
+            m_daemonCodecs = cs.join(QStringLiteral(" + ")) + (caps.encoderName.empty() ? QString() : QStringLiteral(" (%1)").arg(QString::fromStdString(caps.encoderName)));
+            m_daemonBattery = tel.batteryPercent;
+            m_daemonTempC = tel.temperatureC;
+            m_phonePanelOff = tel.panelOff;
+            m_lastShellOutput = QString::fromStdString(helloReply);
+            m_statusMessage = QStringLiteral("Daemon LIVE (UID %1 | %2 | %3% | %4°C)")
+                                  .arg(m_daemonUid).arg(m_daemonVersion).arg(m_daemonBattery).arg(m_daemonTempC, 0, 'f', 1);
+            appendLog(m_statusMessage);
+            emit daemonChanged(); emit shellOutputChanged(); emit stateChanged();
+            emit toastRequested(QStringLiteral("syncframe-daemon.dex running natively under UID %1!").arg(m_daemonUid));
+        }, Qt::QueuedConnection);
+    }).detach();
 }
+
+void ConnectivityController::stopDaemon() {
+    if (!isConnected()) return;
+    std::thread([this]() {
+        std::string rep, err;
+        m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "SHUTDOWN", rep, err);
+        QMetaObject::invokeMethod(this, [this]() {
+            m_daemonRunning = false;
+            m_phonePanelOff = false;
+            m_statusMessage = QStringLiteral("Daemon stopped & phone display state restored");
+            emit daemonChanged(); emit stateChanged();
+            emit toastRequested(m_statusMessage);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ConnectivityController::testPersianInjection(const QString& text) {
+    if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.dex first")); return; }
+    QString payload = text.trimmed().isEmpty()
+        ? QStringLiteral("سلام SyncFrame 2.0 — گ پ ژ چ و نیم‌فاصله!")
+        : text.trimmed();
+
+    std::thread([this, payload]() {
+        std::string cmd = syncframe::daemon::DaemonProtocol::buildInjectTextCommand(payload.toUtf8().toStdString());
+        std::string rep, err;
+        bool ok = m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, cmd, rep, err);
+        QMetaObject::invokeMethod(this, [this, ok, rep, err]() {
+            m_lastShellOutput = ok ? QString::fromStdString(rep) : QString::fromStdString(err);
+            emit shellOutputChanged();
+            emit toastRequested(ok ? QStringLiteral("Persian Unicode injected natively via daemon!") : QStringLiteral("Injection error: %1").arg(QString::fromStdString(err)));
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ConnectivityController::togglePhoneScreenOff() {
+    if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.dex first")); return; }
+    bool wantOff = !m_phonePanelOff;
+    std::thread([this, wantOff]() {
+        std::string rep, err;
+        bool ok = m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket,
+                                                       wantOff ? "SCREEN_OFF" : "SCREEN_ON", rep, err);
+        QMetaObject::invokeMethod(this, [this, ok, wantOff, rep, err]() {
+            if (ok) {
+                m_phonePanelOff = wantOff;
+                emit daemonChanged();
+                emit toastRequested(wantOff ? QStringLiteral("Phone panel turned OFF (device stays awake)") : QStringLiteral("Phone panel restored ON"));
+            } else {
+                emit toastRequested(QStringLiteral("Display power command failed: %1").arg(QString::fromStdString(err)));
+            }
+            m_lastShellOutput = QString::fromStdString(ok ? rep : err);
+            emit shellOutputChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ConnectivityController::refreshDaemonTelemetry() {
+    if (!m_daemonRunning) return;
+    std::thread([this]() {
+        std::string rep, err;
+        if (!m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "TELEMETRY", rep, err)) return;
+        auto tel = syncframe::daemon::DaemonProtocol::parseTelemetryJson(rep);
+        QMetaObject::invokeMethod(this, [this, tel]() {
+            if (tel.ok) {
+                m_daemonBattery = tel.batteryPercent;
+                m_daemonTempC = tel.temperatureC;
+                m_phonePanelOff = tel.panelOff;
+                emit daemonChanged();
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ConnectivityController::runE2eSecurityCheck() {
+    std::string rep;
+    bool ok = syncframe::security::SecureChannel::runSelfTest(rep);
+    m_e2eVerified = ok;
+    QString rq = QString::fromStdString(rep);
+    int idx = rq.indexOf(QStringLiteral("SAS="));
+    m_e2eSasCode = (ok && idx >= 0) ? rq.mid(idx + 4, 7) : QStringLiteral("N/A");
+    appendLog(QStringLiteral("E2E Self-Test: %1").arg(rq));
+    emit securityChanged();
+}
+
 QString ConnectivityController::copyMaskedDiagnostics() {
-    QString raw = QStringLiteral("=== SyncFrame 2.0 Phase 1 Diagnostics ===\nState: %1\nADB Key FP: %2\nE2E: %3 (SAS: %4)\nDevice: %5 | %6 | %7\n--- Log ---\n%8")
-        .arg(sessionState(), adbKeyFingerprint(), m_e2eVerified?"OK":"NO", m_e2eSasCode, m_deviceModel, m_deviceAndroid, m_deviceSoc, m_diagLog.join('\n'));
+    QString raw = QStringLiteral("=== SyncFrame 2.0 Phase 2 Diagnostics ===\nState: %1\nADB Key FP: %2\nE2E: %3 (SAS: %4)\nDevice: %5 | %6 | %7\nDaemon: %8 (UID %9 | %10 | %11% | %12C)\n--- Log ---\n%13")
+                      .arg(sessionState(), adbKeyFingerprint(), m_e2eVerified ? "OK" : "NO", m_e2eSasCode,
+                           m_deviceModel, m_deviceAndroid, m_deviceSoc,
+                           m_daemonRunning ? m_daemonVersion : QStringLiteral("Stopped"))
+                      .arg(m_daemonUid).arg(m_daemonCodecs).arg(m_daemonBattery).arg(m_daemonTempC, 0, 'f', 1)
+                      .arg(m_diagLog.join('\n'));
     QString masked = QString::fromStdString(syncframe::security::PrivacyMasker::redact(raw.toStdString()));
     if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(masked);
     emit toastRequested(QStringLiteral("Privacy-masked diagnostics copied to clipboard"));
     return masked;
 }
+
 } // namespace syncframe::transport

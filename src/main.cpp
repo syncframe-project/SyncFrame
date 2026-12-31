@@ -64,7 +64,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame 2.0"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.0.1-phase1"));
+    app.setApplicationVersion(QStringLiteral("2.0.2-phase2"));
     QFont df(QStringLiteral("Segoe UI Variable Text")); df.setStyleHint(QFont::SansSerif); app.setFont(df);
 
     const QString appDir = QCoreApplication::applicationDirPath();
@@ -89,8 +89,22 @@ int main(int argc, char* argv[]) {
     auto* imgProv = new syncframe::core::WallpaperImageProvider();
     engine.addImageProvider(QStringLiteral("sfwall"), imgProv);
     syncframe::core::AppState appState(imgProv, appDir, dataDir);
-    syncframe::transport::ConnectivityController netState(imgProv, dataDir);
+    syncframe::transport::ConnectivityController netState(imgProv, appDir, dataDir);
     QObject::connect(&netState, &syncframe::transport::ConnectivityController::toastRequested, &appState, &syncframe::core::AppState::showToast);
+
+    if (smokeTest) {
+        QString dexPath = netState.resolveDaemonDexPath();
+        if (dexPath.isEmpty()) {
+            reportFatalStartup(logPath, QStringLiteral("Phase 2 Smoke Fail"), QStringLiteral("syncframe-daemon.dex missing from assets/daemon/"), true);
+            return 5;
+        }
+        QFile dfCheck(dexPath);
+        if (!dfCheck.open(QIODevice::ReadOnly) || !dfCheck.read(4).startsWith("dex\n")) {
+            reportFatalStartup(logPath, QStringLiteral("Phase 2 Smoke Fail"), QStringLiteral("syncframe-daemon.dex invalid DEX magic header"), true);
+            return 6;
+        }
+        std::printf("[DEX-PASS] Verified Android DEX binary at %s (%lld bytes)\n", dexPath.toUtf8().constData(), static_cast<long long>(dfCheck.size()));
+    }
 
     engine.rootContext()->setContextProperty(QStringLiteral("appState"), &appState);
     engine.rootContext()->setContextProperty(QStringLiteral("netState"), &netState);
@@ -112,7 +126,10 @@ int main(int argc, char* argv[]) {
     }
     if (smokeTest) {
         if (!warns.isEmpty()) { reportFatalStartup(logPath, QStringLiteral("QML Smoke Warnings"), warns.join('\n'), true); return 2; }
-        std::printf("[SMOKE-TEST PASS] Phase 1 OK (wallpaper=%s, sas=%s)\n", appState.wallpaperName().toUtf8().constData(), netState.e2eSasCode().toUtf8().constData());
+        std::printf("[SMOKE-TEST PASS] Phase 2 OK (wallpaper=%s, sas=%s, dex=%d)\n",
+                    appState.wallpaperName().toUtf8().constData(),
+                    netState.e2eSasCode().toUtf8().constData(),
+                    netState.daemonBinaryPresent() ? 1 : 0);
         QTimer::singleShot(150, &app, &QCoreApplication::quit);
     }
     return app.exec();

@@ -12,6 +12,7 @@ Window {
     flags: Qt.Window | Qt.FramelessWindowHint
 
     property string openSheet: ""
+    property bool showCompanionPrompt: false
     signal closedRequested()
     signal openSettingsRequested(int tabIdx, int screenX, int screenY)
     signal openMirrorRequested()
@@ -20,6 +21,17 @@ Window {
     Component.onCompleted: {
         appState.registerGlassWindow(win, false);
         appState.ensureDexWallpapersLoaded();
+        if (!netState.companionInstalled && !netState.companionOnline) {
+            Qt.callLater(function() { win.showCompanionPrompt = true; });
+        }
+    }
+    Connections {
+        target: netState
+        function onStateChanged() {
+            if (netState.companionInstalled || netState.companionOnline) {
+                win.showCompanionPrompt = false;
+            }
+        }
     }
     onClosing: {
         appState.releaseDexWallpapers();
@@ -128,6 +140,94 @@ Window {
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "wallpaper"
             onCloseRequested: win.openSheet = ""
+        }
+
+        // Missing Companion App Frosted Glass Popup (with 1-Click Install!)
+        Item {
+            id: compPopupBackdrop
+            anchors.fill: parent
+            z: 60
+            visible: opacity > 0.015
+            opacity: win.showCompanionPrompt ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: luminaMotion.opticalFadeMs; easing.type: Easing.OutCubic } }
+
+            Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.52) }
+            MouseArea { anchors.fill: parent; onClicked: win.showCompanionPrompt = false }
+
+            Item {
+                id: compPopupCard
+                anchors.centerIn: parent
+                width: 456
+                height: compPopCol.implicitHeight + 40
+
+                property real popScale: win.showCompanionPrompt ? 1.0 : 0.86
+                Behavior on popScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping; mass: 0.65 } }
+                transform: Scale { origin.x: compPopupCard.width * 0.5; origin.y: compPopupCard.height * 0.5; xScale: compPopupCard.popScale; yScale: compPopupCard.popScale }
+
+                LuminaSurface {
+                    anchors.fill: parent
+                    backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
+                    radius: 22; accentColor: lumina.primary
+                }
+
+                ColumnLayout {
+                    id: compPopCol
+                    anchors.fill: parent; anchors.margins: 20; spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 10
+                        Rectangle {
+                            Layout.preferredWidth: 42; Layout.preferredHeight: 42; radius: 13
+                            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
+                            Text { anchors.centerIn: parent; text: "◈"; color: "#FFFFFF"; font.pixelSize: 20; font.weight: Font.Bold }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 2
+                            Text {
+                                text: appState.isRtl ? "نصب اپلیکیشن همراه SyncFrame Link 2.0" : "Install SyncFrame Link 2.0 App"
+                                color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 15; font.weight: Font.Bold
+                            }
+                            Text {
+                                text: appState.isRtl ? "برای دسترسی کامل به همه امکانات DeX و SyncFrame" : "Unlock all DeX, Webcam, File & Notification features"
+                                color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: appState.isRtl
+                            ? "اپلیکیشن SyncFrame Link 2.0 روی گوشی شناسایی نشد. با نصب این اپ، وب‌کم واقعی Camera2، فایل‌اکسپلورر فوری با Drag & Drop، اعلان‌های زنده، کد OTP، کنترل مدیا و ویجت‌های گوشی بدون هیچ تاخیری در اختیار تو قرار می‌گیرد."
+                            : "SyncFrame Link 2.0 was not detected on your phone. Installing it unlocks raw Camera2 webcam, instant drag-and-drop files, live notifications & OTP, media controls, and phone widgets."
+                        color: "#E2E8F0"; font.family: lumina.fontFamily; font.pixelSize: 12
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        LuminaButton {
+                            Layout.fillWidth: true; theme: lumina; motion: luminaMotion; active: true
+                            text: netState.installingCompanion
+                                ? (appState.isRtl ? "در حال نصب روی گوشی..." : "Installing on phone...")
+                                : (netState.isConnected
+                                    ? (appState.isRtl ? "نصب خودکار اپ روی گوشی" : "Install App on Phone")
+                                    : (appState.isRtl ? "اتصال گوشی و نصب اپ" : "Connect Phone & Install"))
+                            onClicked: {
+                                if (netState.isConnected) {
+                                    netState.installCompanionApk();
+                                } else {
+                                    win.showCompanionPrompt = false;
+                                    win.openSettingsRequested(2, win.x + rootLayout.width * 0.5, win.y + 80);
+                                }
+                            }
+                        }
+                        LuminaButton {
+                            theme: lumina; motion: luminaMotion
+                            text: appState.isRtl ? "بعداً" : "Later"
+                            onClicked: win.showCompanionPrompt = false
+                        }
+                    }
+                }
+            }
         }
 
         // Floating Bottom Dynamic Bar

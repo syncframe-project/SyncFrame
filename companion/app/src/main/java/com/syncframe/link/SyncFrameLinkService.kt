@@ -2,25 +2,17 @@ package com.syncframe.link
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
-import android.Manifest
-import android.app.Notification
-import android.app.PendingIntent
-import android.content.pm.PackageManager
-import android.content.pm.ServiceInfoChannel
-import android.Manifest
-import android.app.Notification
-import android.app.PendingIntent
-import android.content.pm.PackageManager
-import android.content.pm.ServiceInfoManager
 import android.app.Service
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.media.MediaScannerConnection
 import android.os.BatteryManager
 import android.os.Build
@@ -182,7 +174,7 @@ class SyncFrameLinkService : Service() {
                     val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                     val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
                     val media = SyncFrameNotificationListener.queryActiveMedia(this)
-                    val json = """{"ok":true,"version":"2.0.6","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    val json = """{"ok":true,"version":"2.0.7","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
                     writeLineUtf8(dos, json)
                 }
 

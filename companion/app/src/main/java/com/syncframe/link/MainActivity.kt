@@ -89,19 +89,19 @@ class MainActivity : ComponentActivity() {
                                     .background(Brush.horizontalGradient(listOf(accent1, accent2))),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("◈", color = Color.White, fontSize = 22, fontWeight = FontWeight.Bold)
+                                Text("◈", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("SyncFrame Link", color = Color.White, fontSize = 20, fontWeight = FontWeight.Bold)
-                                Text("v2.0.6 • Lumina Frame 2.0", color = Color(0xFF94A3B8), fontSize = 12)
+                                Text("SyncFrame Link", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("v2.0.7 • Lumina Frame 2.0", color = Color(0xFF94A3B8), fontSize = 12.sp)
                             }
                             OutlinedButton(
                                 onClick = { isFa = !isFa },
                                 shape = RoundedCornerShape(50),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text(if (isFa) "EN" else "فارسی", color = Color.White, fontSize = 12)
+                                Text(if (isFa) "EN" else "فارسی", color = Color.White, fontSize = 12.sp)
                             }
                         }
 
@@ -121,14 +121,14 @@ class MainActivity : ComponentActivity() {
                                 Text(
                                     if (serviceOn) (if (isFa) "سرویس ارتباطی فعال است" else "Companion Server Active")
                                     else (if (isFa) "سرویس متوقف است" else "Server Stopped"),
-                                    color = Color.White, fontSize = 15, fontWeight = FontWeight.Bold
+                                    color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold
                                 )
                             }
                             Text(
                                 text = if (wifiIp.isNotEmpty()) "$wifiIp : ${SyncFrameLinkService.PORT}" else (if (isFa) "به Wi-Fi متصل شوید" else "Connect to Wi-Fi"),
-                                color = Color(0xFF6EE7B7), fontSize = 18, fontWeight = FontWeight.Bold
+                                color = Color(0xFF6EE7B7), fontSize = 18.sp, fontWeight = FontWeight.Bold
                             )
-                            Text(statusTxt, color = Color(0xFFB4BFD4), fontSize = 12)
+                            Text(statusTxt, color = Color(0xFFB4BFD4), fontSize = 12.sp)
                             Button(
                                 onClick = { startLinkService() },
                                 modifier = Modifier.fillMaxWidth(),
@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
                         // Permissions Hub (Camera2 Webcam + All Files + Live Notifications)
                         Text(
                             if (isFa) "مجوزهای کلیدی SyncFrame 2.0" else "Core SyncFrame 2.0 Permissions",
-                            color = Color(0xFFCBD5E1), fontSize = 13, fontWeight = FontWeight.Bold
+                            color = Color(0xFFCBD5E1), fontSize = 13.sp, fontWeight = FontWeight.Bold
                         )
 
                         PermissionRow(
@@ -188,16 +188,16 @@ class MainActivity : ComponentActivity() {
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (granted) "✓" else "•", color = if (granted) Color(0xFF34D399) else Color(0xFFF59E0B), fontSize = 18, fontWeight = FontWeight.Bold)
+            Text(if (granted) "✓" else "•", color = if (granted) Color(0xFF34D399) else Color(0xFFF59E0B), fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
-            Text(title, color = Color.White, fontSize = 13, modifier = Modifier.weight(1f))
+            Text(title, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
             if (!granted) {
                 Button(
                     onClick = onClick,
                     shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                 ) {
-                    Text(btnText, fontSize = 12)
+                    Text(btnText, fontSize = 12.sp)
                 }
             }
         }

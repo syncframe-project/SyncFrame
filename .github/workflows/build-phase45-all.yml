@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-windows:
+  build-all:
     runs-on: windows-latest
+    timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
@@ -16,8 +17,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Compile Android Daemon JAR (syncframe-daemon.jar)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 9.9.4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Build Signed SyncFrameLink2.apk & Bundle into assets/apk/
+        working-directory: companion
         run: |
+          gradle assembleRelease --no-daemon
+          if ($LASTEXITCODE -ne 0) { throw "Companion APK build failed!" }
+
+      - name: Stage SyncFrameLink2.apk & Compile Android Daemon JAR
+        run: |
+          New-Item -ItemType Directory -Force -Path "assets\apk", "dist", "build-daemon\classes", "assets\daemon" | Out-Null
+          Copy-Item "companion\app\build\outputs\apk\release\app-release.apk" -Destination "assets\apk\SyncFrameLink2.apk" -Force
+          Copy-Item "companion\app\build\outputs\apk\release\app-release.apk" -Destination "dist\SyncFrameLink2.apk" -Force
+          Write-Host "[SUCCESS] Staged SyncFrameLink2.apk ($((Get-Item 'assets\apk\SyncFrameLink2.apk').Length) bytes)"
+
           $sdk = $env:ANDROID_HOME
           if ([string]::IsNullOrWhiteSpace($sdk)) { $sdk = $env:ANDROID_SDK_ROOT }
           if ([string]::IsNullOrWhiteSpace($sdk)) { throw "ANDROID_HOME not found" }
@@ -27,19 +50,25 @@ jobs:
           $d8 = Get-ChildItem -Path (Join-Path $sdk "build-tools") -Recurse -Filter "d8.bat" |
                 Sort-Object FullName -Descending | Select-Object -First 1
 
-          $clsDir = "build-daemon\classes"
-          $outDir = "assets\daemon"
-          New-Item -ItemType Directory -Force -Path $clsDir, $outDir | Out-Null
-
           $javaFiles = (Get-ChildItem -Path "daemon\src" -Recurse -Filter "*.java").FullName
-          & javac --release 11 -encoding UTF-8 -cp $androidJar.FullName -d $clsDir $javaFiles
+          & javac --release 11 -encoding UTF-8 -cp $androidJar.FullName -d "build-daemon\classes" $javaFiles
           if ($LASTEXITCODE -ne 0) { throw "javac compilation of syncframe-daemon failed!" }
 
-          $classFiles = (Get-ChildItem -Path $clsDir -Recurse -Filter "*.class").FullName
-          $jarOut = Join-Path $outDir "syncframe-daemon.jar"
+          $classFiles = (Get-ChildItem -Path "build-daemon\classes" -Recurse -Filter "*.class").FullName
+          $jarOut = "assets\daemon\syncframe-daemon.jar"
           & $d8.FullName --min-api 29 --lib $androidJar.FullName --output $jarOut $classFiles
           if ($LASTEXITCODE -ne 0) { throw "d8 jar packaging failed!" }
           Write-Host "[SUCCESS] Built syncframe-daemon.jar ($((Get-Item $jarOut).Length) bytes)"
+
+      - name: Install Qt 6.8.3 + Shader Tools (Fast Cached)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtshadertools'
+          cache: 'true'
 
       - name: Download FFmpeg LGPL Win64 Shared SDK
         run: |
@@ -59,28 +88,14 @@ jobs:
           $ffResolved = (Get-ChildItem -Path $ffDir -Directory | Select-Object -First 1).FullName
           "FFMPEG_ROOT_RESOLVED=$ffResolved" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Install Qt 6.8.3 + Shader Tools via Python aqtinstall (Zero Node 20 Actions!)
-        run: |
-          python -m pip install -q --upgrade pip aqtinstall
-          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtshadertools -O C:\Qt
-          $qtDir = "C:\Qt\6.8.3\msvc2022_64"
-          if (-not (Test-Path (Join-Path $qtDir "bin\windeployqt.exe"))) {
-            throw "Qt 6.8.3 installation verification failed at $qtDir"
-          }
-          "Qt6_DIR=$qtDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "QT_ROOT_DIR=$qtDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "[SUCCESS] Installed Qt 6.8.3 at $qtDir"
-
-      - name: Configure, Build & Test with Native Visual Studio DevShell (Zero Node 20 Actions!)
+      - name: Configure, Build & Test with Native Visual Studio DevShell
         run: |
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
 
-          # Locate Visual Studio natively via vswhere.exe (eliminates deprecated ilammy/msvc-dev-cmd@v1!)
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if ([string]::IsNullOrWhiteSpace($vsPath)) { throw "Visual Studio C++ tools not found!" }
-          $devShellDll = Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Import-Module $devShellDll
+          Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
           Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
 
           $osslRoot = ""
@@ -108,7 +123,7 @@ jobs:
           ctest --test-dir build --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
 
-      - name: Package Clean Portable Win64 Build + Live Smoke Self-Test
+      - name: Package Clean Portable Win64 Build (Includes Bundled SyncFrameLink2.apk) + Smoke Test
         run: |
           $dist    = "dist\SyncFrame_v2_Phase4.5"
           $runtime = Join-Path $dist "runtime"
@@ -158,41 +173,13 @@ jobs:
           Remove-Item (Join-Path $dist "syncframe_startup.log") -Force -ErrorAction SilentlyContinue
           Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase4.5_Win64.zip" -Force
 
-      - name: Upload Windows Phase 4.5 Build Artifact
+      - name: Upload Windows Portable Build (With Bundled Companion APK)
         uses: actions/upload-artifact@v7
         with:
           name: SyncFrame_v2_Phase4.5_Win64
           path: SyncFrame_v2_Phase4.5_Win64.zip
 
-  build-android-companion:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Set up Gradle 9.9.4
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.9.4'
-
-      - name: Build Signed Release SyncFrameLink2.apk
-        working-directory: companion
-        run: gradle assembleRelease --no-daemon
-
-      - name: Verify APK & Prepare Artifact
-        run: |
-          mkdir -p dist
-          cp companion/app/build/outputs/apk/release/app-release.apk dist/SyncFrameLink2.apk
-          ls -lh dist/SyncFrameLink2.apk
-          keytool -printcert -jarfile dist/SyncFrameLink2.apk
-
-      - name: Upload SyncFrameLink2.apk Artifact
+      - name: Upload Standalone SyncFrameLink2.apk
         uses: actions/upload-artifact@v7
         with:
           name: SyncFrameLink2-APK

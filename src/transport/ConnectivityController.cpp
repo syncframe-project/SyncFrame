@@ -102,6 +102,30 @@ QString ConnectivityController::resolveDaemonDexPath() const {
     return QString();
 }
 
+QString ConnectivityController::resolveCompanionApkPath() const {
+    const QStringList rels = {
+        QStringLiteral("assets/apk/SyncFrameLink2.apk"),
+        QStringLiteral("assets/SyncFrameLink2.apk")
+    };
+    for (const QString& rel : rels) {
+        for (const QString& c : {
+                QDir(m_appBaseDir).filePath(rel),
+                QDir(m_appBaseDir).filePath(QStringLiteral("../") + rel),
+                QDir(m_appBaseDir).filePath(QStringLiteral("../../") + rel),
+                QDir::current().filePath(rel)
+            }) {
+            if (QFileInfo::exists(c)) return c;
+        }
+    }
+    return QString();
+}
+
+void ConnectivityController::setAutoInstallCompanion(bool v) {
+    if (m_autoInstallCompanion == v) return;
+    m_autoInstallCompanion = v;
+    emit stateChanged();
+}
+
 void ConnectivityController::startDiscovery() {
     if (!m_mdns.isRunning()) m_mdns.start();
     else m_mdns.sendQueryNow();
@@ -182,7 +206,17 @@ void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& 
     m_transport.runShellCommand("ip -f inet addr show wlan0", ipOut, ipErr);
     std::string wifiIp = syncframe::daemon::DaemonProtocol::extractWlanIpv4(ipOut);
 
-    QMetaObject::invokeMethod(this, [this, banner, prof, wifiIp, viaUsb]() {
+    // Check if SyncFrame Link 2.0 Android app is installed; if yes, wake background service automatically!
+    std::string pmOut, pmErr;
+    m_transport.runShellCommand("pm path com.syncframe.link 2>/dev/null", pmOut, pmErr);
+    bool appInstalled = (pmOut.find("package:") != std::string::npos);
+    if (appInstalled) {
+        std::string wakeOut, wakeErr;
+        m_transport.runShellCommand("am start-foreground-service -n com.syncframe.link/.SyncFrameLinkService >/dev/null 2>&1 || am startservice -n com.syncframe.link/.SyncFrameLinkService >/dev/null 2>&1", wakeOut, wakeErr);
+    }
+
+    QMetaObject::invokeMethod(this, [this, banner, prof, wifiIp, viaUsb, appInstalled]() {
+        m_companionInstalled = appInstalled;
         m_fsm.transitionTo(SessionState::Connected, banner);
         m_statusMessage = viaUsb
             ? QStringLiteral("Connected via Native WinUSB (Zero adb.exe!)")
@@ -200,7 +234,14 @@ void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& 
         emit stateChanged();
         emit daemonChanged();
         emit toastRequested(QStringLiteral("Connected natively to %1").arg(m_deviceModel));
-        probeCompanionApp();
+        if (appInstalled) {
+            probeCompanionApp();
+        } else if (m_autoInstallCompanion && companionApkPresent()) {
+            appendLog(QStringLiteral("SyncFrame Link 2.0 not found on phone — starting automatic install..."));
+            installCompanionApk();
+        } else {
+            appendLog(QStringLiteral("SyncFrame Link 2.0 not installed on phone."));
+        }
     }, Qt::QueuedConnection);
 }
 
@@ -334,6 +375,9 @@ void ConnectivityController::disconnectDevice() {
     m_transport.disconnect();
     m_daemonRunning = false;
     m_phonePanelOff = false;
+    m_companionOnline = false;
+    m_companionInstalled = false;
+    m_installingCompanion = false;
     m_fsm.transitionTo(SessionState::Idle, "Disconnected");
     m_statusMessage = QStringLiteral("Disconnected");
     emit daemonChanged();
@@ -616,9 +660,82 @@ void ConnectivityController::probeCompanionApp() {
     }).detach();
 }
 
+void ConnectivityController::launchCompanionApp() {
+    if (!isConnected()) return;
+    std::thread([this]() {
+        std::string out, err;
+        m_transport.runShellCommand("am start -n com.syncframe.link/.MainActivity >/dev/null 2>&1", out, err);
+        std::this_thread::sleep_for(std::chrono::milliseconds(900));
+        QMetaObject::invokeMethod(this, [this]() { probeCompanionApp(); }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ConnectivityController::installCompanionApk() {
+    if (m_installingCompanion) return;
+    if (!isConnected()) {
+        emit toastRequested(QStringLiteral("Connect phone (USB or Wi-Fi) first to install SyncFrame Link 2.0"));
+        return;
+    }
+    QString apkPath = resolveCompanionApkPath();
+    if (apkPath.isEmpty()) {
+        emit toastRequested(QStringLiteral("SyncFrameLink2.apk not found in assets/apk/"));
+        return;
+    }
+
+    m_installingCompanion = true;
+    m_statusMessage = QStringLiteral("Installing SyncFrame Link 2.0 on phone (native push + pm install)...");
+    appendLog(QStringLiteral("Installing Companion APK from %1").arg(apkPath));
+    emit stateChanged();
+
+    std::thread([this, apkPath]() {
+        const std::string remoteApk = "/data/local/tmp/SyncFrameLink2.apk";
+        std::string err;
+        bool pushed = m_transport.pushFileStream(apkPath.toUtf8().toStdString(), remoteApk, nullptr, err, 33188u);
+        if (!pushed) {
+            QMetaObject::invokeMethod(this, [this, err]() {
+                m_installingCompanion = false;
+                m_statusMessage = QStringLiteral("APK push failed: %1").arg(QString::fromStdString(err));
+                appendLog(m_statusMessage);
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            }, Qt::QueuedConnection);
+            return;
+        }
+
+        std::string pmOut, pmErr;
+        m_transport.runShellCommand("pm install -r -g " + remoteApk + " 2>&1; rm -f " + remoteApk, pmOut, pmErr);
+        bool ok = (pmOut.find("Success") != std::string::npos);
+        if (ok) {
+            std::string wakeOut, wakeErr;
+            m_transport.runShellCommand("am start -n com.syncframe.link/.MainActivity >/dev/null 2>&1", wakeOut, wakeErr);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        }
+
+        QMetaObject::invokeMethod(this, [this, ok, pmOut]() {
+            m_installingCompanion = false;
+            if (ok) {
+                m_companionInstalled = true;
+                m_statusMessage = QStringLiteral("SyncFrame Link 2.0 installed & launched on phone!");
+                appendLog(QStringLiteral("Companion APK installed successfully (pm install -r -g Success)"));
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+                probeCompanionApp();
+            } else {
+                QString reason = QString::fromStdString(pmOut).trimmed();
+                m_lastShellOutput = reason;
+                m_statusMessage = QStringLiteral("Install blocked by phone (enable 'Install via USB' in Developer Options): %1").arg(reason.left(90));
+                appendLog(QStringLiteral("APK install error: %1").arg(reason));
+                emit shellOutputChanged();
+                emit stateChanged();
+                emit toastRequested(m_statusMessage);
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
 QString ConnectivityController::fullDiagnosticsText() const {
     QString raw = QStringLiteral(
-        "=== SyncFrame 2.0.6 Full Diagnostics ===\n"
+        "=== SyncFrame 2.0.7 Full Diagnostics ===\n"
         "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
         "Companion  : %5 (Port 53560)\n"
         "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"

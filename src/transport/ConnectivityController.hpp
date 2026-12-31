@@ -29,6 +29,10 @@ class ConnectivityController : public QObject {
     Q_PROPERTY(QString detectedWifiIp READ detectedWifiIp NOTIFY stateChanged)
     Q_PROPERTY(QString activePhoneIp READ activePhoneIp NOTIFY stateChanged)
     Q_PROPERTY(bool companionOnline READ companionOnline NOTIFY stateChanged)
+    Q_PROPERTY(bool companionInstalled READ companionInstalled NOTIFY stateChanged)
+    Q_PROPERTY(bool companionApkPresent READ companionApkPresent NOTIFY stateChanged)
+    Q_PROPERTY(bool installingCompanion READ installingCompanion NOTIFY stateChanged)
+    Q_PROPERTY(bool autoInstallCompanion READ autoInstallCompanion WRITE setAutoInstallCompanion NOTIFY stateChanged)
     Q_PROPERTY(QString fullDiagnosticsText READ fullDiagnosticsText NOTIFY shellOutputChanged)
 
     Q_PROPERTY(QString adbKeyFingerprint READ adbKeyFingerprint NOTIFY securityChanged)
@@ -74,6 +78,11 @@ public:
     QString detectedWifiIp() const { return m_detectedWifiIp; }
     QString activePhoneIp() const { return !m_detectedWifiIp.isEmpty() ? m_detectedWifiIp : m_lastHost; }
     bool companionOnline() const { return m_companionOnline; }
+    bool companionInstalled() const { return m_companionInstalled; }
+    bool companionApkPresent() const { return !resolveCompanionApkPath().isEmpty(); }
+    bool installingCompanion() const { return m_installingCompanion; }
+    bool autoInstallCompanion() const { return m_autoInstallCompanion; }
+    void setAutoInstallCompanion(bool v);
     QString fullDiagnosticsText() const;
 
     QString adbKeyFingerprint() const { return QString::fromStdString(m_crypto.keyFingerprint()); }
@@ -118,6 +127,8 @@ public:
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
     Q_INVOKABLE void probeCompanionApp();
+    Q_INVOKABLE void installCompanionApk();
+    Q_INVOKABLE void launchCompanionApp();
     Q_INVOKABLE void openGitHubRepository();
 
     Q_INVOKABLE void deployAndStartDaemon();
@@ -139,6 +150,7 @@ public:
                             std::string& outError);
 
     QString resolveDaemonDexPath() const;
+    QString resolveCompanionApkPath() const;
 
 signals:
     void stateChanged();
@@ -189,6 +201,9 @@ private:
     QStringList m_diagLog;
 
     bool m_companionOnline = false;
+    bool m_companionInstalled = false;
+    bool m_installingCompanion = false;
+    bool m_autoInstallCompanion = true;
     bool m_daemonRunning = false;
     QString m_daemonVersion = QStringLiteral("-");
     int m_daemonUid = 0;

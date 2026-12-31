@@ -302,6 +302,58 @@ Window {
                             }
                         }
 
+                        // SyncFrame Link 2.0 Companion App Card (Auto-Install + 1-Click Install!)
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.preferredHeight: compCol.implicitHeight + 16; radius: 13
+                            color: Qt.rgba(0, 0, 0, 0.34); border.width: 1
+                            border.color: netState.companionOnline ? "#10B981" : (netState.companionInstalled ? "#38BDF8" : Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.45))
+                            ColumnLayout {
+                                id: compCol; anchors.fill: parent; anchors.margins: 8; spacing: 6
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: appState.isRtl ? "اپلیکیشن همراه گوشی (SyncFrame Link 2.0)" : "Companion App (SyncFrame Link 2.0)"
+                                        color: netState.companionOnline ? "#6EE7B7" : lumina.primary
+                                        font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true
+                                    }
+                                    Text {
+                                        LayoutMirroring.enabled: false
+                                        text: netState.installingCompanion
+                                            ? "Installing..."
+                                            : (netState.companionOnline ? "ONLINE" : (netState.companionInstalled ? "Installed" : "Not Installed"))
+                                        color: netState.companionOnline ? "#6EE7B7" : (netState.companionInstalled ? "#93C5FD" : "#FCD34D")
+                                        font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    LuminaButton {
+                                        Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true
+                                        active: !netState.companionInstalled || netState.installingCompanion
+                                        text: netState.installingCompanion
+                                            ? (appState.isRtl ? "در حال نصب روی گوشی..." : "Installing APK...")
+                                            : (netState.companionInstalled
+                                                ? (appState.isRtl ? "آپدیت / نصب مجدد اپ" : "Reinstall / Update APK")
+                                                : (appState.isRtl ? "نصب اپ روی گوشی (۱ کلیک)" : "Install App on Phone"))
+                                        onClicked: netState.installCompanionApk()
+                                    }
+                                    LuminaButton {
+                                        visible: netState.companionInstalled && !netState.companionOnline
+                                        theme: lumina; motion: luminaMotion; compact: true
+                                        text: appState.isRtl ? "باز کردن اپ" : "Launch"
+                                        onClicked: netState.launchCompanionApp()
+                                    }
+                                    LuminaButton {
+                                        theme: lumina; motion: luminaMotion; compact: true
+                                        active: netState.autoInstallCompanion
+                                        text: appState.isRtl ? (netState.autoInstallCompanion ? "نصب خودکار: روشن" : "نصب خودکار: خاموش")
+                                                             : (netState.autoInstallCompanion ? "Auto-Install: ON" : "Auto-Install: OFF")
+                                        onClicked: netState.autoInstallCompanion = !netState.autoInstallCompanion
+                                    }
+                                }
+                            }
+                        }
+
                         Rectangle {
                             Layout.fillWidth: true; Layout.preferredHeight: dActCol.implicitHeight + 16; radius: 13
                             color: Qt.rgba(0, 0, 0, 0.34); border.width: 1; border.color: netState.daemonRunning ? "#10B981" : Qt.rgba(1, 1, 1, 0.12)
@@ -334,7 +386,7 @@ Window {
                             ColumnLayout {
                                 id: dBox; anchors.fill: parent; anchors.margins: 10; spacing: 4
                                 LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
-                                Text { text: "SyncFrame 2.0.5 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                                Text { text: "SyncFrame 2.0.7 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
                                 Text { text: "GPU Backend : " + appState.rhiBackend + " | Mode: " + appState.graphicsMode + " | " + appState.fps + " FPS"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Process RAM : " + appState.ramUsageMb.toFixed(1) + " MB (Lazy DeX Assets)"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Phone       : " + netState.deviceModel + " | " + netState.deviceAndroid + " | " + netState.deviceSoc; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }

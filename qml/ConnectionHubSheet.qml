@@ -129,7 +129,7 @@ LuminaMorphSheet {
                 LuminaButton {
                     theme: root.theme; motion: root.motion; compact: true; active: !netState.isConnected
                     text: netState.isConnected ? (appState.isRtl ? "قطع اتصال" : "Disconnect") : (appState.isRtl ? "اتصال بومی" : "Connect")
-                    onClicked: { if (netState.isConnected) netState.disconnectDevice(); else netState.connectWireless(ipField.text, parseInt(portField.text)); }
+                    onClicked: { if (netState.isConnected) netState.disconnectDevice(); else { var p = parseInt(portField.text); netState.connectWireless(ipField.text, isNaN(p) ? 0 : p); } }
                 }
             }
 

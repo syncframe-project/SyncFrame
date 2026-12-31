@@ -30,9 +30,14 @@ Window {
         readonly property int blurH: Math.max(36, Math.round(rootLayout.height * 0.25))
 
         function refreshFrostedBackdrop() {
+            if (!appState.isLiquidGlass) return;
             rawGlassBackdrop.scheduleUpdate();
-            blurHSrc.scheduleUpdate();
-            sharedGlassBackdrop.scheduleUpdate();
+            Qt.callLater(function() {
+                blurHSrc.scheduleUpdate();
+                Qt.callLater(function() {
+                    sharedGlassBackdrop.scheduleUpdate();
+                });
+            });
         }
 
         ShaderEffectSource {
@@ -52,7 +57,7 @@ Window {
         ShaderEffectSource {
             id: blurHSrc
             sourceItem: blurPassH; hideSource: true; visible: false; smooth: true
-            live: appState.isLiquidGlass
+            live: appState.isLiquidGlass && appState.graphicsMode === "High"
             textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH)
         }
         ShaderEffect {
@@ -66,7 +71,7 @@ Window {
         ShaderEffectSource {
             id: sharedGlassBackdrop
             sourceItem: blurPassV; hideSource: true; visible: false; smooth: true
-            live: appState.isLiquidGlass
+            live: appState.isLiquidGlass && appState.graphicsMode === "High"
             textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH)
         }
         Timer {

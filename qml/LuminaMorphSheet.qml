@@ -19,6 +19,9 @@ Item {
     property real morphTranslateY: open ? 0.0 : 46.0
     property real dynamicBlur: open ? theme.blurStrength : 0.0
 
+    onMorphTranslateYChanged: if (visible) surfaceBg.syncBackdropRect()
+    onMorphScaleYChanged: if (visible) surfaceBg.syncBackdropRect()
+
     Behavior on opacity { NumberAnimation { duration: root.motion.opticalFadeMs; easing.type: Easing.OutCubic } }
     Behavior on morphScaleX { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.jellySpring; damping: root.motion.jellyDamping; mass: root.motion.jellyMass } }
     Behavior on morphScaleY { enabled: !root.motion.reduced; SpringAnimation { spring: root.motion.jellySpring; damping: root.motion.jellyDamping; mass: root.motion.jellyMass } }
@@ -31,6 +34,7 @@ Item {
     ]
 
     LuminaSurface {
+        id: surfaceBg
         anchors.fill: parent
         backdropTarget: root.backdropTarget; sharedBackdrop: root.sharedBackdrop; theme: root.theme
         radius: root.theme.cornerCard; accentColor: root.theme.primary; blurRadius: root.dynamicBlur

@@ -44,16 +44,16 @@ Window {
                 MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
                 RowLayout {
                     anchors.fill: parent; spacing: 6
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconGlyph: "⌂"; onClicked: win.close() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; onClicked: win.close() }
                     Text { text: appState.isRtl ? "حالت سینک" : "Sync Hub"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold; Layout.fillWidth: true }
                     Rectangle {
                         implicitWidth: batTxt.implicitWidth + 14; implicitHeight: 22; radius: 11
                         color: netState.companionOnline ? Qt.rgba(0.06, 0.72, 0.50, 0.22) : Qt.rgba(1, 1, 1, 0.08)
                         Text { id: batTxt; anchors.centerIn: parent; LayoutMirroring.enabled: false; text: netState.isConnected ? (netState.daemonBattery + "% • " + netState.daemonTempC.toFixed(0) + "°C") : "Offline"; color: netState.isConnected ? "#6EE7B7" : "#FCD34D"; font.family: "Consolas"; font.pixelSize: 10 }
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "↻"; onClicked: syncState.refreshSyncHubAll() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "—"; onClicked: win.showMinimized() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "✕"; onClicked: win.close() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "refresh"; onClicked: syncState.refreshSyncHubAll() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"; onClicked: win.showMinimized() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: win.close() }
                 }
             }
 
@@ -63,7 +63,7 @@ Window {
                 implicitHeight: 44
                 theme: lumina; motion: luminaMotion
                 active: true
-                iconGlyph: "▤"
+                iconName: "files"
                 text: appState.isRtl ? "Files (Drag and Drop) — مدیریت فایل‌ها" : "Files (Drag and Drop)"
                 onClicked: fileExpWin.openExplorer()
             }
@@ -77,16 +77,16 @@ Window {
                     Rectangle {
                         Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
                         gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
-                        Text { anchors.centerIn: parent; text: "♫"; color: "#FFFFFF"; font.pixelSize: 15 }
+                        LuminaIcon { anchors.centerIn: parent; name: "audio"; width: 18; height: 18; color: "#FFFFFF" }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 1
                         Text { text: syncState.mediaTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
                         Text { visible: syncState.mediaArtist.length > 0; text: syncState.mediaArtist; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "⏮"; onClicked: syncState.sendMediaAction("PREV") }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: syncState.mediaPlaying; text: syncState.mediaPlaying ? "⏸" : "▶"; onClicked: syncState.sendMediaAction("PLAY_PAUSE") }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "⏭"; onClicked: syncState.sendMediaAction("NEXT") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: syncState.sendMediaAction("PREV") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: syncState.mediaPlaying; iconName: syncState.mediaPlaying ? "pause" : "play"; onClicked: syncState.sendMediaAction("PLAY_PAUSE") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: syncState.sendMediaAction("NEXT") }
                 }
             }
 
@@ -95,17 +95,17 @@ Window {
                 Layout.fillWidth: true; spacing: 7
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 80
-                    iconGlyph: "↑"; text: appState.isRtl ? "ارسال کلیپ" : "Push Clip"
+                    iconName: "clipPush"; text: appState.isRtl ? "ارسال کلیپ" : "Push Clip"
                     onClicked: syncState.pushPcClipboardToPhone()
                 }
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 80
-                    iconGlyph: "↓"; text: appState.isRtl ? "دریافت کلیپ" : "Pull Clip"
+                    iconName: "clipPull"; text: appState.isRtl ? "دریافت کلیپ" : "Pull Clip"
                     onClicked: syncState.pullPhoneClipboard()
                 }
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 80
-                    iconGlyph: "▣"; text: appState.isRtl ? "اسکرین‌شات" : "Screenshot"
+                    iconName: "screenshot"; text: appState.isRtl ? "اسکرین‌شات" : "Screenshot"
                     onClicked: syncState.pullLatestScreenshot()
                 }
             }
@@ -115,13 +115,13 @@ Window {
                 Layout.fillWidth: true; spacing: 8
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true
-                    active: syncState.phoneDndOn; iconGlyph: "☾"
+                    active: syncState.phoneDndOn; iconName: "dnd"
                     text: appState.isRtl ? (syncState.phoneDndOn ? "حالت سکوت: روشن" : "حالت سکوت (DND)") : (syncState.phoneDndOn ? "DND: ON" : "Do Not Disturb")
                     onClicked: syncState.togglePhoneDnd()
                 }
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true
-                    active: syncState.callAudioRoute === "PC"; iconGlyph: "✆"
+                    active: syncState.callAudioRoute === "PC"; iconName: "call"
                     text: appState.isRtl
                         ? ("صدای تماس: " + (syncState.callAudioRoute === "PC" ? "لپ‌تاپ" : "گوشی"))
                         : ("Call Audio: " + syncState.callAudioRoute)

@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.5-phase4.5a";
+    public static final String DAEMON_VERSION = "2.0.8-phase4.5";
 
     private static volatile boolean running = true;
 
@@ -135,10 +135,10 @@ public final class Server {
                             reply = "{\"ok\":" + injected + "}";
                         } else if ("SCREEN_OFF".equals(cmd)) {
                             boolean ok = powerService.setDisplayPowerMode(false);
-                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
+                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
                         } else if ("SCREEN_ON".equals(cmd)) {
                             boolean ok = powerService.setDisplayPowerMode(true);
-                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
+                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
                         } else if (cmd.startsWith("QUICK_BRIGHTNESS ")) {
                             int val = Math.max(10, Math.min(255, Integer.parseInt(cmd.substring(17).trim())));
                             runSimpleCmd("settings", "put", "system", "screen_brightness_mode", "0");

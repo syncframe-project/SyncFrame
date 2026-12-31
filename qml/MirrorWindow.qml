@@ -96,7 +96,7 @@ Window {
                     ColumnLayout {
                         anchors.centerIn: parent; width: parent.width - 40; spacing: 10
                         visible: !mirrorItem.hasFrame
-                        Text { Layout.alignment: Qt.AlignHCenter; text: "▣"; color: lumina.primary; font.pixelSize: 38 }
+                        LuminaIcon { Layout.alignment: Qt.AlignHCenter; name: "mirror"; width: 42; height: 42; color: lumina.primary }
                         Text {
                             Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                             text: mirrorState.mirrorStatus
@@ -202,18 +202,18 @@ Window {
 
                 Repeater {
                     model: [
-                        { id: "launcher", glyph: "⌂", tipFa: "بازگشت به خانه",  tipEn: "Back to Home",     act: false },
-                        { id: "volUp",    glyph: "+", tipFa: "افزایش صدا",      tipEn: "Volume Up",        act: false },
-                        { id: "volDn",    glyph: "−", tipFa: "کاهش صدا",        tipEn: "Volume Down",      act: false },
-                        { id: "screen",   glyph: "☾", tipFa: "خاموش/روشن صفحه", tipEn: "Screen Off / On",  act: netState.phonePanelOff },
-                        { id: "back",     glyph: "◁", tipFa: "بازگشت (Back)",   tipEn: "Back",             act: false },
-                        { id: "home",     glyph: "○", tipFa: "خانه گوشی",       tipEn: "Phone Home",       act: false },
-                        { id: "recents",  glyph: "▢", tipFa: "برنامه‌های اخیر", tipEn: "Recent Apps",      act: false },
-                        { id: "rotate",   glyph: "↻", tipFa: "چرخش صفحه",       tipEn: "Rotate Display",   act: false },
-                        { id: "persian",  glyph: "ف", tipFa: "تایپ سریع فارسی", tipEn: "Persian Quick-Type", act: win.showPersianPop },
-                        { id: "magic",    glyph: "✦", tipFa: "Magic Input",     tipEn: "Magic Input",      act: mirrorState.magicInputActive },
-                        { id: "laser",    glyph: "◉", tipFa: "نشانگر لیزری",    tipEn: "Laser Pointer",    act: mirrorState.laserActive },
-                        { id: "pin",      glyph: "⊤", tipFa: "پین روی پنجره‌ها", tipEn: "Always on Top",   act: win.pinOnTop }
+                        { id: "launcher", ico: "home",     tipFa: "بازگشت به خانه",   tipEn: "Back to Home",       act: false },
+                        { id: "volUp",    ico: "volUp",    tipFa: "افزایش صدا",       tipEn: "Volume Up",          act: false },
+                        { id: "volDn",    ico: "volDown",  tipFa: "کاهش صدا",         tipEn: "Volume Down",        act: false },
+                        { id: "screen",   ico: "power",    tipFa: "خاموش/روشن صفحه",  tipEn: "Screen Off / On",    act: netState.phonePanelOff },
+                        { id: "back",     ico: "back",     tipFa: "بازگشت (Back)",    tipEn: "Back",               act: false },
+                        { id: "home",     ico: "mirror",   tipFa: "خانه گوشی",        tipEn: "Phone Home",         act: false },
+                        { id: "recents",  ico: "recents",  tipFa: "برنامه‌های اخیر",  tipEn: "Recent Apps",        act: false },
+                        { id: "rotate",   ico: "rotate",   tipFa: "چرخش صفحه",        tipEn: "Rotate Display",     act: false },
+                        { id: "persian",  ico: "keyboard", tipFa: "تایپ سریع فارسی",  tipEn: "Persian Quick-Type", act: win.showPersianPop },
+                        { id: "magic",    ico: "magic",    tipFa: "Magic Input",      tipEn: "Magic Input",        act: mirrorState.magicInputActive },
+                        { id: "laser",    ico: "laser",    tipFa: "نشانگر لیزری",     tipEn: "Laser Pointer",      act: mirrorState.laserActive },
+                        { id: "pin",      ico: "pin",      tipFa: "پین روی پنجره‌ها", tipEn: "Always on Top",      act: win.pinOnTop }
                     ]
                     delegate: Rectangle {
                         id: tbBtn
@@ -234,7 +234,7 @@ Window {
                             Behavior on yScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.buttonSpring; damping: luminaMotion.buttonDamping } }
                         }
 
-                        Text { anchors.centerIn: parent; text: modelData.glyph; color: modelData.act ? "#FFFFFF" : "#CBD5E1"; font.pixelSize: 13; font.weight: Font.Bold }
+                        LuminaIcon { anchors.centerIn: parent; name: modelData.ico; width: 17; height: 17; color: modelData.act ? "#FFFFFF" : "#CBD5E1" }
                         ToolTip.visible: tbMa.containsMouse
                         ToolTip.delay: 180
                         ToolTip.text: appState.isRtl ? modelData.tipFa : modelData.tipEn
@@ -265,7 +265,7 @@ Window {
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
                     color: clMa.containsMouse ? "#DC2626" : Qt.rgba(0.86, 0.15, 0.15, 0.25)
-                    Text { anchors.centerIn: parent; text: "✕"; color: "#FFFFFF"; font.pixelSize: 13; font.weight: Font.Bold }
+                    LuminaIcon { anchors.centerIn: parent; name: "close"; width: 16; height: 16; color: "#FFFFFF" }
                     MouseArea { id: clMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { mirrorState.stopMirror(); win.close(); } }
                 }
             }

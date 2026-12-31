@@ -6,6 +6,7 @@
 #include "SessionFsm.hpp"
 #include "../daemon/DaemonProtocol.hpp"
 #include "../security/SecureChannel.hpp"
+#include "../core/AppState.hpp"
 #include "../core/WallpaperImageProvider.hpp"
 #include <QObject>
 #include <QString>
@@ -63,6 +64,7 @@ class ConnectivityController : public QObject {
 
 public:
     explicit ConnectivityController(syncframe::core::WallpaperImageProvider* imgProvider,
+                                    syncframe::core::AppState* appState,
                                     const QString& appBaseDir,
                                     const QString& dataDir,
                                     QObject* parent = nullptr);
@@ -127,6 +129,11 @@ public:
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
     Q_INVOKABLE void probeCompanionApp();
+    Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex);
+    Q_INVOKABLE void tryAutoConnectLastDevice();
+    Q_INVOKABLE void testDaemonPing();
+    Q_INVOKABLE void clearDiagLog();
+    Q_INVOKABLE void logMessage(const QString& line);
     Q_INVOKABLE void installCompanionApk();
     Q_INVOKABLE void launchCompanionApp();
     Q_INVOKABLE void openGitHubRepository();
@@ -168,6 +175,7 @@ private:
     void finalizeConnectedDeviceOnWorker(const std::string& banner, bool viaUsb);
 
     syncframe::core::WallpaperImageProvider* m_imgProvider = nullptr;
+    syncframe::core::AppState* m_appState = nullptr;
     QString m_appBaseDir;
     QString m_dataDir;
     AdbCrypto m_crypto;

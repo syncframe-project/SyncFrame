@@ -69,12 +69,13 @@ Window {
                 MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
                 RowLayout {
                     anchors.fill: parent; spacing: 8
+                    Image { Layout.preferredWidth: 24; Layout.preferredHeight: 24; source: "qrc:/icons/logo.png"; fillMode: Image.PreserveAspectFit; smooth: true }
                     Text {
                         text: appState.isRtl ? "تنظیمات یکپارچه SyncFrame 2.0" : "SyncFrame 2.0 Settings"
                         color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold
                         Layout.fillWidth: true
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "✕"; onClicked: win.hide() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: win.hide() }
                 }
             }
 
@@ -345,8 +346,15 @@ Window {
                                     }
                                     LuminaButton {
                                         theme: lumina; motion: luminaMotion; compact: true
+                                        active: appState.autoConnectLastDevice
+                                        text: appState.isRtl ? (appState.autoConnectLastDevice ? "اتصال خودکار: روشن" : "اتصال خودکار: خاموش")
+                                                             : (appState.autoConnectLastDevice ? "Auto-Connect: ON" : "Auto-Connect: OFF")
+                                        onClicked: appState.autoConnectLastDevice = !appState.autoConnectLastDevice
+                                    }
+                                    LuminaButton {
+                                        theme: lumina; motion: luminaMotion; compact: true
                                         active: netState.autoInstallCompanion
-                                        text: appState.isRtl ? (netState.autoInstallCompanion ? "نصب خودکار: روشن" : "نصب خودکار: خاموش")
+                                        text: appState.isRtl ? (netState.autoInstallCompanion ? "نصب خودکار اپ: روشن" : "نصب خودکار اپ: خاموش")
                                                              : (netState.autoInstallCompanion ? "Auto-Install: ON" : "Auto-Install: OFF")
                                         onClicked: netState.autoInstallCompanion = !netState.autoInstallCompanion
                                     }
@@ -386,7 +394,7 @@ Window {
                             ColumnLayout {
                                 id: dBox; anchors.fill: parent; anchors.margins: 10; spacing: 4
                                 LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
-                                Text { text: "SyncFrame 2.0.7 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                                Text { text: "SyncFrame 2.0.8 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
                                 Text { text: "GPU Backend : " + appState.rhiBackend + " | Mode: " + appState.graphicsMode + " | " + appState.fps + " FPS"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Process RAM : " + appState.ramUsageMb.toFixed(1) + " MB (Lazy DeX Assets)"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Phone       : " + netState.deviceModel + " | " + netState.deviceAndroid + " | " + netState.deviceSoc; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
@@ -397,9 +405,21 @@ Window {
                         }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 6
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "تست شل" : "Shell Test"; onClicked: netState.runShellTest("getprop ro.product.model && uname -r") }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "ارسال فایل" : "Push File"; onClicked: netState.pushTestFile() }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "کپی گزارش امن" : "Copy Safe Diag"; onClicked: netState.copyMaskedDiagnostics() }
+                            TextField {
+                                id: customCmdField; Layout.fillWidth: true; LayoutMirroring.enabled: false
+                                placeholderText: "adb shell cmd (e.g. dumpsys display | head -n 20)"
+                                color: "#FFFFFF"; placeholderTextColor: "#7F8BA3"; font.family: "Consolas"; font.pixelSize: 10
+                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.38); border.width: 1; border.color: Qt.rgba(1,1,1,0.14) }
+                                onAccepted: { netState.runShellTest(customCmdField.text); }
+                            }
+                            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "اجرا" : "Run"; onClicked: netState.runShellTest(customCmdField.text) }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 5
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: "Daemon HELLO"; onClicked: netState.testDaemonPing() }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: "App Probe"; onClicked: netState.probeCompanionApp() }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "پاک کردن" : "Clear"; onClicked: netState.clearDiagLog() }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "کپی گزارش" : "Copy Diag"; onClicked: netState.copyMaskedDiagnostics() }
                         }
                         Rectangle {
                             Layout.fillWidth: true; Layout.preferredHeight: 175

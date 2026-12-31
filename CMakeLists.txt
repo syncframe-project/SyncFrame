@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.0.7 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.0.8 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,6 +68,7 @@ set(SYNCFRAME_QML_FILES
     qml/LuminaMotion.qml
     qml/CrystalWallpaperCanvas.qml
     qml/LuminaSurface.qml
+    qml/LuminaIcon.qml
     qml/LuminaButton.qml
     qml/LuminaCardButton.qml
     qml/LuminaSlider.qml
@@ -120,6 +121,13 @@ endif()
 
 qt_add_executable(SyncFrameCore ${CORE_SOURCES})
 qt_add_qml_module(SyncFrameCore URI SyncFrame VERSION 2.0 QML_FILES ${SYNCFRAME_QML_FILES})
+qt_add_resources(SyncFrameCore "syncframe_icons"
+    PREFIX "/icons"
+    BASE "assets/icons"
+    FILES
+        assets/icons/logo.png
+)
+
 qt_add_shaders(SyncFrameCore "syncframe_shaders" PREFIX "/shaders" BASE "shaders"
     FILES
         shaders/crystal_monet.frag

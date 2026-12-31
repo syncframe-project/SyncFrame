@@ -37,11 +37,11 @@ Window {
                 MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 6
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconGlyph: "⌂"; onClicked: win.close() }
-                    Text { text: "◉"; color: lumina.primary; font.pixelSize: 14 }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; onClicked: win.close() }
+                    LuminaIcon { name: "webcam"; width: 16; height: 16; color: lumina.primary }
                     Text { text: appState.isRtl ? "وب‌کم واقعی Camera2 (سنسور خام H.265)" : "Real Camera2 Raw Sensor Webcam (H.265)"; color: "#E2E8F0"; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true }
                     Text { LayoutMirroring.enabled: false; text: webcamState.webcamFps + " FPS"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "✕"; onClicked: win.close() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: win.close() }
                 }
             }
 
@@ -66,7 +66,7 @@ Window {
                 ColumnLayout {
                     anchors.centerIn: parent; width: parent.width - 48; spacing: 10
                     visible: !camItem.hasFrame
-                    Text { Layout.alignment: Qt.AlignHCenter; text: "◉"; color: lumina.primary; font.pixelSize: 40 }
+                    LuminaIcon { Layout.alignment: Qt.AlignHCenter; name: "webcam"; width: 44; height: 44; color: lumina.primary }
                     Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: webcamState.statusText; color: "#CBD5E1"; font.family: lumina.fontFamily; font.pixelSize: 11 }
                     LuminaButton { Layout.alignment: Qt.AlignHCenter; theme: lumina; motion: luminaMotion; active: true; text: appState.isRtl ? "شروع دوربین واقعی (Camera2)" : "Start Real Camera2 Feed"; onClicked: webcamState.startWebcam() }
                 }
@@ -82,7 +82,7 @@ Window {
                 LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: webcamState.frontLens ? (appState.isRtl ? "لنز جلو" : "Front") : (appState.isRtl ? "لنز عقب" : "Rear"); onClicked: webcamState.switchLens() }
                 LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: webcamState.torchOn; text: appState.isRtl ? "فلاش" : "Torch"; onClicked: webcamState.toggleTorch() }
                 LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: webcamState.mirrorFlip; text: appState.isRtl ? "آینه" : "Flip"; onClicked: webcamState.toggleMirrorFlip() }
-                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; text: "↻"; onClicked: webcamState.rotateCamera() }
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "rotate"; onClicked: webcamState.rotateCamera() }
                 LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: webcamState.resolutionLabel; onClicked: webcamState.cycleResolution() }
                 Text { LayoutMirroring.enabled: false; text: webcamState.zoomFactor.toFixed(1) + "x"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11 }
                 LuminaSlider { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; from: 1.0; to: 4.0; value: webcamState.zoomFactor; onMoved: function(v) { webcamState.zoomFactor = v; } }

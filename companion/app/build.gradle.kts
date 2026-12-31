@@ -15,8 +15,8 @@ android {
         applicationId = "com.syncframe.link"
         minSdk = 26
         targetSdk = 36
-        versionCode = 61
-        versionName = "2.0.7"
+        versionCode = 62
+        versionName = "2.0.8"
     }
 
     androidResources {

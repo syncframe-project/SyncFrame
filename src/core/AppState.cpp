@@ -2,6 +2,7 @@
 #include "SfwallLoader.hpp"
 #include "Win32GlassHelper.hpp"
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -17,17 +18,26 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
       m_configPath(QDir(dataDir).filePath(QStringLiteral("config.json"))) {
 
     syncframe::transport::SyncConfigData saved;
-    if (syncframe::transport::ConfigSyncManifest::load(m_configPath.toStdString(), saved)) {
+    if (syncframe::transport::ConfigSyncManifest::load(m_configPath.toUtf8().toStdString(), saved)) {
         m_designMode = QString::fromStdString(saved.designMode);
         m_language = QString::fromStdString(saved.language);
         m_graphicsMode = QString::fromStdString(saved.graphicsMode);
         m_activeWallpaperKey = QString::fromStdString(saved.activeWallpaper);
-        m_glassBlurLevel = saved.glassBlurLevel; m_lightIntensity = saved.lightIntensity; m_wallpaperDim = saved.wallpaperDim;
-        m_lightMotion = saved.lightMotion; m_floorReflection = saved.floorReflection;
+        m_glassBlurLevel = saved.glassBlurLevel;
+        m_lightIntensity = saved.lightIntensity;
+        m_wallpaperDim = saved.wallpaperDim;
+        m_lightMotion = saved.lightMotion;
+        m_floorReflection = saved.floorReflection;
+        m_primaryHex = QString::fromStdString(saved.primaryHex);
+        m_secondaryHex = QString::fromStdString(saved.secondaryHex);
+        m_lastDeviceIp = QString::fromStdString(saved.lastDeviceIp);
+        m_lastDevicePort = saved.lastDevicePort > 0 ? saved.lastDevicePort : 5555;
+        m_autoConnectLastDevice = saved.autoConnectLastDevice;
+        m_autoInstallCompanion = saved.autoInstallCompanion;
     }
 
-    // Notice: Do NOT load 4K .sfwall textures at startup -> keeps Launcher ultra-lightweight (~60-110MB RAM)!
-    applyMonetSeed(QStringLiteral("#F72585"), QStringLiteral("#7209B7"));
+    applyMonetSeed(m_primaryHex.isEmpty() ? QStringLiteral("#F72585") : m_primaryHex, m_secondaryHex);
+    m_initialized = true;
 
     m_fpsClock.start();
     m_telemetryTimer.setInterval(1000);
@@ -41,17 +51,63 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
     m_telemetryTimer.start();
 
     m_toastTimer.setSingleShot(true);
-    m_toastTimer.setInterval(3200);
+    m_toastTimer.setInterval(3400);
     connect(&m_toastTimer, &QTimer::timeout, this, [this]() { m_statusToast.clear(); emit toastChanged(); });
 }
 
-void AppState::saveConfigAsync() {
+void AppState::saveConfigNow() {
+    if (!m_initialized) return;
     syncframe::transport::SyncConfigData c;
-    c.designMode = m_designMode.toStdString(); c.language = m_language.toStdString();
-    c.graphicsMode = m_graphicsMode.toStdString(); c.activeWallpaper = m_activeWallpaperKey.toStdString();
-    c.glassBlurLevel = m_glassBlurLevel; c.lightIntensity = m_lightIntensity; c.wallpaperDim = m_wallpaperDim;
-    c.lightMotion = m_lightMotion; c.floorReflection = m_floorReflection;
-    syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toStdString(), c);
+    c.schemaVersion = 3;
+    c.designMode = m_designMode.toStdString();
+    c.language = m_language.toStdString();
+    c.graphicsMode = m_graphicsMode.toStdString();
+    c.activeWallpaper = m_activeWallpaperKey.toStdString();
+    c.lightIntensity = m_lightIntensity;
+    c.glassBlurLevel = m_glassBlurLevel;
+    c.wallpaperDim = m_wallpaperDim;
+    c.lightMotion = m_lightMotion;
+    c.floorReflection = m_floorReflection;
+    c.primaryHex = m_primaryHex.toStdString();
+    c.secondaryHex = m_secondaryHex.toStdString();
+    c.lastDeviceIp = m_lastDeviceIp.toStdString();
+    c.lastDevicePort = m_lastDevicePort;
+    c.autoConnectLastDevice = m_autoConnectLastDevice;
+    c.autoInstallCompanion = m_autoInstallCompanion;
+
+    bool ok = syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toUtf8().toStdString(), c);
+    if (!ok) {
+        emit diagnosticEvent(QStringLiteral("WARN: Failed to persist config.json at %1").arg(m_configPath));
+    }
+}
+
+void AppState::rememberLastDevice(const QString& ip, int port) {
+    QString cleanIp = ip.trimmed();
+    if (cleanIp.isEmpty()) return;
+    int cleanPort = (port > 0 && port <= 65535) ? port : 5555;
+    if (m_lastDeviceIp == cleanIp && m_lastDevicePort == cleanPort) return;
+    m_lastDeviceIp = cleanIp;
+    m_lastDevicePort = cleanPort;
+    emit devicePrefsChanged();
+    saveConfigNow();
+}
+
+void AppState::setAutoConnectLastDevice(bool v) {
+    if (m_autoConnectLastDevice == v) return;
+    m_autoConnectLastDevice = v;
+    emit devicePrefsChanged();
+    saveConfigNow();
+}
+
+void AppState::setAutoInstallCompanion(bool v) {
+    if (m_autoInstallCompanion == v) return;
+    m_autoInstallCompanion = v;
+    emit devicePrefsChanged();
+    saveConfigNow();
+}
+
+void AppState::notifyDesktop(const QString& title, const QString& body) {
+    Win32GlassHelper::showWindowsNotification(m_window, title, body);
 }
 
 void AppState::attachWindow(QWindow* w, const QString& rhi) {
@@ -111,7 +167,8 @@ void AppState::setDesignMode(const QString& m) {
     m_designMode = n;
     refreshAllWindowBackdrops();
     emit designModeChanged();
-    saveConfigAsync();
+    saveConfigNow();
+    emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex);
 }
 
 void AppState::setLanguage(const QString& l) {
@@ -119,7 +176,7 @@ void AppState::setLanguage(const QString& l) {
     if (m_language == n) return;
     m_language = n;
     emit languageChanged();
-    saveConfigAsync();
+    saveConfigNow();
 }
 
 int AppState::graphicsModeIndex() const {
@@ -133,7 +190,7 @@ void AppState::setGraphicsMode(const QString& m) {
     if (m_graphicsMode == n) return;
     m_graphicsMode = n;
     emit controlsChanged();
-    saveConfigAsync();
+    saveConfigNow();
 }
 
 void AppState::setGraphicsModeByIndex(int i) {
@@ -146,18 +203,19 @@ void AppState::setGlassBlurLevel(double v) {
     m_glassBlurLevel = c;
     refreshAllWindowBackdrops();
     emit controlsChanged();
-    saveConfigAsync();
+    saveConfigNow();
 }
-void AppState::setLightIntensity(double v) { double c = std::clamp(v, 0.0, 1.5); if (std::abs(m_lightIntensity - c) < 0.005) return; m_lightIntensity = c; emit controlsChanged(); saveConfigAsync(); }
-void AppState::setLightMotion(bool v) { if (m_lightMotion == v) return; m_lightMotion = v; emit controlsChanged(); saveConfigAsync(); }
-void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; m_floorReflection = v; emit controlsChanged(); saveConfigAsync(); }
-void AppState::setWallpaperDim(double v) { double c = std::clamp(v, 0.0, 0.65); if (std::abs(m_wallpaperDim - c) < 0.005) return; m_wallpaperDim = c; emit controlsChanged(); saveConfigAsync(); }
+
+void AppState::setLightIntensity(double v) { double c = std::clamp(v, 0.0, 1.5); if (std::abs(m_lightIntensity - c) < 0.005) return; m_lightIntensity = c; emit controlsChanged(); saveConfigNow(); }
+void AppState::setLightMotion(bool v) { if (m_lightMotion == v) return; m_lightMotion = v; emit controlsChanged(); saveConfigNow(); }
+void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; m_floorReflection = v; emit controlsChanged(); saveConfigNow(); }
+void AppState::setWallpaperDim(double v) { double c = std::clamp(v, 0.0, 0.65); if (std::abs(m_wallpaperDim - c) < 0.005) return; m_wallpaperDim = c; emit controlsChanged(); saveConfigNow(); }
 
 void AppState::toggleDesignMode() {
     setDesignMode(isLiquidGlass() ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass"));
     showToast(isRtl()
-        ? (isLiquidGlass() ? QStringLiteral("شیشه مات ویندوز ۱۱ (Frosty Acrylic) فعال شد") : QStringLiteral("حالت Material 3 Expressive فعال شد"))
-        : (isLiquidGlass() ? QStringLiteral("Switched to Win11 Frosty Acrylic") : QStringLiteral("Switched to Material 3 Expressive")));
+        ? (isLiquidGlass() ? QStringLiteral("شیشه مات (Frosty Glass) فعال شد") : QStringLiteral("تم Material 3 Expressive فعال شد"))
+        : (isLiquidGlass() ? QStringLiteral("Switched to Frosty Glass") : QStringLiteral("Switched to Material 3 Expressive")));
 }
 
 void AppState::toggleLanguage() { setLanguage(isRtl() ? QStringLiteral("EN") : QStringLiteral("FA")); }
@@ -166,9 +224,14 @@ void AppState::applyMonetSeed(const QString& p, const QString& s) {
     MonetPalette pal = MonetColorEngine::deriveDualTonePalette(p.toStdString(), s.toStdString());
     m_primaryColor = QColor(pal.primary.r, pal.primary.g, pal.primary.b);
     m_secondaryColor = QColor(pal.secondary.r, pal.secondary.g, pal.secondary.b);
-    m_primaryHex = QString::fromStdString(pal.primaryHex); m_secondaryHex = QString::fromStdString(pal.secondaryHex);
+    m_primaryHex = QString::fromStdString(pal.primaryHex);
+    m_secondaryHex = QString::fromStdString(pal.secondaryHex);
     m_hueSeparationDeg = pal.hueSeparationDeg;
     emit paletteChanged();
+    if (m_initialized) {
+        saveConfigNow();
+        emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex);
+    }
 }
 
 QString AppState::resolveAssetPath(const QString& rel) const {
@@ -198,7 +261,7 @@ void AppState::selectBuiltInWallpaper(const QString& key) {
     else { k = QStringLiteral("rostam");  rel = QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall"); }
     if (loadWallpaperPath(resolveAssetPath(rel), k)) {
         m_wallpapersLoaded = true;
-        saveConfigAsync();
+        saveConfigNow();
     }
 }
 
@@ -253,5 +316,11 @@ void AppState::copyAiWallpaperPrompt() {
 
 void AppState::showToast(const QString& t) { m_statusToast = t; emit toastChanged(); m_toastTimer.start(); }
 void AppState::recordFrameTick() { ++m_frameCounter; }
+
+void AppState::quitApplication() {
+    saveConfigNow();
+    Win32GlassHelper::cleanupTrayNotification();
+    QCoreApplication::quit();
+}
 
 } // namespace syncframe::core

@@ -1,6 +1,7 @@
 #include "Win32GlassHelper.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -9,6 +10,7 @@
 #include <dwmapi.h>
 #include <psapi.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #endif
 
 namespace syncframe::core {
@@ -28,31 +30,34 @@ struct WindowCompositionAttributeData {
 };
 using SetWcaFn = BOOL(WINAPI*)(HWND, WindowCompositionAttributeData*);
 
+HWND gNotifyHwnd = nullptr;
+bool gTrayAdded = false;
+constexpr UINT kTrayIconId = 2026;
+
 void applyWin11Accent(HWND hwnd, bool enableGlass, double blurLevel) {
     HMODULE hUser = GetModuleHandleW(L"user32.dll");
     if (!hUser) return;
     auto setWca = reinterpret_cast<SetWcaFn>(GetProcAddress(hUser, "SetWindowCompositionAttribute"));
     if (!setWca) return;
 
-    // Reset DWMWA_SYSTEMBACKDROP_TYPE to 0 (Auto) so DWM never conflicts with SetWindowCompositionAttribute
     DWORD autoBackdrop = 0;
     DwmSetWindowAttribute(hwnd, 38, &autoBackdrop, sizeof(autoBackdrop));
 
     AccentPolicy acc{};
     if (!enableGlass) {
-        // Material 3 Expressive: 100% Opaque — disable ALL acrylic/blur behind window!
+        // Material 3 Expressive: 100% Opaque — disable Acrylic completely!
         acc.accentState = 0; // ACCENT_DISABLED
         acc.accentFlags = 0;
         acc.gradientColor = 0;
     } else {
         double bl = std::clamp(blurLevel, 0.0, 1.0);
-        // EXACT SyncFrame v0.5.1 Acrylic Glass look: translucent deep obsidian with real Win11 Acrylic blur!
-        // Alpha scales smoothly from crystal-clear (0x24) to deep frosted obsidian (0x9E) as blur slider increases
-        int alpha = std::clamp(static_cast<int>(std::lround(34.0 + bl * 116.0)), 28, 165);
-        int r = 10, g = 14, b = 24;
+        // Authentic Windows 11 Frosted Glass (matching Win11 Taskbar / Start Menu):
+        // Subtle luminous dark tint (alpha 22..108) so desktop wallpaper colors glow vividly through blur!
+        int alpha = std::clamp(static_cast<int>(std::lround(22.0 + bl * 86.0)), 18, 114);
+        int r = 12, g = 16, b = 26;
         int abgr = (alpha << 24) | (b << 16) | (g << 8) | r;
         acc.accentState = (bl <= 0.03) ? 2 /* ACCENT_ENABLE_TRANSPARENTGRADIENT */ : 4 /* ACCENT_ENABLE_ACRYLICBLURBEHIND */;
-        acc.accentFlags = 2; // Draw all borders cleanly
+        acc.accentFlags = 2;
         acc.gradientColor = abgr;
     }
 
@@ -77,7 +82,6 @@ void Win32GlassHelper::applyNativeWindowStyle(QWindow* window, bool enableGlass,
     MARGINS margins = {-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 
-    // Allow Windows Explorer Drag & Drop across UIPI boundaries!
     ChangeWindowMessageFilterEx(hwnd, 0x0233 /* WM_DROPFILES */, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, 0x004A /* WM_COPYDATA */, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, 0x0049 /* WM_COPYGLOBALDATA */, MSGFLT_ALLOW, nullptr);
@@ -85,6 +89,51 @@ void Win32GlassHelper::applyNativeWindowStyle(QWindow* window, bool enableGlass,
     applyWin11Accent(hwnd, enableGlass, blurLevel);
 #else
     Q_UNUSED(window); Q_UNUSED(enableGlass); Q_UNUSED(blurLevel);
+#endif
+}
+
+void Win32GlassHelper::showWindowsNotification(QWindow* anchorWindow, const QString& title, const QString& body) {
+#ifdef _WIN32
+    HWND hwnd = anchorWindow ? reinterpret_cast<HWND>(anchorWindow->winId()) : gNotifyHwnd;
+    if (!hwnd) return;
+    gNotifyHwnd = hwnd;
+
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hwnd;
+    nid.uID = kTrayIconId;
+
+    if (!gTrayAdded) {
+        nid.uFlags = NIF_ICON | NIF_TIP;
+        nid.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+        if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        wcsncpy_s(nid.szTip, L"SyncFrame 2.0", _TRUNCATE);
+        Shell_NotifyIconW(NIM_ADD, &nid);
+        gTrayAdded = true;
+    }
+
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+    std::wstring wTitle = title.toStdWString();
+    std::wstring wBody = body.toStdWString();
+    wcsncpy_s(nid.szInfoTitle, wTitle.c_str(), _TRUNCATE);
+    wcsncpy_s(nid.szInfo, wBody.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+#else
+    Q_UNUSED(anchorWindow); Q_UNUSED(title); Q_UNUSED(body);
+#endif
+}
+
+void Win32GlassHelper::cleanupTrayNotification() {
+#ifdef _WIN32
+    if (gTrayAdded && gNotifyHwnd) {
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = gNotifyHwnd;
+        nid.uID = kTrayIconId;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+        gTrayAdded = false;
+    }
 #endif
 }
 

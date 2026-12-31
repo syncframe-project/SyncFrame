@@ -90,11 +90,11 @@ Window {
             anchors.left: parent.left; anchors.leftMargin: 22; anchors.top: parent.top; anchors.topMargin: 22; spacing: 14
             Repeater {
                 model: [
-                    { id: "settings",  icon: "⚙", fa: "تنظیمات",    en: "Settings"   },
-                    { id: "mirror",    icon: "▣", fa: "حالت آینه",  en: "Mirror"     },
-                    { id: "synchub",   icon: "⇄", fa: "حالت سینک",  en: "Sync Hub"   },
-                    { id: "wallpaper", icon: "✦", fa: "والپیپر 4K", en: "Wallpapers" },
-                    { id: "exit",      icon: "⌂", fa: "خروج به منو", en: "Launcher"  }
+                    { id: "settings",  icon: "settings",  fa: "تنظیمات",    en: "Settings"   },
+                    { id: "mirror",    icon: "mirror",    fa: "حالت آینه",  en: "Mirror"     },
+                    { id: "synchub",   icon: "sync",      fa: "حالت سینک",  en: "Sync Hub"   },
+                    { id: "wallpaper", icon: "wallpaper", fa: "والپیپر 4K", en: "Wallpapers" },
+                    { id: "exit",      icon: "home",      fa: "خروج به منو", en: "Launcher"  }
                 ]
                 delegate: Item {
                     id: dIcon; required property var modelData
@@ -112,7 +112,7 @@ Window {
                             anchors.horizontalCenter: parent.horizontalCenter; width: 52; height: 52; radius: 16
                             color: diMa.containsMouse ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.34) : Qt.rgba(0.08, 0.09, 0.14, 0.72)
                             border.width: 1; border.color: diMa.containsMouse ? lumina.primary : Qt.rgba(1, 1, 1, 0.18)
-                            Text { anchors.centerIn: parent; text: modelData.icon; color: "#FFFFFF"; font.pixelSize: 22 }
+                            LuminaIcon { anchors.centerIn: parent; name: modelData.icon; width: 24; height: 24; color: "#FFFFFF" }
                         }
                         Text { anchors.horizontalCenter: parent.horizontalCenter; text: appState.isRtl ? modelData.fa : modelData.en; color: "#F8FAFC"; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
                     }
@@ -176,10 +176,9 @@ Window {
 
                     RowLayout {
                         Layout.fillWidth: true; spacing: 10
-                        Rectangle {
-                            Layout.preferredWidth: 42; Layout.preferredHeight: 42; radius: 13
-                            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
-                            Text { anchors.centerIn: parent; text: "◈"; color: "#FFFFFF"; font.pixelSize: 20; font.weight: Font.Bold }
+                        Image {
+                            Layout.preferredWidth: 42; Layout.preferredHeight: 42
+                            source: "qrc:/icons/logo.png"; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2

@@ -21,11 +21,13 @@ class AppState : public QObject {
     Q_PROPERTY(QString graphicsMode READ graphicsMode WRITE setGraphicsMode NOTIFY controlsChanged)
     Q_PROPERTY(int graphicsModeIndex READ graphicsModeIndex NOTIFY controlsChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY controlsChanged)
+
     Q_PROPERTY(QColor primaryColor READ primaryColor NOTIFY paletteChanged)
     Q_PROPERTY(QColor secondaryColor READ secondaryColor NOTIFY paletteChanged)
     Q_PROPERTY(QString primaryHex READ primaryHex NOTIFY paletteChanged)
     Q_PROPERTY(QString secondaryHex READ secondaryHex NOTIFY paletteChanged)
     Q_PROPERTY(double hueSeparationDeg READ hueSeparationDeg NOTIFY paletteChanged)
+
     Q_PROPERTY(QString activeWallpaperKey READ activeWallpaperKey NOTIFY wallpaperChanged)
     Q_PROPERTY(QString wallpaperName READ wallpaperName NOTIFY wallpaperChanged)
     Q_PROPERTY(int wallpaperRevision READ wallpaperRevision NOTIFY wallpaperChanged)
@@ -33,11 +35,19 @@ class AppState : public QObject {
     Q_PROPERTY(double contactY READ contactY NOTIFY wallpaperChanged)
     Q_PROPERTY(bool hasFloor READ hasFloor NOTIFY wallpaperChanged)
     Q_PROPERTY(bool hasCrystalMaps READ hasCrystalMaps NOTIFY wallpaperChanged)
+
     Q_PROPERTY(double glassBlurLevel READ glassBlurLevel WRITE setGlassBlurLevel NOTIFY controlsChanged)
     Q_PROPERTY(double lightIntensity READ lightIntensity WRITE setLightIntensity NOTIFY controlsChanged)
     Q_PROPERTY(bool lightMotion READ lightMotion WRITE setLightMotion NOTIFY controlsChanged)
     Q_PROPERTY(bool floorReflection READ floorReflection WRITE setFloorReflection NOTIFY controlsChanged)
     Q_PROPERTY(double wallpaperDim READ wallpaperDim WRITE setWallpaperDim NOTIFY controlsChanged)
+
+    Q_PROPERTY(QString lastDeviceIp READ lastDeviceIp NOTIFY devicePrefsChanged)
+    Q_PROPERTY(int lastDevicePort READ lastDevicePort NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool autoConnectLastDevice READ autoConnectLastDevice WRITE setAutoConnectLastDevice NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool autoInstallCompanion READ autoInstallCompanion WRITE setAutoInstallCompanion NOTIFY devicePrefsChanged)
+    Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
+
     Q_PROPERTY(double ramUsageMb READ ramUsageMb NOTIFY telemetryChanged)
     Q_PROPERTY(int fps READ fps NOTIFY telemetryChanged)
     Q_PROPERTY(QString rhiBackend READ rhiBackend NOTIFY telemetryChanged)
@@ -83,6 +93,17 @@ public:
     double wallpaperDim() const { return m_wallpaperDim; }
     void setWallpaperDim(double v);
 
+    QString lastDeviceIp() const { return m_lastDeviceIp; }
+    int lastDevicePort() const { return m_lastDevicePort; }
+    bool autoConnectLastDevice() const { return m_autoConnectLastDevice; }
+    void setAutoConnectLastDevice(bool v);
+    bool autoInstallCompanion() const { return m_autoInstallCompanion; }
+    void setAutoInstallCompanion(bool v);
+    QString configFilePath() const { return m_configPath; }
+
+    void rememberLastDevice(const QString& ip, int port);
+    void notifyDesktop(const QString& title, const QString& body);
+
     double ramUsageMb() const { return m_ramUsageMb; }
     int fps() const { return m_fps; }
     QString rhiBackend() const { return m_rhiBackend; }
@@ -100,16 +121,25 @@ public:
     Q_INVOKABLE void copyAiWallpaperPrompt();
     Q_INVOKABLE void showToast(const QString& text);
     Q_INVOKABLE void recordFrameTick();
+    Q_INVOKABLE void quitApplication();
 
 signals:
-    void designModeChanged(); void languageChanged(); void paletteChanged();
-    void wallpaperChanged(); void controlsChanged(); void telemetryChanged(); void toastChanged();
+    void designModeChanged();
+    void languageChanged();
+    void paletteChanged();
+    void wallpaperChanged();
+    void controlsChanged();
+    void devicePrefsChanged();
+    void telemetryChanged();
+    void toastChanged();
+    void themeSyncNeeded(const QString& designMode, const QString& primaryHex, const QString& secondaryHex);
+    void diagnosticEvent(const QString& msg);
 
 private:
     bool loadWallpaperPath(const QString& filePath, const QString& keyLabel);
     void preloadBuiltInThumbnails();
     QString resolveAssetPath(const QString& relPath) const;
-    void saveConfigAsync();
+    void saveConfigNow();
     void refreshAllWindowBackdrops();
 
     WallpaperImageProvider* m_provider = nullptr;
@@ -118,14 +148,39 @@ private:
     QString m_baseDir, m_configPath;
     bool m_wallpapersLoaded = false;
     bool m_thumbsLoaded = false;
+    bool m_initialized = false;
 
-    QString m_designMode = QStringLiteral("LiquidGlass"), m_language = QStringLiteral("FA"), m_graphicsMode = QStringLiteral("Balanced");
-    QColor m_primaryColor, m_secondaryColor; QString m_primaryHex, m_secondaryHex; double m_hueSeparationDeg = 68.0;
-    QString m_activeWallpaperKey = QStringLiteral("rostam"), m_wallpaperName = QStringLiteral("Crystal Rostam 4K");
-    int m_wallpaperRevision = 1; bool m_isSmoothGlass = false; double m_contactY = 0.928; bool m_hasFloor = true, m_hasCrystalMaps = true;
-    double m_glassBlurLevel = 0.72, m_lightIntensity = 0.95, m_wallpaperDim = 0.0; bool m_lightMotion = true, m_floorReflection = true;
-    double m_ramUsageMb = 0.0; int m_fps = 0, m_frameCounter = 0;
-    QElapsedTimer m_fpsClock; QTimer m_telemetryTimer, m_toastTimer;
+    QString m_designMode = QStringLiteral("LiquidGlass");
+    QString m_language = QStringLiteral("FA");
+    QString m_graphicsMode = QStringLiteral("Balanced");
+
+    QColor m_primaryColor, m_secondaryColor;
+    QString m_primaryHex = QStringLiteral("#F72585");
+    QString m_secondaryHex = QStringLiteral("#7209B7");
+    double m_hueSeparationDeg = 68.0;
+
+    QString m_activeWallpaperKey = QStringLiteral("rostam");
+    QString m_wallpaperName = QStringLiteral("Crystal Rostam 4K");
+    int m_wallpaperRevision = 1;
+    bool m_isSmoothGlass = false;
+    double m_contactY = 0.928;
+    bool m_hasFloor = true, m_hasCrystalMaps = true;
+
+    double m_glassBlurLevel = 0.55;
+    double m_lightIntensity = 0.95;
+    double m_wallpaperDim = 0.0;
+    bool m_lightMotion = true;
+    bool m_floorReflection = true;
+
+    QString m_lastDeviceIp;
+    int m_lastDevicePort = 5555;
+    bool m_autoConnectLastDevice = true;
+    bool m_autoInstallCompanion = true;
+
+    double m_ramUsageMb = 0.0;
+    int m_fps = 0, m_frameCounter = 0;
+    QElapsedTimer m_fpsClock;
+    QTimer m_telemetryTimer, m_toastTimer;
     QString m_rhiBackend = QStringLiteral("Direct3D 11"), m_statusToast;
 };
 } // namespace syncframe::core

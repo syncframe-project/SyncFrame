@@ -20,10 +20,25 @@
 namespace syncframe::transport {
 
 ConnectivityController::ConnectivityController(syncframe::core::WallpaperImageProvider* imgProvider,
+                                               syncframe::core::AppState* appState,
                                                const QString& appBaseDir,
                                                const QString& dataDir,
                                                QObject* parent)
-    : QObject(parent), m_imgProvider(imgProvider), m_appBaseDir(appBaseDir), m_dataDir(dataDir) {
+    : QObject(parent), m_imgProvider(imgProvider), m_appState(appState), m_appBaseDir(appBaseDir), m_dataDir(dataDir) {
+    if (m_appState) {
+        m_autoInstallCompanion = m_appState->autoInstallCompanion();
+        if (!m_appState->lastDeviceIp().isEmpty()) {
+            m_lastHost = m_appState->lastDeviceIp();
+            m_lastPort = m_appState->lastDevicePort();
+        }
+        connect(m_appState, &syncframe::core::AppState::themeSyncNeeded,
+                this, &ConnectivityController::syncThemeToCompanion);
+        connect(m_appState, &syncframe::core::AppState::diagnosticEvent,
+                this, &ConnectivityController::logMessage);
+        appendLog(QStringLiteral("Config loaded (%1) | Last IP: %2:%3")
+                      .arg(m_appState->configFilePath(), m_lastHost.isEmpty() ? QStringLiteral("none") : m_lastHost)
+                      .arg(m_lastPort));
+    }
 
     std::string kp = QDir(m_dataDir).filePath(QStringLiteral("adbkey.pem")).toStdString(), err;
     if (m_crypto.ensureKeyPair(kp, err)) appendLog(QStringLiteral("RSA-2048 ADB key ready (fp=%1)").arg(adbKeyFingerprint()));
@@ -78,9 +93,9 @@ ConnectivityController::~ConnectivityController() {
 }
 
 void ConnectivityController::appendLog(const QString& l) {
-    QString stamped = QDateTime::currentDateTime().toString(QStringLiteral("[HH:mm:ss] ")) + l;
+    QString stamped = QDateTime::currentDateTime().toString(QStringLiteral("[HH:mm:ss.zzz] ")) + l;
     m_diagLog.append(stamped);
-    if (m_diagLog.size() > 140) m_diagLog.removeFirst();
+    if (m_diagLog.size() > 250) m_diagLog.removeFirst();
     emit shellOutputChanged();
 }
 
@@ -123,6 +138,7 @@ QString ConnectivityController::resolveCompanionApkPath() const {
 void ConnectivityController::setAutoInstallCompanion(bool v) {
     if (m_autoInstallCompanion == v) return;
     m_autoInstallCompanion = v;
+    if (m_appState) m_appState->setAutoInstallCompanion(v);
     emit stateChanged();
 }
 
@@ -229,7 +245,17 @@ void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& 
         m_deviceAndroid = QStringLiteral("Android %1 (SDK %2)").arg(QString::fromStdString(prof.androidVersion)).arg(prof.sdkInt);
         m_deviceSoc = QStringLiteral("%1 | %2").arg(QString::fromStdString(prof.socHardware), QString::fromStdString(prof.abi));
         m_deviceQuirkNote = QString::fromStdString(prof.quirkNote);
-        appendLog(QStringLiteral("Connected (%1): %2 | %3").arg(viaUsb ? "WinUSB" : "Wi-Fi", m_deviceModel, m_deviceAndroid));
+        appendLog(QStringLiteral("Connected (%1): %2 | %3 | WiFi=%4").arg(viaUsb ? "WinUSB" : "Wi-Fi", m_deviceModel, m_deviceAndroid, m_detectedWifiIp));
+        if (m_appState) {
+            QString saveIp = !m_detectedWifiIp.isEmpty() ? m_detectedWifiIp : m_lastHost;
+            int savePort = (!viaUsb && m_lastPort > 0) ? m_lastPort : 5555;
+            if (!saveIp.isEmpty()) m_appState->rememberLastDevice(saveIp, savePort);
+            m_appState->notifyDesktop(
+                m_appState->isRtl() ? QStringLiteral("SyncFrame متصل شد") : QStringLiteral("SyncFrame Connected"),
+                m_appState->isRtl()
+                    ? QStringLiteral("گوشی %1 با موفقیت به سیستم متصل شد (%2).").arg(m_deviceModel, viaUsb ? QStringLiteral("USB") : QStringLiteral("Wi-Fi"))
+                    : QStringLiteral("%1 connected natively via %2.").arg(m_deviceModel, viaUsb ? QStringLiteral("USB") : QStringLiteral("Wi-Fi")));
+        }
         emit profileChanged();
         emit stateChanged();
         emit daemonChanged();
@@ -380,6 +406,12 @@ void ConnectivityController::disconnectDevice() {
     m_installingCompanion = false;
     m_fsm.transitionTo(SessionState::Idle, "Disconnected");
     m_statusMessage = QStringLiteral("Disconnected");
+    appendLog(QStringLiteral("Disconnected by user."));
+    if (m_appState) {
+        m_appState->notifyDesktop(
+            m_appState->isRtl() ? QStringLiteral("اتصال گوشی قطع شد") : QStringLiteral("Phone Disconnected"),
+            m_appState->isRtl() ? QStringLiteral("ارتباط SyncFrame با گوشی با موفقیت قطع شد.") : QStringLiteral("SyncFrame session disconnected cleanly."));
+    }
     emit daemonChanged();
     emit stateChanged();
 }
@@ -651,11 +683,65 @@ void ConnectivityController::probeCompanionApp() {
                 int bat = obj.value(QStringLiteral("battery")).toInt(-1);
                 double tc = obj.value(QStringLiteral("tempC")).toDouble(0.0);
                 if (bat >= 0) { m_daemonBattery = bat; m_daemonTempC = tc; emit daemonChanged(); }
+                if (m_appState) syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(), m_appState->secondaryHex());
                 appendLog(QStringLiteral("SyncFrame Link 2.0 App ONLINE (v%1, notifs=%2)")
                               .arg(obj.value(QStringLiteral("version")).toString())
                               .arg(obj.value(QStringLiteral("notifsReady")).toBool() ? "OK" : "NeedPerm"));
             }
             emit stateChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ConnectivityController::logMessage(const QString& line) {
+    appendLog(line);
+}
+
+void ConnectivityController::clearDiagLog() {
+    m_diagLog.clear();
+    appendLog(QStringLiteral("Diagnostic log cleared."));
+}
+
+void ConnectivityController::syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex) {
+    QString ip = activePhoneIp();
+    if (ip.isEmpty()) return;
+    QString cmd = QStringLiteral("SYNC_THEME %1 %2 %3").arg(designMode, primaryHex, secondaryHex);
+    std::thread([this, ip, cmd]() {
+        QJsonObject obj; QString err;
+        if (CompanionClient::requestJson(ip, cmd, obj, err, 1500)) {
+            QMetaObject::invokeMethod(this, [this, cmd]() {
+                appendLog(QStringLiteral("Synced theme to phone app -> %1").arg(cmd));
+            }, Qt::QueuedConnection);
+        }
+    }).detach();
+}
+
+void ConnectivityController::tryAutoConnectLastDevice() {
+    if (isConnected() || !m_appState || !m_appState->autoConnectLastDevice()) return;
+    refreshUsbScan();
+    if (!m_usbDevices.isEmpty()) {
+        appendLog(QStringLiteral("Auto-connect: USB phone detected, connecting WinUSB..."));
+        connectUsb(QString());
+        return;
+    }
+    QString ip = m_appState->lastDeviceIp().trimmed();
+    int port = m_appState->lastDevicePort();
+    if (!ip.isEmpty() && port > 0) {
+        appendLog(QStringLiteral("Auto-connect: reconnecting to last phone %1:%2...").arg(ip).arg(port));
+        connectWireless(ip, port);
+    }
+}
+
+void ConnectivityController::testDaemonPing() {
+    if (!isConnected()) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
+    std::thread([this]() {
+        std::string rep, err;
+        bool ok = m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "HELLO", rep, err);
+        QMetaObject::invokeMethod(this, [this, ok, rep, err]() {
+            QString msg = ok ? QString::fromStdString(rep) : QString::fromStdString(err);
+            m_lastShellOutput = msg;
+            appendLog(QStringLiteral("Daemon HELLO: %1").arg(msg));
+            emit shellOutputChanged();
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -735,7 +821,7 @@ void ConnectivityController::installCompanionApk() {
 
 QString ConnectivityController::fullDiagnosticsText() const {
     QString raw = QStringLiteral(
-        "=== SyncFrame 2.0.7 Full Diagnostics ===\n"
+        "=== SyncFrame 2.0.8 Full Diagnostics ===\n"
         "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
         "Companion  : %5 (Port 53560)\n"
         "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"

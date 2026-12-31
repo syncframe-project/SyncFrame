@@ -1,0 +1,49 @@
+package com.syncframe.link
+
+import android.content.Context
+import android.graphics.Color as AndroidColor
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+
+object ThemeBridge {
+    val designMode = mutableStateOf("LiquidGlass")
+    val primaryColor = mutableStateOf(Color(0xFFF72585))
+    val secondaryColor = mutableStateOf(Color(0xFF7209B7))
+    val primaryHex = mutableStateOf("#F72585")
+    val secondaryHex = mutableStateOf("#7209B7")
+
+    private const val PREFS = "syncframe_theme_prefs"
+
+    private fun parseHex(hex: String, fallback: Color): Color {
+        return try {
+            val clean = if (hex.startsWith("#")) hex else "#$hex"
+            Color(AndroidColor.parseColor(clean))
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
+    fun load(context: Context) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val dm = sp.getString("designMode", "LiquidGlass") ?: "LiquidGlass"
+        val p = sp.getString("primaryHex", "#F72585") ?: "#F72585"
+        val s = sp.getString("secondaryHex", "#7209B7") ?: "#7209B7"
+        apply(context, dm, p, s, persist = false)
+    }
+
+    fun apply(context: Context, mode: String, pHex: String, sHex: String, persist: Boolean = true) {
+        val normMode = if (mode.equals("Material3", ignoreCase = true)) "Material3" else "LiquidGlass"
+        designMode.value = normMode
+        primaryHex.value = pHex
+        secondaryHex.value = sHex
+        primaryColor.value = parseHex(pHex, Color(0xFFF72585))
+        secondaryColor.value = parseHex(sHex, Color(0xFF7209B7))
+        if (persist) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("designMode", normMode)
+                .putString("primaryHex", pHex)
+                .putString("secondaryHex", sHex)
+                .apply()
+        }
+    }
+}

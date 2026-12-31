@@ -44,6 +44,7 @@ class SyncFrameLinkService : Service() {
     companion object {
         const val PORT = 53560
         const val CHANNEL_ID = "syncframe_link_v2"
+        const val ACTION_DISCONNECT = "com.syncframe.link.ACTION_DISCONNECT"
         @Volatile var isRunning = false
         @Volatile var activeClients = 0
         @Volatile var lastEvent = "Ready on port $PORT"
@@ -74,6 +75,7 @@ class SyncFrameLinkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ThemeBridge.load(this)
         webcamStreamer = Camera2WebcamStreamer(this)
         createNotificationChannel()
         val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -87,6 +89,11 @@ class SyncFrameLinkService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_DISCONNECT) {
+            lastEvent = "Disconnected by user"
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -111,11 +118,14 @@ class SyncFrameLinkService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val discIntent = Intent(this, SyncFrameLinkService::class.java).apply { action = ACTION_DISCONNECT }
+        val discPi = PendingIntent.getService(this, 1, discIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("SyncFrame Link 2.0")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_syncframe)
             .setContentIntent(pi)
+            .addAction(0, "Disconnect", discPi)
             .setOngoing(true)
             .build()
     }
@@ -174,7 +184,7 @@ class SyncFrameLinkService : Service() {
                     val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                     val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
                     val media = SyncFrameNotificationListener.queryActiveMedia(this)
-                    val json = """{"ok":true,"version":"2.0.7","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    val json = """{"ok":true,"version":"2.0.8","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
                     writeLineUtf8(dos, json)
                 }
 
@@ -335,6 +345,16 @@ class SyncFrameLinkService : Service() {
                     val zoom = parts.getOrNull(2)?.toFloatOrNull() ?: 1.0f
                     webcamStreamer.updateControls(front, torch, zoom)
                     writeLineUtf8(dos, """{"ok":true}""")
+                }
+
+                reqLine.startsWith("SYNC_THEME ") -> {
+                    val parts = reqLine.substring(11).trim().split(" ")
+                    val dm = parts.getOrNull(0) ?: "LiquidGlass"
+                    val ph = parts.getOrNull(1) ?: "#F72585"
+                    val sh = parts.getOrNull(2) ?: "#7209B7"
+                    mainHandler.post { ThemeBridge.apply(this, dm, ph, sh, persist = true) }
+                    lastEvent = "Theme synced ($dm • $ph)"
+                    writeLineUtf8(dos, """{"ok":true,"synced":true}""")
                 }
 
                 reqLine == "WEBCAM_STOP" -> {

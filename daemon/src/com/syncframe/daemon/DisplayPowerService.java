@@ -13,52 +13,32 @@ public final class DisplayPowerService {
     private String origUserRot = "";
     private String origTimeout = "";
     private String origStayOn = "";
+    private String origBrightMode = "";
+    private String origBrightness = "";
     private boolean snapshotTaken = false;
     private boolean panelTurnedOff = false;
+    private boolean usedDimFallback = false;
     private String lastError = "";
+    private String activeMethod = "none";
 
     private static Class<?> cachedDisplayControlClass;
     private static String cachedLoadTrace = "";
 
     private static String describeThrowable(Throwable t) {
-        if (t instanceof InvocationTargetException && t.getCause() != null) {
-            t = t.getCause();
-        }
+        if (t instanceof InvocationTargetException && t.getCause() != null) t = t.getCause();
         String msg = t.getMessage();
         return t.getClass().getSimpleName() + (msg != null && !msg.isEmpty() ? (":" + msg) : "");
-    }
-
-    private static void ensureAndroidServersNativeLib(ClassLoader loader) {
-        // 1. Official Android ART internal binding: Runtime.getRuntime().loadLibrary0(ClassLoader, "android_servers")
-        try {
-            Method m = Runtime.class.getDeclaredMethod("loadLibrary0", ClassLoader.class, String.class);
-            m.setAccessible(true);
-            m.invoke(Runtime.getRuntime(), loader, "android_servers");
-            return;
-        } catch (Throwable ignored) {}
-
-        // 2. Fallback direct shared-object load
-        for (String path : new String[]{"/system/lib64/libandroid_servers.so", "/system/lib/libandroid_servers.so"}) {
-            try {
-                System.load(path);
-                return;
-            } catch (Throwable ignored) {}
-        }
     }
 
     public static synchronized Class<?> loadDisplayControlClass() {
         if (cachedDisplayControlClass != null) return cachedDisplayControlClass;
         StringBuilder trace = new StringBuilder();
 
-        // 1. Direct load
         try {
             cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl");
             return cachedDisplayControlClass;
-        } catch (Throwable t) {
-            trace.append("direct:").append(describeThrowable(t)).append(";");
-        }
+        } catch (Throwable t) { trace.append("direct:").append(describeThrowable(t)).append(";"); }
 
-        // 2. Android 14-17 official scrcpy recipe: ClassLoaderFactory(targetSdk=0, isNamespaceShared=true) + loadLibrary0("android_servers")
         try {
             Class<?> clf = Class.forName("com.android.internal.os.ClassLoaderFactory");
             Method create = clf.getDeclaredMethod(
@@ -67,35 +47,21 @@ public final class DisplayPowerService {
                     ClassLoader.class, int.class, boolean.class, String.class);
             create.setAccessible(true);
             ClassLoader loader = (ClassLoader) create.invoke(
-                    null,
-                    "/system/framework/services.jar",
-                    null,
-                    null,
-                    ClassLoader.getSystemClassLoader(),
-                    0,
-                    true,
-                    null);
+                    null, "/system/framework/services.jar", null, null,
+                    ClassLoader.getSystemClassLoader(), 0, true, null);
             if (loader != null) {
-                ensureAndroidServersNativeLib(loader);
                 cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl", true, loader);
                 return cachedDisplayControlClass;
             }
-        } catch (Throwable t) {
-            trace.append("clf:").append(describeThrowable(t)).append(";");
-        }
+        } catch (Throwable t) { trace.append("clf:").append(describeThrowable(t)).append(";"); }
 
-        // 3. Fallback: PathClassLoader with /system/lib64
         try {
             PathClassLoader loader = new PathClassLoader(
-                    "/system/framework/services.jar",
-                    "/system/lib64:/system/lib",
+                    "/system/framework/services.jar", "/system/lib64:/system/lib",
                     ClassLoader.getSystemClassLoader());
-            ensureAndroidServersNativeLib(loader);
             cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl", true, loader);
             return cachedDisplayControlClass;
-        } catch (Throwable t) {
-            trace.append("pcl:").append(describeThrowable(t)).append(";");
-        }
+        } catch (Throwable t) { trace.append("pcl:").append(describeThrowable(t)).append(";"); }
 
         cachedLoadTrace = trace.toString();
         return null;
@@ -110,33 +76,45 @@ public final class DisplayPowerService {
                 if (line == null || "null".equalsIgnoreCase(line.trim())) return "";
                 return line.trim();
             }
-        } catch (Throwable t) {
-            return "";
-        }
+        } catch (Throwable t) { return ""; }
     }
 
-    private static void writeSetting(String ns, String key, String val) {
-        if (val == null || val.isEmpty()) return;
+    private static boolean writeSetting(String ns, String key, String val) {
+        if (val == null || val.isEmpty()) return false;
         try {
             Process p = new ProcessBuilder("settings", "put", ns, key, val).start();
-            p.waitFor();
-        } catch (Throwable ignored) {}
+            return p.waitFor() == 0;
+        } catch (Throwable ignored) { return false; }
     }
 
     public synchronized void captureSnapshot() {
         if (snapshotTaken) return;
-        origAccelRot = readSetting("system", "accelerometer_rotation");
-        origUserRot  = readSetting("system", "user_rotation");
-        origTimeout  = readSetting("system", "screen_off_timeout");
-        origStayOn   = readSetting("global", "stay_on_while_plugged_in");
+        origAccelRot   = readSetting("system", "accelerometer_rotation");
+        origUserRot    = readSetting("system", "user_rotation");
+        origTimeout    = readSetting("system", "screen_off_timeout");
+        origStayOn     = readSetting("global", "stay_on_while_plugged_in");
+        origBrightMode = readSetting("system", "screen_brightness_mode");
+        origBrightness = readSetting("system", "screen_brightness");
         snapshotTaken = true;
     }
 
     public synchronized boolean setDisplayPowerMode(boolean screenOn) {
+        captureSnapshot();
         int mode = screenOn ? 2 : 0; // POWER_MODE_NORMAL=2, POWER_MODE_OFF=0
         StringBuilder errs = new StringBuilder();
-        IBinder token = getMainDisplayToken(errs);
 
+        // If we previously used OLED Dim Fallback, restore original brightness cleanly!
+        if (screenOn && usedDimFallback) {
+            writeSetting("system", "screen_brightness", origBrightness.isEmpty() ? "140" : origBrightness);
+            if (!origBrightMode.isEmpty()) writeSetting("system", "screen_brightness_mode", origBrightMode);
+            usedDimFallback = false;
+            panelTurnedOff = false;
+            activeMethod = "OledDimRestore";
+            lastError = "";
+            return true;
+        }
+
+        IBinder token = getMainDisplayToken(errs);
         if (token != null) {
             try {
                 Class<?> sc = Class.forName("android.view.SurfaceControl");
@@ -144,11 +122,11 @@ public final class DisplayPowerService {
                 setPower.setAccessible(true);
                 setPower.invoke(null, token, mode);
                 panelTurnedOff = !screenOn;
+                usedDimFallback = false;
+                activeMethod = "SurfaceControl";
                 lastError = "";
                 return true;
-            } catch (Throwable t) {
-                errs.append("SC:").append(describeThrowable(t)).append(";");
-            }
+            } catch (Throwable t) { errs.append("SC:").append(describeThrowable(t)).append(";"); }
 
             try {
                 Class<?> dc = loadDisplayControlClass();
@@ -157,15 +135,15 @@ public final class DisplayPowerService {
                     setPower.setAccessible(true);
                     setPower.invoke(null, token, mode);
                     panelTurnedOff = !screenOn;
+                    usedDimFallback = false;
+                    activeMethod = "DisplayControl";
                     lastError = "";
                     return true;
                 }
-            } catch (Throwable t) {
-                errs.append("DC:").append(describeThrowable(t)).append(";");
-            }
+            } catch (Throwable t) { errs.append("DC:").append(describeThrowable(t)).append(";"); }
         }
 
-        // Android 15-17 DisplayManagerGlobal fallback
+        // Tier 3: Android 15-17 DisplayManagerGlobal reflection
         try {
             Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
             Object dmg = dmgCls.getMethod("getInstance").invoke(null);
@@ -174,25 +152,36 @@ public final class DisplayPowerService {
                     m.setAccessible(true);
                     m.invoke(dmg, 0, mode);
                     panelTurnedOff = !screenOn;
+                    usedDimFallback = false;
+                    activeMethod = "DisplayManagerGlobal";
                     lastError = "";
                     return true;
                 }
             }
-        } catch (Throwable t) {
-            errs.append("DMG:").append(describeThrowable(t)).append(";");
-        }
+        } catch (Throwable t) { errs.append("DMG:").append(describeThrowable(t)).append(";"); }
 
-        // Append available power/token methods for instant Android 17 diagnostics if ROM changed signatures
-        try {
-            Class<?> sc = Class.forName("android.view.SurfaceControl");
-            StringBuilder found = new StringBuilder("availSC[");
-            for (Method m : sc.getDeclaredMethods()) {
-                String n = m.getName();
-                if (n.contains("Power") || n.contains("PhysicalDisplay")) found.append(n).append(",");
+        // Tier 4 (Guaranteed Android 17 OLED Safe Blackout Fallback when SELinux blocks UID 2000 SurfaceControl):
+        if (!screenOn) {
+            origBrightMode = readSetting("system", "screen_brightness_mode");
+            origBrightness = readSetting("system", "screen_brightness");
+            writeSetting("system", "screen_brightness_mode", "0");
+            boolean okDim = writeSetting("system", "screen_brightness", "0");
+            if (okDim) {
+                panelTurnedOff = true;
+                usedDimFallback = true;
+                activeMethod = "OledMinDim";
+                lastError = "hwBlocked(" + errs.toString() + ")";
+                return true;
             }
-            found.append("]");
-            errs.append(found);
-        } catch (Throwable ignored) {}
+        } else {
+            writeSetting("system", "screen_brightness", origBrightness.isEmpty() ? "140" : origBrightness);
+            if (!origBrightMode.isEmpty()) writeSetting("system", "screen_brightness_mode", origBrightMode);
+            panelTurnedOff = false;
+            usedDimFallback = false;
+            activeMethod = "OledDimRestore";
+            lastError = "";
+            return true;
+        }
 
         lastError = errs.toString();
         return false;
@@ -200,6 +189,7 @@ public final class DisplayPowerService {
 
     public synchronized boolean isPanelOff() { return panelTurnedOff; }
     public synchronized String getLastError() { return lastError; }
+    public synchronized String getActiveMethod() { return activeMethod; }
 
     public synchronized void restoreAll() {
         if (panelTurnedOff) {
@@ -211,12 +201,12 @@ public final class DisplayPowerService {
         writeSetting("system", "user_rotation", origUserRot);
         writeSetting("system", "screen_off_timeout", origTimeout);
         writeSetting("global", "stay_on_while_plugged_in", origStayOn);
+        if (!origBrightness.isEmpty()) writeSetting("system", "screen_brightness", origBrightness);
+        if (!origBrightMode.isEmpty()) writeSetting("system", "screen_brightness_mode", origBrightMode);
         snapshotTaken = false;
     }
 
-    public static IBinder getMainDisplayToken() {
-        return getMainDisplayToken(null);
-    }
+    public static IBinder getMainDisplayToken() { return getMainDisplayToken(null); }
 
     private static IBinder getMainDisplayToken(StringBuilder errs) {
         try {
@@ -262,7 +252,6 @@ public final class DisplayPowerService {
         } catch (Throwable t) {
             if (errs != null) errs.append("scInt:").append(describeThrowable(t)).append(";");
         }
-
         return null;
     }
 }

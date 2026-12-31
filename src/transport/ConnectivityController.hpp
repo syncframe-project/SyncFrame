@@ -12,6 +12,8 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <atomic>
+#include <functional>
 
 namespace syncframe::transport {
 
@@ -43,7 +45,6 @@ class ConnectivityController : public QObject {
     Q_PROPERTY(QString deviceQuirkNote READ deviceQuirkNote NOTIFY profileChanged)
     Q_PROPERTY(QString lastShellOutput READ lastShellOutput NOTIFY shellOutputChanged)
 
-    // Phase 2: Custom Android Daemon (`syncframe-daemon.dex`, UID 2000)
     Q_PROPERTY(bool daemonBinaryPresent READ daemonBinaryPresent NOTIFY daemonChanged)
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY daemonChanged)
     Q_PROPERTY(QString daemonVersion READ daemonVersion NOTIFY daemonChanged)
@@ -110,13 +111,20 @@ public:
     Q_INVOKABLE void pushTestFile();
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
+    Q_INVOKABLE void openGitHubRepository();
 
-    // Phase 2 Daemon Actions
     Q_INVOKABLE void deployAndStartDaemon();
     Q_INVOKABLE void stopDaemon();
     Q_INVOKABLE void testPersianInjection(const QString& text);
     Q_INVOKABLE void togglePhoneScreenOff();
     Q_INVOKABLE void refreshDaemonTelemetry();
+
+    // Direct bridge for Phase 3 MirrorController
+    void sendDaemonCommandDirect(const QString& cmd);
+    bool runVideoMirrorLoop(const std::atomic<bool>& stopFlag,
+                            const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                            const std::function<bool(std::string&)>& popControlCmd,
+                            std::string& outError);
 
     QString resolveDaemonDexPath() const;
 

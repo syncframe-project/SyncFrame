@@ -492,7 +492,7 @@ bool AdbTransport::enableTcpIp5555(std::string& outReply, std::string& outError)
     return !outReply.empty() || true;
 }
 
-bool AdbTransport::pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError) {
+bool AdbTransport::pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError, uint32_t posixMode) {
     std::lock_guard<std::mutex> lk(m_ioMutex);
     if (!m_connected) { outError = "Not connected"; return false; }
 
@@ -513,7 +513,7 @@ bool AdbTransport::pushBytes(const std::vector<uint8_t>& data, const std::string
         }
         return false;
     };
-    if (!wr(AdbWire::makeSyncRequest("SEND", remotePath + ",33188"))) { outError = "SEND failed"; return false; }
+    if (!wr(AdbWire::makeSyncRequest("SEND", remotePath + "," + std::to_string(posixMode)))) { outError = "SEND failed"; return false; }
     size_t lim = std::min<size_t>(65536, std::max<size_t>(4096, m_maxPayload - 16)), off = 0;
     while (off < data.size()) {
         uint32_t tk = static_cast<uint32_t>(std::min(lim, data.size() - off));
@@ -589,6 +589,87 @@ bool AdbTransport::sendLocalAbstractRequest(const std::string& socketName,
         outError = "Empty daemon response";
         return false;
     }
+    return true;
+}
+
+
+bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
+                                              const std::string& ctrlSocket,
+                                              const std::atomic<bool>& stopFlag,
+                                              const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                                              const std::function<bool(std::string&)>& popControlCmd,
+                                              std::string& outError) {
+    std::lock_guard<std::mutex> lk(m_ioMutex);
+    if (!m_connected) { outError = "Not connected"; return false; }
+
+    uint32_t vidLid = m_nextLocalId++;
+    uint32_t vidRid = 0;
+    if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, vidLid, 0, "localabstract:" + videoSocket, true))) {
+        outError = "Failed to open video stream";
+        return false;
+    }
+
+    uint32_t ctrlLid = 0;
+    uint32_t ctrlRid = 0;
+    std::string pendingCtrlPayload;
+    bool ctrlSentPayload = false;
+
+    auto maybeStartCtrl = [&]() {
+        if (ctrlLid != 0 || !popControlCmd) return;
+        std::string cmd;
+        if (popControlCmd(cmd) && !cmd.empty()) {
+            ctrlLid = m_nextLocalId++;
+            ctrlRid = 0;
+            pendingCtrlPayload = cmd + "\n";
+            ctrlSentPayload = false;
+            sendPacket(AdbWire::makePacket(AdbCommand::OPEN, ctrlLid, 0, "localabstract:" + ctrlSocket, true));
+        }
+    };
+
+    while (!stopFlag.load()) {
+        maybeStartCtrl();
+        AdbPacket pkt;
+        if (!recvPacket(pkt)) {
+            if (stopFlag.load()) break;
+            outError = "Video stream closed or timed out";
+            return false;
+        }
+
+        if (pkt.header.arg1 == vidLid) {
+            if (pkt.cmd() == AdbCommand::OKAY) {
+                vidRid = pkt.header.arg0;
+            } else if (pkt.cmd() == AdbCommand::WRTE) {
+                vidRid = pkt.header.arg0;
+                sendPacket(AdbWire::makePacket(AdbCommand::OKAY, vidLid, vidRid));
+                if (onVideoBytes && !pkt.payload.empty()) {
+                    onVideoBytes(pkt.payload.data(), pkt.payload.size());
+                }
+            } else if (pkt.cmd() == AdbCommand::CLSE) {
+                if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
+                outError = "Daemon ended video stream";
+                return false;
+            }
+        } else if (ctrlLid != 0 && pkt.header.arg1 == ctrlLid) {
+            if (pkt.cmd() == AdbCommand::OKAY) {
+                ctrlRid = pkt.header.arg0;
+                if (!ctrlSentPayload) {
+                    ctrlSentPayload = true;
+                    sendPacket(AdbWire::makePacket(AdbCommand::WRTE, ctrlLid, ctrlRid, pendingCtrlPayload, false));
+                }
+            } else if (pkt.cmd() == AdbCommand::WRTE) {
+                ctrlRid = pkt.header.arg0;
+                sendPacket(AdbWire::makePacket(AdbCommand::OKAY, ctrlLid, ctrlRid));
+                sendPacket(AdbWire::makePacket(AdbCommand::CLSE, ctrlLid, ctrlRid));
+                ctrlLid = 0; ctrlRid = 0;
+            } else if (pkt.cmd() == AdbCommand::CLSE) {
+                if (ctrlRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, ctrlLid, ctrlRid));
+                ctrlLid = 0; ctrlRid = 0;
+            }
+        }
+    }
+
+    if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
+    if (ctrlLid && ctrlRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, ctrlLid, ctrlRid));
     return true;
 }
 

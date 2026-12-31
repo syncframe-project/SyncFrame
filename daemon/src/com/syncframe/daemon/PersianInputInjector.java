@@ -5,19 +5,20 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import java.lang.reflect.Method;
 
 public final class PersianInputInjector {
 
     private Object inputManagerInstance;
     private Method injectMethod;
+    private long touchDownTime = 0L;
 
     public PersianInputInjector() {
         resolveInputManager();
     }
 
     private void resolveInputManager() {
-        // Android 14-17: android.hardware.input.InputManagerGlobal
         for (String clsName : new String[]{
             "android.hardware.input.InputManagerGlobal",
             "android.hardware.input.InputManager"
@@ -37,6 +38,7 @@ public final class PersianInputInjector {
     }
 
     public boolean injectKeyCode(int keyCode) {
+        if (injectMethod == null) resolveInputManager();
         if (injectMethod == null) return false;
         try {
             long now = SystemClock.uptimeMillis();
@@ -52,36 +54,88 @@ public final class PersianInputInjector {
         }
     }
 
-    /**
-     * Injects full Persian & multilingual Unicode text directly (گ، پ، ژ، چ، ک، ی، نیم‌فاصله U+200C)
-     * without requiring the user to switch Android physical keyboard layouts!
-     */
+    public boolean injectTouch(int action, float xPx, float yPx) {
+        if (injectMethod == null) resolveInputManager();
+        if (injectMethod == null) return false;
+        try {
+            long now = SystemClock.uptimeMillis();
+            if (action == MotionEvent.ACTION_DOWN || touchDownTime == 0L) {
+                touchDownTime = now;
+            }
+            float pressure = (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) ? 0.0f : 1.0f;
+            MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
+            props[0].id = 0;
+            props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+
+            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[]{new MotionEvent.PointerCoords()};
+            coords[0].x = xPx;
+            coords[0].y = yPx;
+            coords[0].pressure = pressure;
+            coords[0].size = 0.05f;
+
+            MotionEvent ev = MotionEvent.obtain(
+                    touchDownTime, now, action, 1, props, coords,
+                    0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+            try {
+                return Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, ev, 0));
+            } finally {
+                ev.recycle();
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    touchDownTime = 0L;
+                }
+            }
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public boolean injectScroll(float xPx, float yPx, float vScroll) {
+        if (injectMethod == null) resolveInputManager();
+        if (injectMethod == null) return false;
+        try {
+            long now = SystemClock.uptimeMillis();
+            MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
+            props[0].id = 0;
+            props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
+
+            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[]{new MotionEvent.PointerCoords()};
+            coords[0].x = xPx;
+            coords[0].y = yPx;
+            coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll);
+
+            MotionEvent ev = MotionEvent.obtain(
+                    now, now, MotionEvent.ACTION_SCROLL, 1, props, coords,
+                    0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+            try {
+                return Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, ev, 0));
+            } finally {
+                ev.recycle();
+            }
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @SuppressWarnings("deprecation")
     public boolean injectUnicodeText(String text) {
         if (text == null || text.isEmpty()) return false;
         if (injectMethod == null) resolveInputManager();
         if (injectMethod == null) return false;
-
         try {
             long now = SystemClock.uptimeMillis();
-            // 1. Direct Unicode ACTION_MULTIPLE KeyEvent (handles گ، پ، ژ، چ، ZWNJ directly in IME/TextView)
             KeyEvent unicodeEvent = new KeyEvent(now, text, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
-            boolean ok = Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, unicodeEvent, 0));
-            if (ok) return true;
+            if (Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, unicodeEvent, 0))) {
+                return true;
+            }
         } catch (Throwable ignored) {}
-
-        // 2. Fallback for strict ASCII-only chars via KeyCharacterMap
         try {
             KeyCharacterMap kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
             KeyEvent[] events = kcm.getEvents(text.toCharArray());
             if (events != null) {
-                for (KeyEvent ev : events) {
-                    injectMethod.invoke(inputManagerInstance, ev, 0);
-                }
+                for (KeyEvent ev : events) injectMethod.invoke(inputManagerInstance, ev, 0);
                 return true;
             }
         } catch (Throwable ignored) {}
-
         return false;
     }
 }

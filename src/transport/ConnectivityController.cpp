@@ -2,12 +2,14 @@
 #include "QrCodeEncoder.hpp"
 #include "../security/PrivacyMasker.hpp"
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QRandomGenerator>
+#include <QUrl>
 #include <QVariantMap>
 #include <chrono>
 #include <thread>
@@ -40,7 +42,6 @@ ConnectivityController::ConnectivityController(syncframe::core::WallpaperImagePr
         item.insert(QStringLiteral("isPairing"), isPairing);
         item.insert(QStringLiteral("txt"), txt);
 
-        // DEDUPLICATE: replace stale port for same device IP + service role so toggled Wireless Debugging never leaves dead ports!
         bool replaced = false;
         for (int i = 0; i < m_discoveredDevices.size(); ++i) {
             auto m = m_discoveredDevices[i].toMap();
@@ -79,14 +80,19 @@ void ConnectivityController::appendLog(const QString& l) {
 }
 
 QString ConnectivityController::resolveDaemonDexPath() const {
-    const QString rel = QStringLiteral("assets/daemon/syncframe-daemon.dex");
-    for (const QString& c : {
-            QDir(m_appBaseDir).filePath(rel),
-            QDir(m_appBaseDir).filePath(QStringLiteral("../") + rel),
-            QDir(m_appBaseDir).filePath(QStringLiteral("../../") + rel),
-            QDir::current().filePath(rel)
-        }) {
-        if (QFileInfo::exists(c)) return c;
+    const QStringList rels = {
+        QStringLiteral("assets/daemon/syncframe-daemon.jar"),
+        QStringLiteral("assets/daemon/syncframe-daemon.dex")
+    };
+    for (const QString& rel : rels) {
+        for (const QString& c : {
+                QDir(m_appBaseDir).filePath(rel),
+                QDir(m_appBaseDir).filePath(QStringLiteral("../") + rel),
+                QDir(m_appBaseDir).filePath(QStringLiteral("../../") + rel),
+                QDir::current().filePath(rel)
+            }) {
+            if (QFileInfo::exists(c)) return c;
+        }
     }
     return QString();
 }
@@ -182,7 +188,7 @@ void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& 
         m_deviceModel = QString::fromStdString(prof.manufacturer + " " + prof.model).trimmed();
         if (m_deviceModel.isEmpty()) m_deviceModel = QString::fromStdString(banner);
         m_deviceAndroid = QStringLiteral("Android %1 (SDK %2)").arg(QString::fromStdString(prof.androidVersion)).arg(prof.sdkInt);
-        m_deviceSoc = QString::fromStdString(prof.socHardware + " | " + prof.abi);
+        m_deviceSoc = QStringLiteral("%1 | %2").arg(QString::fromStdString(prof.socHardware), QString::fromStdString(prof.abi));
         m_deviceQuirkNote = QString::fromStdString(prof.quirkNote);
         appendLog(QStringLiteral("Connected (%1): %2 | %3").arg(viaUsb ? "WinUSB" : "Wi-Fi", m_deviceModel, m_deviceAndroid));
         emit profileChanged();
@@ -202,7 +208,7 @@ void ConnectivityController::connectUsb(const QString& devicePath) {
         return;
     }
 
-    m_userDisconnected = true; // Don't auto-reconnect to old Wi-Fi while connecting USB
+    m_userDisconnected = true;
     m_reconnectTimer.stop();
     m_fsm.transitionTo(SessionState::Connecting, "WinUSB");
     m_statusMessage = QStringLiteral("Connecting native WinUSB (confirm 'Allow USB debugging' on phone)...");
@@ -240,12 +246,12 @@ void ConnectivityController::enableWirelessFromUsb() {
 
         std::string rep, err;
         bool ok = m_transport.enableTcpIp5555(rep, err);
-        QMetaObject::invokeMethod(this, [this, ok, wifiIp, rep, err]() {
+        QMetaObject::invokeMethod(this, [this, ok, wifiIp, err]() {
             if (ok) {
                 if (!wifiIp.empty()) m_detectedWifiIp = QString::fromStdString(wifiIp);
                 m_statusMessage = wifiIp.empty()
                     ? QStringLiteral("Wireless TCP/IP 5555 enabled! Unplug USB & connect to phone IP:5555")
-                    : QStringLiteral("Wireless 5555 ready at %1:5555 — you can unplug USB and click Connect!").arg(m_detectedWifiIp);
+                    : QStringLiteral("Wireless 5555 ready at %1:5555 — unplug USB and connect!").arg(m_detectedWifiIp);
                 appendLog(QStringLiteral("Enabled tcpip:5555 via WinUSB -> %1").arg(m_detectedWifiIp));
                 emit stateChanged();
                 emit toastRequested(m_statusMessage);
@@ -339,34 +345,38 @@ void ConnectivityController::pushTestFile() {
 }
 
 // =====================================================================
-// PHASE 2 DAEMON DEPLOYMENT & CONTROL (Zero adb.exe, Zero scrcpy-server!)
+// ANDROID 14-17 FIXED DAEMON DEPLOYMENT (Read-Only JAR 0444 + trap '' HUP + full log!)
 // =====================================================================
 void ConnectivityController::deployAndStartDaemon() {
     if (!isConnected()) {
         emit toastRequested(QStringLiteral("Connect your phone via USB or Wi-Fi first"));
         return;
     }
-    QString dexPath = resolveDaemonDexPath();
-    if (dexPath.isEmpty()) {
-        emit toastRequested(QStringLiteral("assets/daemon/syncframe-daemon.dex not found in bundle"));
+    QString jarPath = resolveDaemonDexPath();
+    if (jarPath.isEmpty()) {
+        emit toastRequested(QStringLiteral("assets/daemon/syncframe-daemon.jar not found in bundle"));
         return;
     }
 
-    m_statusMessage = QStringLiteral("Deploying syncframe-daemon.dex (UID 2000)...");
+    m_statusMessage = QStringLiteral("Deploying read-only syncframe-daemon.jar (Android 14-17 ART safe)...");
     emit stateChanged();
 
-    std::thread([this, dexPath]() {
-        QFile f(dexPath);
+    std::thread([this, jarPath]() {
+        QFile f(jarPath);
         if (!f.open(QIODevice::ReadOnly)) {
-            QMetaObject::invokeMethod(this, [this]() { emit toastRequested(QStringLiteral("Cannot open syncframe-daemon.dex")); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this]() { emit toastRequested(QStringLiteral("Cannot open syncframe-daemon.jar")); }, Qt::QueuedConnection);
             return;
         }
         QByteArray raw = f.readAll();
         std::vector<uint8_t> bytes(reinterpret_cast<const uint8_t*>(raw.constData()), reinterpret_cast<const uint8_t*>(raw.constData()) + raw.size());
 
         std::string err;
-        // 1. Push syncframe-daemon.dex natively over ADB SYNC
-        if (!m_transport.pushBytes(bytes, syncframe::daemon::DaemonProtocol::kRemoteDexPath, err)) {
+        // 1. Remove any stale file first (since chmod 444 read-only file cannot be overwritten directly!)
+        std::string shOut, shErr;
+        m_transport.runShellCommand("pkill -f com.syncframe.daemon.Server 2>/dev/null; rm -f /data/local/tmp/syncframe-daemon.jar /data/local/tmp/syncframe-daemon.dex /data/local/tmp/syncframe-daemon.log", shOut, shErr);
+
+        // 2. Push syncframe-daemon.jar natively with READ-ONLY mode 0100444 (33060) required by Android 14-17 ART!
+        if (!m_transport.pushBytes(bytes, syncframe::daemon::DaemonProtocol::kRemoteDexPath, err, syncframe::daemon::DaemonProtocol::kReadOnlyFileMode)) {
             QMetaObject::invokeMethod(this, [this, err]() {
                 m_statusMessage = QStringLiteral("Daemon push failed: %1").arg(QString::fromStdString(err));
                 emit stateChanged(); emit toastRequested(m_statusMessage);
@@ -374,30 +384,37 @@ void ConnectivityController::deployAndStartDaemon() {
             return;
         }
 
-        // 2. Kill any stale instance & launch background app_process under UID 2000
-        std::string shOut, shErr;
-        m_transport.runShellCommand("pkill -f com.syncframe.daemon.Server 2>/dev/null; "
-                                    "nohup sh -c 'CLASSPATH=/data/local/tmp/syncframe-daemon.dex app_process / com.syncframe.daemon.Server' "
-                                    ">/data/local/tmp/syncframe-daemon.log 2>&1 </dev/null &", shOut, shErr);
+        // 3. Enforce chmod 444 + detach cleanly via setsid/trap '' HUP (NO reliance on missing `nohup`!)
+        const std::string launchCmd =
+            "chmod 444 /data/local/tmp/syncframe-daemon.jar && "
+            "sh -c 'trap \"\" HUP; "
+            "if command -v setsid >/dev/null 2>&1; then "
+            "  setsid env CLASSPATH=/data/local/tmp/syncframe-daemon.jar app_process / com.syncframe.daemon.Server >/data/local/tmp/syncframe-daemon.log 2>&1 </dev/null & "
+            "else "
+            "  (CLASSPATH=/data/local/tmp/syncframe-daemon.jar app_process / com.syncframe.daemon.Server >/data/local/tmp/syncframe-daemon.log 2>&1 </dev/null &) "
+            "fi; sleep 0.45; cat /data/local/tmp/syncframe-daemon.log'";
+        m_transport.runShellCommand(launchCmd, shOut, shErr);
 
-        // 3. Poll localabstract:syncframe_daemon_v2 for HELLO handshake
+        // 4. Poll localabstract:syncframe_daemon_v2 for HELLO handshake
         std::string helloReply;
         bool handshaked = false;
-        for (int attempt = 0; attempt < 12; ++attempt) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(220));
+        for (int attempt = 0; attempt < 14; ++attempt) {
             if (m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "HELLO", helloReply, err)) {
                 handshaked = true;
                 break;
             }
+            std::this_thread::sleep_for(std::chrono::milliseconds(220));
         }
 
         if (!handshaked) {
             std::string logOut;
-            m_transport.runShellCommand("cat /data/local/tmp/syncframe-daemon.log 2>/dev/null", logOut, shErr);
-            QMetaObject::invokeMethod(this, [this, err, logOut]() {
+            m_transport.runShellCommand("cat /data/local/tmp/syncframe-daemon.log 2>&1", logOut, shErr);
+            std::string combined = !logOut.empty() ? logOut : (!shOut.empty() ? shOut : err);
+            QMetaObject::invokeMethod(this, [this, err, combined]() {
                 m_daemonRunning = false;
-                m_lastShellOutput = QString::fromStdString(logOut.empty() ? err : logOut);
-                m_statusMessage = QStringLiteral("Daemon failed to respond: %1").arg(QString::fromStdString(err));
+                m_lastShellOutput = QString::fromStdString(combined).trimmed();
+                m_statusMessage = QStringLiteral("Daemon failed: %1").arg(QString::fromStdString(err));
+                appendLog(QStringLiteral("Daemon boot log: %1").arg(m_lastShellOutput));
                 emit daemonChanged(); emit shellOutputChanged(); emit stateChanged();
                 emit toastRequested(m_statusMessage);
             }, Qt::QueuedConnection);
@@ -426,7 +443,7 @@ void ConnectivityController::deployAndStartDaemon() {
                                   .arg(m_daemonUid).arg(m_daemonVersion).arg(m_daemonBattery).arg(m_daemonTempC, 0, 'f', 1);
             appendLog(m_statusMessage);
             emit daemonChanged(); emit shellOutputChanged(); emit stateChanged();
-            emit toastRequested(QStringLiteral("syncframe-daemon.dex running natively under UID %1!").arg(m_daemonUid));
+            emit toastRequested(QStringLiteral("syncframe-daemon.jar LIVE under UID %1!").arg(m_daemonUid));
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -446,8 +463,26 @@ void ConnectivityController::stopDaemon() {
     }).detach();
 }
 
+void ConnectivityController::sendDaemonCommandDirect(const QString& cmd) {
+    if (!isConnected() || cmd.isEmpty()) return;
+    std::thread([this, cmd]() {
+        std::string rep, err;
+        m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, cmd.toStdString(), rep, err);
+    }).detach();
+}
+
+bool ConnectivityController::runVideoMirrorLoop(const std::atomic<bool>& stopFlag,
+                                                const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                                                const std::function<bool(std::string&)>& popControlCmd,
+                                                std::string& outError) {
+    return m_transport.runMultiplexedVideoSession(
+        syncframe::daemon::DaemonProtocol::kVideoSocket,
+        syncframe::daemon::DaemonProtocol::kAbstractSocket,
+        stopFlag, onVideoBytes, popControlCmd, outError);
+}
+
 void ConnectivityController::testPersianInjection(const QString& text) {
-    if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.dex first")); return; }
+    if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.jar first")); return; }
     QString payload = text.trimmed().isEmpty()
         ? QStringLiteral("سلام SyncFrame 2.0 — گ پ ژ چ و نیم‌فاصله!")
         : text.trimmed();
@@ -465,7 +500,7 @@ void ConnectivityController::testPersianInjection(const QString& text) {
 }
 
 void ConnectivityController::togglePhoneScreenOff() {
-    if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.dex first")); return; }
+    if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.jar first")); return; }
     bool wantOff = !m_phonePanelOff;
     std::thread([this, wantOff]() {
         std::string rep, err;
@@ -514,7 +549,7 @@ void ConnectivityController::runE2eSecurityCheck() {
 }
 
 QString ConnectivityController::copyMaskedDiagnostics() {
-    QString raw = QStringLiteral("=== SyncFrame 2.0 Phase 2 Diagnostics ===\nState: %1\nADB Key FP: %2\nE2E: %3 (SAS: %4)\nDevice: %5 | %6 | %7\nDaemon: %8 (UID %9 | %10 | %11% | %12C)\n--- Log ---\n%13")
+    QString raw = QStringLiteral("=== SyncFrame 2.0 Phase 3 Diagnostics ===\nState: %1\nADB Key FP: %2\nE2E: %3 (SAS: %4)\nDevice: %5 | %6 | %7\nDaemon: %8 (UID %9 | %10 | %11% | %12C)\n--- Log ---\n%13")
                       .arg(sessionState(), adbKeyFingerprint(), m_e2eVerified ? "OK" : "NO", m_e2eSasCode,
                            m_deviceModel, m_deviceAndroid, m_deviceSoc,
                            m_daemonRunning ? m_daemonVersion : QStringLiteral("Stopped"))
@@ -524,6 +559,10 @@ QString ConnectivityController::copyMaskedDiagnostics() {
     if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(masked);
     emit toastRequested(QStringLiteral("Privacy-masked diagnostics copied to clipboard"));
     return masked;
+}
+
+void ConnectivityController::openGitHubRepository() {
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/syncframe-project/SyncFrame")));
 }
 
 } // namespace syncframe::transport

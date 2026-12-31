@@ -11,14 +11,15 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 
 /**
- * SyncFrame 2.0 Custom Android Daemon (Phase 2)
- * Runs under UID 2000 (via Native Windows ADB or Shizuku) with zero scrcpy-server dependency.
- * Listens on abstract Unix socket: localabstract:syncframe_daemon_v2
+ * SyncFrame 2.0 Custom Android Daemon (Phase 2 + Phase 3 Native Video & Input!)
+ * Runs under UID 2000 via Native Windows ADB (WinUSB / Wi-Fi) or Shizuku.
+ * Control socket: localabstract:syncframe_daemon_v2
+ * Video socket  : localabstract:syncframe_video_v2
  */
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.0-phase2";
+    public static final String DAEMON_VERSION = "2.0.3-phase3";
 
     private static volatile boolean running = true;
 
@@ -31,11 +32,8 @@ public final class Server {
                 String line;
                 while ((line = br.readLine()) != null) {
                     String t = line.trim();
-                    if (t.startsWith("level:")) {
-                        level = Integer.parseInt(t.substring(6).trim());
-                    } else if (t.startsWith("temperature:")) {
-                        tempDeci = Integer.parseInt(t.substring(12).trim());
-                    }
+                    if (t.startsWith("level:")) level = Integer.parseInt(t.substring(6).trim());
+                    else if (t.startsWith("temperature:")) tempDeci = Integer.parseInt(t.substring(12).trim());
                 }
             }
             p.waitFor();
@@ -53,21 +51,26 @@ public final class Server {
         final DisplayPowerService powerService = new DisplayPowerService();
         final PersianInputInjector inputInjector = new PersianInputInjector();
         final VirtualDisplayManager vdm = new VirtualDisplayManager();
+        final ScreenStreamer streamer = new ScreenStreamer();
         final EncoderProfiles.CodecCaps caps = EncoderProfiles.probeHardwareEncoders();
 
         powerService.captureSnapshot();
+        streamer.probePhysicalSize();
 
-        // Atomic safety guarantee: restore phone rotation/timeout/panel even on abrupt disconnect or kill!
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            streamer.stopServer();
             vdm.destroy();
             powerService.restoreAll();
         }));
+
+        // Start Phase 3 hardware H.264 mirror server socket immediately so Mirror connects in <100ms!
+        streamer.startServer(1280, 8_000_000, 60, caps.isMediaTek);
 
         try (LocalServerSocket serverSocket = new LocalServerSocket(SOCKET_NAME)) {
             System.out.println("SYNCFRAME_DAEMON_READY v=" + DAEMON_VERSION +
                     " uid=" + Process.myUid() +
                     " sdk=" + Build.VERSION.SDK_INT +
-                    " socket=" + SOCKET_NAME);
+                    " screen=" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight());
             System.out.flush();
 
             while (running) {
@@ -90,12 +93,14 @@ public final class Server {
                                     ",\"av1\":" + caps.hasAv1 +
                                     ",\"mtk\":" + caps.isMediaTek +
                                     ",\"encoder\":\"" + escapeJson(caps.hwEncoderName) +
-                                    "\",\"panelOff\":" + powerService.isPanelOff() + "}";
+                                    "\",\"screenW\":" + streamer.getScreenWidth() +
+                                    ",\"screenH\":" + streamer.getScreenHeight() +
+                                    ",\"panelOff\":" + powerService.isPanelOff() + "}";
                         } else if ("PING".equals(cmd)) {
                             reply = "{\"ok\":true,\"pong\":true}";
                         } else if ("TELEMETRY".equals(cmd)) {
                             reply = "{\"ok\":true,\"panelOff\":" + powerService.isPanelOff() +
-                                    ",\"display\":\"" + vdm.summary() +
+                                    ",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
                                     "\",\"power\":" + readBatteryTelemetry() + "}";
                         } else if (cmd.startsWith("INJECT_TEXT ")) {
                             String payload = cmd.substring(12);
@@ -105,6 +110,26 @@ public final class Server {
                             int kc = Integer.parseInt(cmd.substring(11).trim());
                             boolean injected = inputInjector.injectKeyCode(kc);
                             reply = "{\"ok\":" + injected + ",\"keyCode\":" + kc + "}";
+                        } else if (cmd.startsWith("INJECT_TOUCH ")) {
+                            String[] parts = cmd.substring(13).trim().split("\\s+");
+                            boolean injected = false;
+                            if (parts.length >= 3) {
+                                int act = Integer.parseInt(parts[0]);
+                                float nx = Float.parseFloat(parts[1]);
+                                float ny = Float.parseFloat(parts[2]);
+                                injected = inputInjector.injectTouch(act, nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight());
+                            }
+                            reply = "{\"ok\":" + injected + "}";
+                        } else if (cmd.startsWith("INJECT_SCROLL ")) {
+                            String[] parts = cmd.substring(14).trim().split("\\s+");
+                            boolean injected = false;
+                            if (parts.length >= 3) {
+                                float nx = Float.parseFloat(parts[0]);
+                                float ny = Float.parseFloat(parts[1]);
+                                float dy = Float.parseFloat(parts[2]);
+                                injected = inputInjector.injectScroll(nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight(), dy);
+                            }
+                            reply = "{\"ok\":" + injected + "}";
                         } else if ("SCREEN_OFF".equals(cmd)) {
                             boolean ok = powerService.setDisplayPowerMode(false);
                             reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + "}";
@@ -116,6 +141,7 @@ public final class Server {
                             reply = "{\"ok\":true,\"restored\":true}";
                         } else if ("SHUTDOWN".equals(cmd)) {
                             running = false;
+                            streamer.stopServer();
                             reply = "{\"ok\":true,\"bye\":true}";
                         } else {
                             reply = "{\"ok\":false,\"error\":\"unknown_command\"}";
@@ -125,13 +151,12 @@ public final class Server {
                         writer.write('\n');
                         writer.flush();
                     }
-                } catch (Throwable clientErr) {
-                    // Keep daemon alive across transient client disconnects
-                }
+                } catch (Throwable ignored) {}
             }
         } catch (Throwable fatal) {
             System.err.println("SYNCFRAME_DAEMON_FATAL: " + fatal.getMessage());
         } finally {
+            streamer.stopServer();
             vdm.destroy();
             powerService.restoreAll();
         }

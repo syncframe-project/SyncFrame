@@ -1,0 +1,51 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace syncframe::video {
+
+struct VideoAccessUnit {
+    uint64_t ptsUs = 0;
+    uint16_t width = 0;
+    uint16_t height = 0;
+    std::vector<uint8_t> nalBytes;
+};
+
+class VideoStreamFraming {
+public:
+    static constexpr size_t kHeaderSize = 20;
+    static constexpr uint32_t kMaxNalSize = 8 * 1024 * 1024;
+
+    static std::vector<uint8_t> encodeUnit(const VideoAccessUnit& unit);
+    static bool decodeSingle(const uint8_t* data, size_t len, VideoAccessUnit& outUnit, size_t& outConsumed);
+};
+
+class VideoStreamAssembler {
+public:
+    void feed(const uint8_t* data, size_t len);
+    bool popUnit(VideoAccessUnit& outUnit);
+    void clear() { m_buf.clear(); }
+    size_t bufferedBytes() const { return m_buf.size(); }
+
+private:
+    std::vector<uint8_t> m_buf;
+};
+
+struct MappedPoint {
+    bool inside = false;
+    double normX = 0.0;
+    double normY = 0.0;
+};
+
+class TouchMapper {
+public:
+    // Maps a mouse position inside a letterboxed/pillarboxed video viewport to normalized [0..1] phone coordinates
+    static MappedPoint mapViewportToNormalized(double mouseX, double mouseY,
+                                               double viewW, double viewH,
+                                               double videoW, double videoH,
+                                               int rotationQuarterTurns = 0);
+};
+
+} // namespace syncframe::video

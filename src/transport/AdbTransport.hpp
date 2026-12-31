@@ -3,6 +3,7 @@
 #include "AdbPacket.hpp"
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -23,20 +24,8 @@ public:
 
     static std::vector<UsbAdbDeviceInfo> scanConnectedUsbAdbDevices();
 
-    // Direct Native WinUSB Bulk Transport over USB cable (ZERO adb.exe!)
-    bool connectUsb(const std::string& devicePath,
-                    const AdbCrypto& crypto,
-                    int timeoutMs,
-                    std::string& outBanner,
-                    std::string& outError);
-
-    // Direct Native TCP / Android 11-17 Wireless TLS 1.3 Transport (ZERO adb.exe!)
-    bool connectTcpOrTls(const std::string& host,
-                         uint16_t port,
-                         const AdbCrypto& crypto,
-                         int timeoutMs,
-                         std::string& outBanner,
-                         std::string& outError);
+    bool connectUsb(const std::string& devicePath, const AdbCrypto& crypto, int timeoutMs, std::string& outBanner, std::string& outError);
+    bool connectTcpOrTls(const std::string& host, uint16_t port, const AdbCrypto& crypto, int timeoutMs, std::string& outBanner, std::string& outError);
 
     void disconnect();
     bool isConnected() const { return m_connected.load(); }
@@ -45,20 +34,19 @@ public:
     std::string remoteBanner() const { return m_remoteBanner; }
     int lastLatencyMs() const { return m_lastLatencyMs.load(); }
 
-    // Runs Android shell command natively (`OPEN shell:<cmd>`)
     bool runShellCommand(const std::string& cmd, std::string& outOutput, std::string& outError);
-
-    // Enables Wireless ADB TCP/IP on port 5555 natively over USB (`OPEN tcpip:5555`)
     bool enableTcpIp5555(std::string& outReply, std::string& outError);
+    bool pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError, uint32_t posixMode = 33188u);
+    bool sendLocalAbstractRequest(const std::string& socketName, const std::string& requestLine, std::string& outResponseLine, std::string& outError);
 
-    // Pushes raw bytes via native ADB `sync:` (`SEND` / `DATA` / `DONE`)
-    bool pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError);
-
-    // Sends a single request line to an abstract Unix socket (`OPEN localabstract:<name>`) and reads 1 reply line
-    bool sendLocalAbstractRequest(const std::string& socketName,
-                                  const std::string& requestLine,
-                                  std::string& outResponseLine,
-                                  std::string& outError);
+    // Multiplexed Phase 3 Mirror loop: streams video over `videoSocket` while interleaving control/touch commands on `ctrlSocket`
+    // Works identically over BOTH single-handle WinUSB AND Wi-Fi TCP/TLS with zero lock contention!
+    bool runMultiplexedVideoSession(const std::string& videoSocket,
+                                    const std::string& ctrlSocket,
+                                    const std::atomic<bool>& stopFlag,
+                                    const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                                    const std::function<bool(std::string&)>& popControlCmd,
+                                    std::string& outError);
 
 private:
     bool performAdbHandshake(const AdbCrypto& crypto, bool allowTlsUpgrade, std::string& outBanner, std::string& outError);

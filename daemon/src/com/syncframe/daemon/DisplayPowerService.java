@@ -24,10 +24,36 @@ public final class DisplayPowerService {
     private static Class<?> cachedDisplayControlClass;
     private static String cachedLoadTrace = "";
 
-    private static String describeThrowable(Throwable t) {
+    public static String describeThrowable(Throwable t) {
         if (t instanceof InvocationTargetException && t.getCause() != null) t = t.getCause();
         String msg = t.getMessage();
         return t.getClass().getSimpleName() + (msg != null && !msg.isEmpty() ? (":" + msg) : "");
+    }
+
+    private static void ensureAndroidServersNativeLib(Class<?> targetClass, ClassLoader loader) {
+        // 1. Android 10-17 ART signature: Runtime.getRuntime().loadLibrary0(Class<?>, String)
+        try {
+            Method m = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
+            m.setAccessible(true);
+            m.invoke(Runtime.getRuntime(), targetClass, "android_servers");
+            return;
+        } catch (Throwable ignored) {}
+
+        // 2. Legacy signature: Runtime.getRuntime().loadLibrary0(ClassLoader, String)
+        try {
+            Method m = Runtime.class.getDeclaredMethod("loadLibrary0", ClassLoader.class, String.class);
+            m.setAccessible(true);
+            m.invoke(Runtime.getRuntime(), loader, "android_servers");
+            return;
+        } catch (Throwable ignored) {}
+
+        // 3. Direct library load fallback
+        for (String path : new String[]{"/system/lib64/libandroid_servers.so", "/system/lib/libandroid_servers.so"}) {
+            try {
+                System.load(path);
+                return;
+            } catch (Throwable ignored) {}
+        }
     }
 
     public static synchronized Class<?> loadDisplayControlClass() {
@@ -50,7 +76,9 @@ public final class DisplayPowerService {
                     null, "/system/framework/services.jar", null, null,
                     ClassLoader.getSystemClassLoader(), 0, true, null);
             if (loader != null) {
-                cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl", true, loader);
+                Class<?> cls = Class.forName("com.android.server.display.DisplayControl", true, loader);
+                ensureAndroidServersNativeLib(cls, loader);
+                cachedDisplayControlClass = cls;
                 return cachedDisplayControlClass;
             }
         } catch (Throwable t) { trace.append("clf:").append(describeThrowable(t)).append(";"); }
@@ -59,7 +87,9 @@ public final class DisplayPowerService {
             PathClassLoader loader = new PathClassLoader(
                     "/system/framework/services.jar", "/system/lib64:/system/lib",
                     ClassLoader.getSystemClassLoader());
-            cachedDisplayControlClass = Class.forName("com.android.server.display.DisplayControl", true, loader);
+            Class<?> cls = Class.forName("com.android.server.display.DisplayControl", true, loader);
+            ensureAndroidServersNativeLib(cls, loader);
+            cachedDisplayControlClass = cls;
             return cachedDisplayControlClass;
         } catch (Throwable t) { trace.append("pcl:").append(describeThrowable(t)).append(";"); }
 
@@ -103,7 +133,6 @@ public final class DisplayPowerService {
         int mode = screenOn ? 2 : 0; // POWER_MODE_NORMAL=2, POWER_MODE_OFF=0
         StringBuilder errs = new StringBuilder();
 
-        // If we previously used OLED Dim Fallback, restore original brightness cleanly!
         if (screenOn && usedDimFallback) {
             writeSetting("system", "screen_brightness", origBrightness.isEmpty() ? "140" : origBrightness);
             if (!origBrightMode.isEmpty()) writeSetting("system", "screen_brightness_mode", origBrightMode);
@@ -143,7 +172,6 @@ public final class DisplayPowerService {
             } catch (Throwable t) { errs.append("DC:").append(describeThrowable(t)).append(";"); }
         }
 
-        // Tier 3: Android 15-17 DisplayManagerGlobal reflection
         try {
             Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
             Object dmg = dmgCls.getMethod("getInstance").invoke(null);
@@ -160,13 +188,11 @@ public final class DisplayPowerService {
             }
         } catch (Throwable t) { errs.append("DMG:").append(describeThrowable(t)).append(";"); }
 
-        // Tier 4 (Guaranteed Android 17 OLED Safe Blackout Fallback when SELinux blocks UID 2000 SurfaceControl):
         if (!screenOn) {
             origBrightMode = readSetting("system", "screen_brightness_mode");
             origBrightness = readSetting("system", "screen_brightness");
             writeSetting("system", "screen_brightness_mode", "0");
-            boolean okDim = writeSetting("system", "screen_brightness", "0");
-            if (okDim) {
+            if (writeSetting("system", "screen_brightness", "0")) {
                 panelTurnedOff = true;
                 usedDimFallback = true;
                 activeMethod = "OledMinDim";

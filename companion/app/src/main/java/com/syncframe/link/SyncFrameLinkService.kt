@@ -14,6 +14,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.MediaScannerConnection
+import android.util.Base64
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -184,7 +185,7 @@ class SyncFrameLinkService : Service() {
                     val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                     val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
                     val media = SyncFrameNotificationListener.queryActiveMedia(this)
-                    val json = """{"ok":true,"version":"2.0.8","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    val json = """{"ok":true,"version":"2.0.9","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
                     writeLineUtf8(dos, json)
                 }
 
@@ -247,6 +248,47 @@ class SyncFrameLinkService : Service() {
                         MediaScannerConnection.scanFile(this, arrayOf(outFile.absolutePath), null, null)
                         writeLineUtf8(dos, """{"ok":true,"saved":"${esc(outFile.absolutePath)}"}""")
                     }
+                }
+
+                reqLine.startsWith("MKDIR ") -> {
+                    val path = reqLine.substring(6).trim()
+                    val f = File(path)
+                    val ok = f.exists() || f.mkdirs()
+                    writeLineUtf8(dos, """{"ok":$ok}""")
+                }
+
+                reqLine.startsWith("DELETE ") -> {
+                    val path = reqLine.substring(7).trim()
+                    val f = File(path)
+                    val ok = if (f.exists()) f.deleteRecursively() else false
+                    writeLineUtf8(dos, """{"ok":$ok}""")
+                }
+
+                reqLine == "CLIP_GET_B64" -> {
+                    var clipText = ""
+                    val latch = CountDownLatch(1)
+                    mainHandler.post {
+                        try {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                        } catch (_: Throwable) {}
+                        latch.countDown()
+                    }
+                    latch.await(1500, TimeUnit.MILLISECONDS)
+                    val b64 = Base64.encodeToString(clipText.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                    writeLineUtf8(dos, """{"ok":true,"b64":"$b64"}""")
+                }
+
+                reqLine.startsWith("CLIP_SET_B64 ") -> {
+                    val raw = Base64.decode(reqLine.substring(13).trim(), Base64.DEFAULT)
+                    val txt = String(raw, StandardCharsets.UTF_8)
+                    mainHandler.post {
+                        try {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("SyncFrame", txt))
+                        } catch (_: Throwable) {}
+                    }
+                    writeLineUtf8(dos, """{"ok":true}""")
                 }
 
                 reqLine == "CLIP_GET" -> {
@@ -352,7 +394,8 @@ class SyncFrameLinkService : Service() {
                     val dm = parts.getOrNull(0) ?: "LiquidGlass"
                     val ph = parts.getOrNull(1) ?: "#F72585"
                     val sh = parts.getOrNull(2) ?: "#7209B7"
-                    mainHandler.post { ThemeBridge.apply(this, dm, ph, sh, persist = true) }
+                    val lg = parts.getOrNull(3) ?: ThemeBridge.language.value
+                    mainHandler.post { ThemeBridge.apply(this, dm, ph, sh, lg, persist = true) }
                     lastEvent = "Theme synced ($dm • $ph)"
                     writeLineUtf8(dos, """{"ok":true,"synced":true}""")
                 }

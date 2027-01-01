@@ -152,7 +152,8 @@ void MirrorController::sendPersianText(const QString& text) {
 }
 
 void MirrorController::handlePointerEvent(int action, double mouseX, double mouseY, double viewW, double viewH) {
-    auto mp = TouchMapper::mapViewportToNormalized(mouseX, mouseY, viewW, viewH, m_videoW, m_videoH, m_rotTurns);
+    bool clampOutside = (action != 0);
+    auto mp = TouchMapper::mapViewportToNormalized(mouseX, mouseY, viewW, viewH, m_videoW, m_videoH, m_rotTurns, clampOutside);
     if (!mp.inside) return;
     char buf[96];
     std::snprintf(buf, sizeof(buf), "INJECT_TOUCH %d %.5f %.5f", action, mp.normX, mp.normY);

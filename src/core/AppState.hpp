@@ -110,7 +110,7 @@ public:
     QString rhiBackend() const { return m_rhiBackend; }
     QString statusToast() const { return m_statusToast; }
 
-    Q_INVOKABLE void registerGlassWindow(QWindow* win, bool useAcrylic = true);
+    Q_INVOKABLE void registerGlassWindow(QWindow* win, bool useAcrylic = true, bool resizable = false);
     Q_INVOKABLE void ensureDexWallpapersLoaded();
     Q_INVOKABLE void releaseDexWallpapers();
     Q_INVOKABLE void toggleDesignMode();
@@ -133,7 +133,7 @@ signals:
     void devicePrefsChanged();
     void telemetryChanged();
     void toastChanged();
-    void themeSyncNeeded(const QString& designMode, const QString& primaryHex, const QString& secondaryHex);
+    void themeSyncNeeded(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language);
     void diagnosticEvent(const QString& msg);
 
 private:
@@ -145,7 +145,8 @@ private:
 
     WallpaperImageProvider* m_provider = nullptr;
     QWindow* m_window = nullptr;
-    QList<QPair<QPointer<QWindow>, bool>> m_managedWindows;
+    struct ManagedWin { QPointer<QWindow> win; bool useAcrylic = true; bool resizable = false; };
+    QList<ManagedWin> m_managedWindows;
     QString m_baseDir, m_configPath;
     bool m_wallpapersLoaded = false;
     bool m_thumbsLoaded = false;

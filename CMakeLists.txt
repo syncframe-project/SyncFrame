@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.0.8 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.0.9 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -69,6 +69,8 @@ set(SYNCFRAME_QML_FILES
     qml/CrystalWallpaperCanvas.qml
     qml/LuminaSurface.qml
     qml/LuminaIcon.qml
+    qml/LuminaToolTip.qml
+    qml/LuminaToastBanner.qml
     qml/LuminaButton.qml
     qml/LuminaCardButton.qml
     qml/LuminaSlider.qml
@@ -150,5 +152,5 @@ else()
 endif()
 
 if(WIN32)
-    target_link_libraries(SyncFrameCore PRIVATE dwmapi psapi comdlg32 ws2_32 setupapi winusb)
+    target_link_libraries(SyncFrameCore PRIVATE dwmapi psapi comdlg32 comctl32 ws2_32 setupapi winusb)
 endif()

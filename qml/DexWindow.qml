@@ -4,8 +4,9 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 1360; height: 780
-    visibility: Window.Maximized
+    width: Screen.width
+    height: Screen.height
+    visibility: Window.FullScreen
     visible: true
     color: "#000000"
     title: "SyncFrame 2.0 — DeX Workspace"
@@ -14,12 +15,12 @@ Window {
     property string openSheet: ""
     property bool showCompanionPrompt: false
     signal closedRequested()
-    signal openSettingsRequested(int tabIdx, int screenX, int screenY)
+    signal toggleSettingsRequested(int tabIdx, int screenX, int screenY)
     signal openMirrorRequested()
     signal openSyncHubRequested()
 
     Component.onCompleted: {
-        appState.registerGlassWindow(win, false);
+        appState.registerGlassWindow(win, false, false);
         appState.ensureDexWallpapersLoaded();
         if (!netState.companionInstalled && !netState.companionOnline) {
             Qt.callLater(function() { win.showCompanionPrompt = true; });
@@ -28,9 +29,7 @@ Window {
     Connections {
         target: netState
         function onStateChanged() {
-            if (netState.companionInstalled || netState.companionOnline) {
-                win.showCompanionPrompt = false;
-            }
+            if (netState.companionInstalled || netState.companionOnline) win.showCompanionPrompt = false;
         }
     }
     onClosing: {
@@ -73,28 +72,14 @@ Window {
 
         MouseArea { anchors.fill: parent; enabled: win.openSheet.length > 0; onClicked: win.openSheet = "" }
 
-        // Top Window Controls
-        LuminaSurface {
-            anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16
-            width: ctrlRow.implicitWidth + 16; height: 32; radius: 16
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
-            Row {
-                id: ctrlRow; anchors.centerIn: parent; spacing: 4
-                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "—"; onClicked: win.showMinimized() }
-                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "✕"; onClicked: win.close() }
-            }
-        }
-
-        // Desktop App Icons Column (Includes Settings App Icon on DeX Desktop!)
         Column {
-            anchors.left: parent.left; anchors.leftMargin: 22; anchors.top: parent.top; anchors.topMargin: 22; spacing: 14
+            anchors.left: parent.left; anchors.leftMargin: 24; anchors.top: parent.top; anchors.topMargin: 24; spacing: 14
             Repeater {
                 model: [
                     { id: "settings",  icon: "settings",  fa: "تنظیمات",    en: "Settings"   },
                     { id: "mirror",    icon: "mirror",    fa: "حالت آینه",  en: "Mirror"     },
                     { id: "synchub",   icon: "sync",      fa: "حالت سینک",  en: "Sync Hub"   },
-                    { id: "wallpaper", icon: "wallpaper", fa: "والپیپر 4K", en: "Wallpapers" },
-                    { id: "exit",      icon: "home",      fa: "خروج به منو", en: "Launcher"  }
+                    { id: "wallpaper", icon: "wallpaper", fa: "والپیپر 4K", en: "Wallpapers" }
                 ]
                 delegate: Item {
                     id: dIcon; required property var modelData
@@ -109,22 +94,22 @@ Window {
                     Column {
                         anchors.centerIn: parent; spacing: 6
                         Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter; width: 52; height: 52; radius: 16
+                            anchors.horizontalCenter: parent.horizontalCenter; width: 52; height: 52; radius: lumina.isLiquidGlass ? 16 : 20
                             color: diMa.containsMouse ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.34) : Qt.rgba(0.08, 0.09, 0.14, 0.72)
                             border.width: 1; border.color: diMa.containsMouse ? lumina.primary : Qt.rgba(1, 1, 1, 0.18)
                             LuminaIcon { anchors.centerIn: parent; name: modelData.icon; width: 24; height: 24; color: "#FFFFFF" }
                         }
                         Text { anchors.horizontalCenter: parent.horizontalCenter; text: appState.isRtl ? modelData.fa : modelData.en; color: "#F8FAFC"; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
                     }
+                    LuminaToolTip { theme: lumina; visible: diMa.containsMouse; text: appState.isRtl ? modelData.fa : modelData.en }
                     MouseArea {
                         id: diMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (modelData.id === "exit") win.close();
-                            else if (modelData.id === "mirror") win.openMirrorRequested();
+                            if (modelData.id === "mirror") win.openMirrorRequested();
                             else if (modelData.id === "synchub") win.openSyncHubRequested();
                             else if (modelData.id === "settings") {
                                 var pt = dIcon.mapToItem(rootLayout, dIcon.width * 0.5, dIcon.height);
-                                win.openSettingsRequested(0, win.x + pt.x, win.y + pt.y);
+                                win.toggleSettingsRequested(0, win.x + pt.x, win.y + pt.y);
                             } else win.openSheet = (win.openSheet === "wallpaper") ? "" : "wallpaper";
                         }
                     }
@@ -132,7 +117,6 @@ Window {
             }
         }
 
-        // Wallpaper Studio Morphing directly out of Dynamic Bar
         WallpaperStudioSheet {
             anchorMode: "bottom"
             x: (rootLayout.width - width) * 0.5
@@ -142,57 +126,29 @@ Window {
             onCloseRequested: win.openSheet = ""
         }
 
-        // Missing Companion App Frosted Glass Popup (with 1-Click Install!)
         Item {
-            id: compPopupBackdrop
-            anchors.fill: parent
-            z: 60
-            visible: opacity > 0.015
-            opacity: win.showCompanionPrompt ? 1.0 : 0.0
+            anchors.fill: parent; z: 60
+            visible: opacity > 0.015; opacity: win.showCompanionPrompt ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: luminaMotion.opticalFadeMs; easing.type: Easing.OutCubic } }
-
             Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.52) }
             MouseArea { anchors.fill: parent; onClicked: win.showCompanionPrompt = false }
-
             Item {
-                id: compPopupCard
-                anchors.centerIn: parent
-                width: 456
-                height: compPopCol.implicitHeight + 40
-
+                id: compPopupCard; anchors.centerIn: parent; width: 456; height: compPopCol.implicitHeight + 40
                 property real popScale: win.showCompanionPrompt ? 1.0 : 0.86
                 Behavior on popScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping; mass: 0.65 } }
                 transform: Scale { origin.x: compPopupCard.width * 0.5; origin.y: compPopupCard.height * 0.5; xScale: compPopupCard.popScale; yScale: compPopupCard.popScale }
-
-                LuminaSurface {
-                    anchors.fill: parent
-                    backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
-                    radius: 22; accentColor: lumina.primary
-                }
-
+                LuminaSurface { anchors.fill: parent; backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; radius: 22; accentColor: lumina.primary }
                 ColumnLayout {
-                    id: compPopCol
-                    anchors.fill: parent; anchors.margins: 20; spacing: 14
-
+                    id: compPopCol; anchors.fill: parent; anchors.margins: 20; spacing: 14
                     RowLayout {
                         Layout.fillWidth: true; spacing: 10
-                        Image {
-                            Layout.preferredWidth: 42; Layout.preferredHeight: 42
-                            source: "qrc:/icons/logo.png"; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-                        }
+                        Image { Layout.preferredWidth: 42; Layout.preferredHeight: 42; source: "qrc:/icons/logo.png"; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            Text {
-                                text: appState.isRtl ? "نصب اپلیکیشن همراه SyncFrame Link 2.0" : "Install SyncFrame Link 2.0 App"
-                                color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 15; font.weight: Font.Bold
-                            }
-                            Text {
-                                text: appState.isRtl ? "برای دسترسی کامل به همه امکانات DeX و SyncFrame" : "Unlock all DeX, Webcam, File & Notification features"
-                                color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 11
-                            }
+                            Text { text: appState.isRtl ? "نصب اپلیکیشن همراه SyncFrame Link 2.0" : "Install SyncFrame Link 2.0 App"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 15; font.weight: Font.Bold }
+                            Text { text: appState.isRtl ? "برای دسترسی کامل به همه امکانات DeX و SyncFrame" : "Unlock all DeX, Webcam, File & Notification features"; color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 11 }
                         }
                     }
-
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.Wrap
                         text: appState.isRtl
@@ -200,47 +156,72 @@ Window {
                             : "SyncFrame Link 2.0 was not detected on your phone. Installing it unlocks raw Camera2 webcam, instant drag-and-drop files, live notifications & OTP, media controls, and phone widgets."
                         color: "#E2E8F0"; font.family: lumina.fontFamily; font.pixelSize: 12
                     }
-
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
                         LuminaButton {
                             Layout.fillWidth: true; theme: lumina; motion: luminaMotion; active: true
-                            text: netState.installingCompanion
-                                ? (appState.isRtl ? "در حال نصب روی گوشی..." : "Installing on phone...")
-                                : (netState.isConnected
-                                    ? (appState.isRtl ? "نصب خودکار اپ روی گوشی" : "Install App on Phone")
-                                    : (appState.isRtl ? "اتصال گوشی و نصب اپ" : "Connect Phone & Install"))
+                            text: netState.installingCompanion ? (appState.isRtl ? "در حال نصب روی گوشی..." : "Installing...") : (netState.isConnected ? (appState.isRtl ? "نصب خودکار اپ روی گوشی" : "Install App on Phone") : (appState.isRtl ? "اتصال گوشی و نصب اپ" : "Connect Phone & Install"))
                             onClicked: {
-                                if (netState.isConnected) {
-                                    netState.installCompanionApk();
-                                } else {
-                                    win.showCompanionPrompt = false;
-                                    win.openSettingsRequested(2, win.x + rootLayout.width * 0.5, win.y + 80);
-                                }
+                                if (netState.isConnected) netState.installCompanionApk();
+                                else { win.showCompanionPrompt = false; win.toggleSettingsRequested(2, win.x + rootLayout.width * 0.5, win.y + 80); }
                             }
                         }
-                        LuminaButton {
-                            theme: lumina; motion: luminaMotion
-                            text: appState.isRtl ? "بعداً" : "Later"
-                            onClicked: win.showCompanionPrompt = false
-                        }
+                        LuminaButton { theme: lumina; motion: luminaMotion; text: appState.isRtl ? "بعداً" : "Later"; onClicked: win.showCompanionPrompt = false }
                     }
                 }
             }
         }
 
-        // Floating Bottom Dynamic Bar
         DynamicBar {
             id: dynamicBar
             anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 18
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
             activeSheet: win.openSheet
             onToggleSheet: function(name) {
-                if (name === "connect") win.openSettingsRequested(2, win.x + rootLayout.width * 0.5, win.y + 80);
-                else if (name === "settings") win.openSettingsRequested(0, win.x + rootLayout.width * 0.5, win.y + 80);
+                if (name === "connect") win.toggleSettingsRequested(2, win.x + rootLayout.width * 0.5, win.y + rootLayout.height - 680);
+                else if (name === "settings") win.toggleSettingsRequested(0, win.x + rootLayout.width * 0.5, win.y + rootLayout.height - 680);
                 else win.openSheet = (win.openSheet === name) ? "" : name;
             }
             onReturnHomeRequested: win.close()
         }
+
+        Item {
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 18
+            width: exitPill.width
+            height: exitPill.height
+
+            LuminaSurface {
+                id: exitPill
+                width: exitRow.implicitWidth + 16
+                height: 44
+                radius: 22
+                backdropTarget: wallpaperCanvas
+                sharedBackdrop: sharedGlassBackdrop
+                theme: lumina
+
+                Row {
+                    id: exitRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"
+                        tipText: appState.isRtl ? "کوچک کردن DeX" : "Minimize DeX"
+                        onClicked: win.showMinimized()
+                    }
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; danger: true; iconName: "exit"
+                        text: appState.isRtl ? "خروج" : "Exit"
+                        tipText: appState.isRtl ? "خروج از حالت تمام‌صفحه DeX به منوی اصلی" : "Exit Fullscreen DeX to Launcher"
+                        onClicked: win.close()
+                    }
+                }
+            }
+        }
+
+        LuminaToastBanner { theme: lumina; bottomOffset: 84 }
     }
 }

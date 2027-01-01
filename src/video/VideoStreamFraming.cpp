@@ -69,7 +69,7 @@ bool VideoStreamAssembler::popUnit(VideoAccessUnit& outUnit) {
 MappedPoint TouchMapper::mapViewportToNormalized(double mouseX, double mouseY,
                                                  double viewW, double viewH,
                                                  double videoW, double videoH,
-                                                 int rotationQuarterTurns) {
+                                                 int rotationQuarterTurns, bool clampOutside) {
     if (viewW <= 1.0 || viewH <= 1.0 || videoW <= 1.0 || videoH <= 1.0) return MappedPoint{};
     int rot = ((rotationQuarterTurns % 4) + 4) % 4;
     double dispW = (rot % 2 == 1) ? videoH : videoW;
@@ -77,7 +77,7 @@ MappedPoint TouchMapper::mapViewportToNormalized(double mouseX, double mouseY,
     double scale = std::min(viewW / dispW, viewH / dispH);
     double renW = dispW * scale, renH = dispH * scale;
     double offX = (viewW - renW) * 0.5, offY = (viewH - renH) * 0.5;
-    if (mouseX < offX || mouseX > offX + renW || mouseY < offY || mouseY > offY + renH) return MappedPoint{false, 0.0, 0.0};
+    if (!clampOutside && (mouseX < offX || mouseX > offX + renW || mouseY < offY || mouseY > offY + renH)) return MappedPoint{false, 0.0, 0.0};
     double u = std::clamp((mouseX - offX) / renW, 0.0, 1.0);
     double v = std::clamp((mouseY - offY) / renH, 0.0, 1.0);
     double pu = u, pv = v;

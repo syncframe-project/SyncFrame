@@ -23,7 +23,7 @@ Window {
     signal openConnectRequested(int screenX, int screenY)
 
     Component.onCompleted: {
-        appState.registerGlassWindow(win, true);
+        appState.registerGlassWindow(win, true, true);
         if (netState.isConnected && netState.daemonRunning) {
             mirrorState.startMirror("mirror");
         }
@@ -129,6 +129,7 @@ Window {
                             if (pressed && (mouse.buttons & Qt.LeftButton)) mirrorState.handlePointerEvent(2, mouse.x, mouse.y, width, height);
                         }
                         onReleased: function(mouse) { if (mouse.button === Qt.LeftButton) mirrorState.handlePointerEvent(1, mouse.x, mouse.y, width, height); }
+                        onCanceled: mirrorState.handlePointerEvent(1, mouseX, mouseY, width, height)
                         onWheel: function(wheel) { mirrorState.handleWheelScroll(wheel.x, wheel.y, width, height, wheel.angleDelta.y); }
                     }
 
@@ -185,7 +186,8 @@ Window {
             }
 
             // Corner Resize Handle
-            MouseArea { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 14; height: 14; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
+            LuminaToastBanner { theme: lumina; bottomOffset: 14 }
+            MouseArea { z: 200; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 16; height: 16; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
         }
 
         // RIGHT: Sleek Slim Vertical Side Toolbar (46px — EXACT v0.5.1 Compact Side Dock!)
@@ -235,9 +237,7 @@ Window {
                         }
 
                         LuminaIcon { anchors.centerIn: parent; name: modelData.ico; width: 17; height: 17; color: modelData.act ? "#FFFFFF" : "#CBD5E1" }
-                        ToolTip.visible: tbMa.containsMouse
-                        ToolTip.delay: 180
-                        ToolTip.text: appState.isRtl ? modelData.tipFa : modelData.tipEn
+                        LuminaToolTip { theme: lumina; visible: tbMa.containsMouse; text: appState.isRtl ? modelData.tipFa : modelData.tipEn }
                         MouseArea {
                             id: tbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: {
@@ -266,6 +266,7 @@ Window {
                     Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
                     color: clMa.containsMouse ? "#DC2626" : Qt.rgba(0.86, 0.15, 0.15, 0.25)
                     LuminaIcon { anchors.centerIn: parent; name: "close"; width: 16; height: 16; color: "#FFFFFF" }
+                    LuminaToolTip { theme: lumina; visible: clMa.containsMouse; text: appState.isRtl ? "بستن آینه" : "Close Mirror" }
                     MouseArea { id: clMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { mirrorState.stopMirror(); win.close(); } }
                 }
             }

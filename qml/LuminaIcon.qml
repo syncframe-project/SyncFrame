@@ -177,6 +177,32 @@ Canvas {
         } else if (n === "refresh") {
             ctx.beginPath(); ctx.arc(12, 12, 6.5, 0.4, Math.PI * 1.8); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(16.5, 5.5); ctx.lineTo(18.5, 9.5); ctx.lineTo(14.5, 9.2); ctx.stroke();
+        } else if (n === "download") {
+            ctx.beginPath(); ctx.moveTo(12, 4.5); ctx.lineTo(12, 15.5); ctx.moveTo(7.5, 11.5); ctx.lineTo(12, 15.5); ctx.lineTo(16.5, 11.5);
+            ctx.moveTo(4.5, 19); ctx.lineTo(19.5, 19); ctx.stroke();
+        } else if (n === "upload") {
+            ctx.beginPath(); ctx.moveTo(12, 15.5); ctx.lineTo(12, 4.5); ctx.moveTo(7.5, 8.5); ctx.lineTo(12, 4.5); ctx.lineTo(16.5, 8.5);
+            ctx.moveTo(4.5, 19); ctx.lineTo(19.5, 19); ctx.stroke();
+        } else if (n === "trash") {
+            ctx.beginPath(); ctx.moveTo(4.5, 7); ctx.lineTo(19.5, 7); ctx.moveTo(9, 7); ctx.lineTo(9.8, 4.5); ctx.lineTo(14.2, 4.5); ctx.lineTo(15, 7);
+            ctx.moveTo(6.5, 7); ctx.lineTo(7.5, 19.5); ctx.lineTo(16.5, 19.5); ctx.lineTo(17.5, 7);
+            ctx.moveTo(10, 10.5); ctx.lineTo(10, 16.5); ctx.moveTo(14, 10.5); ctx.lineTo(14, 16.5); ctx.stroke();
+        } else if (n === "folderPlus") {
+            ctx.beginPath();
+            ctx.moveTo(3, 7); ctx.lineTo(3, 18.5); ctx.arcTo(3, 20, 4.5, 20, 1.5);
+            ctx.lineTo(19.5, 20); ctx.arcTo(21, 20, 21, 18.5, 1.5);
+            ctx.lineTo(21, 9.5); ctx.arcTo(21, 8, 19.5, 8, 1.5);
+            ctx.lineTo(11.5, 8); ctx.lineTo(9.5, 5.5); ctx.lineTo(4.5, 5.5); ctx.arcTo(3, 5.5, 3, 7, 1.5);
+            ctx.closePath(); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(12, 11.5); ctx.lineTo(12, 16.5); ctx.moveTo(9.5, 14); ctx.lineTo(14.5, 14); ctx.stroke();
+        } else if (n === "search") {
+            ctx.beginPath(); ctx.arc(10.5, 10.5, 6, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(15.2, 15.2); ctx.lineTo(19.8, 19.8); ctx.stroke();
+        } else if (n === "check") {
+            ctx.beginPath(); ctx.moveTo(5.5, 12.5); ctx.lineTo(10, 17); ctx.lineTo(18.5, 7.5); ctx.stroke();
+        } else if (n === "exit") {
+            ctx.beginPath(); ctx.moveTo(10, 4.5); ctx.lineTo(5, 4.5); ctx.lineTo(5, 19.5); ctx.lineTo(10, 19.5);
+            ctx.moveTo(10, 12); ctx.lineTo(19.5, 12); ctx.moveTo(15.5, 8); ctx.lineTo(19.5, 12); ctx.lineTo(15.5, 16); ctx.stroke();
         } else {
             ctx.beginPath(); ctx.arc(12, 12, 6, 0, Math.PI * 2); ctx.stroke();
         }

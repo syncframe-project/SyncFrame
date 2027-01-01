@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         startLinkService()
 
         setContent {
-            var isFa by remember { mutableStateOf(true) }
+            val isFa = ThemeBridge.language.value != "EN"
             var serviceOn by remember { mutableStateOf(SyncFrameLinkService.isRunning) }
             var wifiIp by remember { mutableStateOf(SyncFrameLinkService.getLocalWifiIp()) }
             var statusTxt by remember { mutableStateOf(SyncFrameLinkService.lastEvent) }
@@ -91,10 +91,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val surfaceBg = if (isGlass) Color(0xFF070912) else Color(0xFF131218)
-            val cardBg = if (isGlass) Color(0x4D121728) else Color(0xFF1F1D28)
+            val surfaceBg = if (isGlass) Color(0xFF070912) else Color(
+                red = 0.075f + pColor.red * 0.045f,
+                green = 0.072f + pColor.green * 0.045f,
+                blue = 0.095f + pColor.blue * 0.045f,
+                alpha = 1.0f
+            )
+            val cardBg = if (isGlass) Color(
+                red = 0.06f + pColor.red * 0.05f,
+                green = 0.08f + pColor.green * 0.05f,
+                blue = 0.14f + pColor.blue * 0.05f,
+                alpha = 0.36f
+            ) else Color(
+                red = 0.115f + pColor.red * 0.085f,
+                green = 0.110f + pColor.green * 0.085f,
+                blue = 0.145f + pColor.blue * 0.085f,
+                alpha = 1.0f
+            )
             val cardRadius = if (isGlass) 20.dp else 28.dp
-            val cardBorder = if (isGlass) Color(0x30FFFFFF) else pColor.copy(alpha = 0.28f)
+            val cardBorder = if (isGlass) pColor.copy(alpha = 0.26f) else pColor.copy(alpha = 0.38f)
 
             CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 MaterialTheme(colorScheme = darkColorScheme(primary = pColor, secondary = sColor, background = surfaceBg)) {
@@ -154,7 +169,7 @@ class MainActivity : ComponentActivity() {
                                                 .background(pColor.copy(alpha = 0.26f))
                                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("2.0.8", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("2.0.9", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Text(
@@ -168,7 +183,7 @@ class MainActivity : ComponentActivity() {
                                         .clip(RoundedCornerShape(50))
                                         .background(cardBg)
                                         .border(1.dp, cardBorder, RoundedCornerShape(50))
-                                        .clickable { isFa = !isFa }
+                                        .clickable { ThemeBridge.apply(this@MainActivity, ThemeBridge.designMode.value, ThemeBridge.primaryHex.value, ThemeBridge.secondaryHex.value, if (isFa) "EN" else "FA", true) }
                                         .padding(horizontal = 13.dp, vertical = 7.dp)
                                 ) {
                                     Text(if (isFa) "EN" else "فارسی", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -176,7 +191,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             // HERO CONNECTION & DISCONNECT CARD
-                            val statusColor by animateColorAsState(if (serviceOn) Color(0xFF10B981) else Color(0xFFF59E0B), label = "st")
+                            val statusColor by animateColorAsState(if (serviceOn) pColor else Color(0xFFF59E0B), label = "st")
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -213,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                     Column {
                                         Text(
                                             if (wifiIp.isNotEmpty()) "$wifiIp : ${SyncFrameLinkService.PORT}" else (if (isFa) "به Wi-Fi متصل شوید" else "Connect to Wi-Fi"),
-                                            color = Color(0xFF6EE7B7), fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                            color = pColor, fontSize = 17.sp, fontWeight = FontWeight.Bold
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(statusTxt, color = Color(0xFFB4BFD4), fontSize = 11.sp)
@@ -330,17 +345,17 @@ class MainActivity : ComponentActivity() {
                 .scale(scale)
                 .clip(RoundedCornerShape(cardRadius))
                 .background(cardBg)
-                .border(1.dp, if (granted) Color(0x6610B981) else cardBorder, RoundedCornerShape(cardRadius))
+                .border(1.dp, if (granted) pColor.copy(alpha = 0.55f) else cardBorder, RoundedCornerShape(cardRadius))
                 .clickable(interactionSource = interaction, indication = null) { if (!granted) onClick() }
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
-                    .background(if (granted) Color(0x2810B981) else accent.copy(alpha = 0.20f)),
+                    .background(if (granted) pColor.copy(alpha = 0.22f) else accent.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center
             ) {
-                VectorBadgeIcon(iconType, if (granted) Color(0xFF34D399) else accent)
+                VectorBadgeIcon(iconType, if (granted) pColor else accent)
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -351,9 +366,9 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(8.dp))
             if (granted) {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x2810B981)).padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(pColor.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("✓", color = Color(0xFF34D399), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("✓", color = pColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Box(

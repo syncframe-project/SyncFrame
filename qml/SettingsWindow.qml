@@ -13,27 +13,52 @@ Window {
     flags: Qt.Window | Qt.FramelessWindowHint
 
     property int currentTab: 0
+    property bool animatedOpen: false
+
+    Timer {
+        id: hideAfterAnimTimer
+        interval: luminaMotion.reduced ? 5 : 190
+        repeat: false
+        onTriggered: { if (!win.animatedOpen) win.hide(); }
+    }
+
+    function closeAnimated() {
+        animatedOpen = false;
+        hideAfterAnimTimer.restart();
+    }
+
+    function toggleAtTab(tabIdx, anchorScreenX, anchorScreenY) {
+        var idx = Math.max(0, Math.min(3, tabIdx));
+        if (win.visible && win.animatedOpen && win.currentTab === idx) {
+            closeAnimated();
+            return;
+        }
+        openAtTab(idx, anchorScreenX, anchorScreenY);
+    }
 
     function openAtTab(tabIdx, anchorScreenX, anchorScreenY) {
+        hideAfterAnimTimer.stop();
         var idx = Math.max(0, Math.min(3, tabIdx));
         currentTab = idx;
-        settingsPager.setCurrentIndex(idx); // Explicit call -> NEVER breaks binding!
+        settingsPager.setCurrentIndex(idx);
         if (anchorScreenX !== undefined && anchorScreenY !== undefined && anchorScreenX > 0) {
             var sx = Math.max(24, Math.min(Screen.desktopAvailableWidth - width - 24, anchorScreenX - width * 0.5));
             var sy = Math.max(24, Math.min(Screen.desktopAvailableHeight - height - 24, anchorScreenY + 14));
             win.x = sx;
             win.y = sy;
         }
+        animatedOpen = false;
         win.show();
         win.raise();
         win.requestActivate();
-        appState.registerGlassWindow(win, true);
+        appState.registerGlassWindow(win, true, false);
+        Qt.callLater(function() { win.animatedOpen = true; });
         if (idx === 2) netState.startDiscovery();
     }
 
     onVisibleChanged: {
         if (visible) {
-            appState.registerGlassWindow(win, true);
+            appState.registerGlassWindow(win, true, false);
             if (currentTab === 2) netState.startDiscovery();
         }
     }
@@ -55,6 +80,11 @@ Window {
         id: shell
         anchors.fill: parent
         theme: lumina
+        opacity: win.animatedOpen ? 1.0 : 0.0
+        property real animScale: win.animatedOpen ? 1.0 : 0.90
+        Behavior on opacity { NumberAnimation { duration: luminaMotion.opticalFadeMs; easing.type: Easing.OutCubic } }
+        Behavior on animScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping; mass: 0.65 } }
+        transform: Scale { origin.x: shell.width * 0.5; origin.y: 0; xScale: shell.animScale; yScale: shell.animScale }
         LayoutMirroring.enabled: appState.isRtl
         LayoutMirroring.childrenInherit: true
 
@@ -75,7 +105,7 @@ Window {
                         color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold
                         Layout.fillWidth: true
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: win.hide() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: win.closeAnimated() }
                 }
             }
 
@@ -394,7 +424,7 @@ Window {
                             ColumnLayout {
                                 id: dBox; anchors.fill: parent; anchors.margins: 10; spacing: 4
                                 LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
-                                Text { text: "SyncFrame 2.0.8 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                                Text { text: "SyncFrame 2.0.9 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
                                 Text { text: "GPU Backend : " + appState.rhiBackend + " | Mode: " + appState.graphicsMode + " | " + appState.fps + " FPS"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Process RAM : " + appState.ramUsageMb.toFixed(1) + " MB (Lazy DeX Assets)"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Phone       : " + netState.deviceModel + " | " + netState.deviceAndroid + " | " + netState.deviceSoc; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
@@ -434,5 +464,6 @@ Window {
                 }
             }
         }
+        LuminaToastBanner { theme: lumina }
     }
 }

@@ -50,35 +50,50 @@ public final class PersianInputInjector {
         } catch (Throwable ignored) {}
     }
 
-    private boolean setAndroidClipboard(String text) {
+    public boolean setAndroidClipboard(String text) {
         if (clipboardService == null) resolveClipboardService();
         if (clipboardService == null) return false;
         ClipData clip = ClipData.newPlainText("SyncFrame", text);
-        // Handle Android 11-17 IClipboard.setPrimaryClip signature variations cleanly via reflection
         for (Method m : clipboardService.getClass().getMethods()) {
             if (!"setPrimaryClip".equals(m.getName())) continue;
             Class<?>[] pt = m.getParameterTypes();
             try {
-                if (pt.length == 2) {
-                    m.invoke(clipboardService, clip, "com.android.shell");
-                    return true;
-                } else if (pt.length == 3) {
+                if (pt.length == 2) { m.invoke(clipboardService, clip, "com.android.shell"); return true; }
+                else if (pt.length == 3) {
                     if (pt[2] == int.class) m.invoke(clipboardService, clip, "com.android.shell", 0);
                     else m.invoke(clipboardService, clip, "com.android.shell", null);
                     return true;
-                } else if (pt.length == 4) {
-                    m.invoke(clipboardService, clip, "com.android.shell", null, 0);
-                    return true;
-                } else if (pt.length == 5) {
-                    m.invoke(clipboardService, clip, "com.android.shell", null, 0, 0);
-                    return true;
-                } else if (pt.length == 6) {
-                    m.invoke(clipboardService, clip, "com.android.shell", null, 0, 0, false);
-                    return true;
-                }
+                } else if (pt.length == 4) { m.invoke(clipboardService, clip, "com.android.shell", null, 0); return true; }
+                else if (pt.length == 5) { m.invoke(clipboardService, clip, "com.android.shell", null, 0, 0); return true; }
+                else if (pt.length == 6) { m.invoke(clipboardService, clip, "com.android.shell", null, 0, 0, false); return true; }
             } catch (Throwable ignored) {}
         }
         return false;
+    }
+
+    public String getAndroidClipboard() {
+        if (clipboardService == null) resolveClipboardService();
+        if (clipboardService == null) return "";
+        for (Method m : clipboardService.getClass().getMethods()) {
+            if (!"getPrimaryClip".equals(m.getName())) continue;
+            Class<?>[] pt = m.getParameterTypes();
+            try {
+                Object res = null;
+                if (pt.length == 1) res = m.invoke(clipboardService, "com.android.shell");
+                else if (pt.length == 2) res = (pt[1] == int.class) ? m.invoke(clipboardService, "com.android.shell", 0) : m.invoke(clipboardService, "com.android.shell", null);
+                else if (pt.length == 3) res = m.invoke(clipboardService, "com.android.shell", null, 0);
+                else if (pt.length == 4) res = m.invoke(clipboardService, "com.android.shell", null, 0, 0);
+                else if (pt.length == 5) res = m.invoke(clipboardService, "com.android.shell", null, 0, 0, false);
+                if (res instanceof ClipData) {
+                    ClipData cd = (ClipData) res;
+                    if (cd.getItemCount() > 0 && cd.getItemAt(0).getText() != null) {
+                        return cd.getItemAt(0).getText().toString();
+                    }
+                    return "";
+                }
+            } catch (Throwable ignored) {}
+        }
+        return "";
     }
 
     public boolean injectKeyCode(int keyCode) {
@@ -97,9 +112,7 @@ public final class PersianInputInjector {
             injectMethod.invoke(inputManagerInstance, down, 0);
             injectMethod.invoke(inputManagerInstance, up, 0);
             return true;
-        } catch (Throwable t) {
-            return false;
-        }
+        } catch (Throwable t) { return false; }
     }
 
     public boolean injectTouch(int action, float xPx, float yPx) {
@@ -110,12 +123,9 @@ public final class PersianInputInjector {
             if (action == MotionEvent.ACTION_DOWN || touchDownTime == 0L) touchDownTime = now;
             float pressure = (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) ? 0.0f : 1.0f;
             MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[]{new MotionEvent.PointerProperties()};
-            props[0].id = 0;
-            props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
-
+            props[0].id = 0; props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
             MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[]{new MotionEvent.PointerCoords()};
             coords[0].x = xPx; coords[0].y = yPx; coords[0].pressure = pressure; coords[0].size = 0.05f;
-
             MotionEvent ev = MotionEvent.obtain(
                     touchDownTime, now, action, 1, props, coords,
                     0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
@@ -125,9 +135,7 @@ public final class PersianInputInjector {
                 ev.recycle();
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchDownTime = 0L;
             }
-        } catch (Throwable t) {
-            return false;
-        }
+        } catch (Throwable t) { return false; }
     }
 
     public boolean injectScroll(float xPx, float yPx, float vScroll) {
@@ -147,39 +155,25 @@ public final class PersianInputInjector {
             } finally {
                 ev.recycle();
             }
-        } catch (Throwable t) {
-            return false;
-        }
+        } catch (Throwable t) { return false; }
     }
 
-    /**
-     * 3-Tier Modern Android 14-17 Persian Unicode Injection:
-     * 1. Sets Android system clipboard via IClipboard + injects KEYCODE_PASTE / Ctrl+V (works in 100% of apps for گ پ ژ چ & ZWNJ!)
-     * 2. Fallback: KeyEvent ACTION_MULTIPLE
-     * 3. Fallback: KeyCharacterMap for pure ASCII
-     */
     @SuppressWarnings("deprecation")
     public boolean injectUnicodeText(String text) {
         if (text == null || text.isEmpty()) return false;
         if (injectMethod == null) resolveInputManager();
         if (injectMethod == null) return false;
-
-        // Tier 1: Clipboard + Paste (100% reliable on Android 14-17 for Persian & ZWNJ!)
         if (setAndroidClipboard(text)) {
             if (injectKeyCode(KeyEvent.KEYCODE_PASTE) ||
                 injectKeyCodeWithMeta(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON)) {
                 return true;
             }
         }
-
-        // Tier 2: Direct Unicode KeyEvent
         try {
             long now = SystemClock.uptimeMillis();
             KeyEvent unicodeEvent = new KeyEvent(now, text, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
             if (Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, unicodeEvent, 0))) return true;
         } catch (Throwable ignored) {}
-
-        // Tier 3: ASCII KeyCharacterMap
         try {
             KeyCharacterMap kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
             KeyEvent[] events = kcm.getEvents(text.toCharArray());

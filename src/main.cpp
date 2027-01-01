@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame2"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.0.8"));
+    app.setApplicationVersion(QStringLiteral("2.0.9"));
     app.setQuitOnLastWindowClosed(false);
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {

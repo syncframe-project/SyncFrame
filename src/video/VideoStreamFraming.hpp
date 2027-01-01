@@ -52,7 +52,7 @@ public:
     static MappedPoint mapViewportToNormalized(double mouseX, double mouseY,
                                                double viewW, double viewH,
                                                double videoW, double videoH,
-                                               int rotationQuarterTurns = 0);
+                                               int rotationQuarterTurns = 0, bool clampOutside = false);
 };
 
 } // namespace syncframe::video

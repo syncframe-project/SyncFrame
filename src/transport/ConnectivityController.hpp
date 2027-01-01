@@ -129,7 +129,7 @@ public:
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
     Q_INVOKABLE void probeCompanionApp();
-    Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex);
+    Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language);
     Q_INVOKABLE void tryAutoConnectLastDevice();
     Q_INVOKABLE void testDaemonPing();
     Q_INVOKABLE void clearDiagLog();
@@ -146,6 +146,7 @@ public:
 
     // Direct bridge for Phase 3 MirrorController
     void sendDaemonCommandDirect(const QString& cmd);
+    bool sendDaemonRequestSync(const std::string& cmd, std::string& outResp, std::string& outErr);
     bool runShellSync(const std::string& cmd, std::string& outOut, std::string& outErr);
     bool pushBytesSync(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outErr);
     bool pushFileStreamSync(const std::string& localPath, const std::string& remotePath,

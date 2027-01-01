@@ -4,6 +4,7 @@
 #include "../transport/ConnectivityController.hpp"
 
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -15,12 +16,15 @@ class SyncHubController : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY filesChanged)
-    Q_PROPERTY(QVariantList fileEntries READ fileEntries NOTIFY filesChanged)
+    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY filesChanged)
+    Q_PROPERTY(QVariantList fileEntries READ filteredFileEntries NOTIFY filesChanged)
+    Q_PROPERTY(QStringList selectedPaths READ selectedPaths NOTIFY selectionChanged)
+    Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
+
     Q_PROPERTY(bool isTransferring READ isTransferring NOTIFY transferChanged)
     Q_PROPERTY(double transferProgress READ transferProgress NOTIFY transferChanged)
+    Q_PROPERTY(QString transferSpeedText READ transferSpeedText NOTIFY transferChanged)
     Q_PROPERTY(QString transferStatus READ transferStatus NOTIFY transferChanged)
-
-    Q_PROPERTY(QVariantList superHubItems READ superHubItems NOTIFY superHubChanged)
 
     Q_PROPERTY(QString clipboardPreview READ clipboardPreview NOTIFY clipboardChanged)
     Q_PROPERTY(bool clipboardIsSensitive READ clipboardIsSensitive NOTIFY clipboardChanged)
@@ -30,12 +34,10 @@ class SyncHubController : public QObject {
 
     Q_PROPERTY(QVariantList notifications READ notifications NOTIFY notificationsChanged)
 
-    // Capsule Media Player Properties
     Q_PROPERTY(QString mediaTitle READ mediaTitle NOTIFY mediaChanged)
     Q_PROPERTY(QString mediaArtist READ mediaArtist NOTIFY mediaChanged)
     Q_PROPERTY(bool mediaPlaying READ mediaPlaying NOTIFY mediaChanged)
 
-    // Quick Controls + Call Audio Routing
     Q_PROPERTY(int phoneBrightness READ phoneBrightness WRITE setPhoneBrightness NOTIFY quickControlsChanged)
     Q_PROPERTY(bool phoneWifiOn READ phoneWifiOn NOTIFY quickControlsChanged)
     Q_PROPERTY(bool phoneDndOn READ phoneDndOn NOTIFY quickControlsChanged)
@@ -46,12 +48,16 @@ public:
     void attachWindow(QWindow* win) { m_window = win; }
 
     QString currentPath() const { return m_currentPath; }
-    QVariantList fileEntries() const { return m_fileEntries; }
+    QString searchQuery() const { return m_searchQuery; }
+    void setSearchQuery(const QString& q);
+    QVariantList filteredFileEntries() const;
+    QStringList selectedPaths() const { return m_selectedPaths; }
+    int selectedCount() const { return m_selectedPaths.size(); }
+
     bool isTransferring() const { return m_transferring; }
     double transferProgress() const { return m_transferProgress; }
+    QString transferSpeedText() const { return m_transferSpeedText; }
     QString transferStatus() const { return m_transferStatus; }
-
-    QVariantList superHubItems() const { return m_superHubItems; }
 
     QString clipboardPreview() const { return m_clipboardPreview; }
     bool clipboardIsSensitive() const { return m_clipboardSensitive; }
@@ -73,17 +79,19 @@ public:
 
     Q_INVOKABLE void listPhoneDirectory(const QString& path);
     Q_INVOKABLE void navigateUp();
-    Q_INVOKABLE void downloadPhoneFile(const QString& remotePath, const QString& fileName);
-    Q_INVOKABLE void startDragOutPhoneFile(const QString& remotePath, const QString& fileName);
-    Q_INVOKABLE void uploadFileToCurrentDir();
-    Q_INVOKABLE void uploadLocalFilePath(const QString& localPath);
+    Q_INVOKABLE bool isPathSelected(const QString& fullPath) const;
+    Q_INVOKABLE void toggleSelectPath(const QString& fullPath);
+    Q_INVOKABLE void selectOnlyPath(const QString& fullPath);
+    Q_INVOKABLE void selectAllVisible();
+    Q_INVOKABLE void clearSelection();
 
-    Q_INVOKABLE void addFileToSuperHub();
-    Q_INVOKABLE void addDroppedUrls(const QStringList& urlStrings, bool directUploadToCurrentDir = false);
-    Q_INVOKABLE void addClipboardTextToSuperHub();
-    Q_INVOKABLE void removeSuperHubItem(int index);
-    Q_INVOKABLE void clearSuperHub();
-    Q_INVOKABLE void sendSuperHubToPhone();
+    Q_INVOKABLE void downloadSelected();
+    Q_INVOKABLE void deleteSelected();
+    Q_INVOKABLE void createNewFolder(const QString& folderName);
+    Q_INVOKABLE void openDownloadsFolder();
+    Q_INVOKABLE void uploadFileToCurrentDir();
+    Q_INVOKABLE void uploadDroppedUrls(const QStringList& urlStrings);
+    Q_INVOKABLE void startDragOutItem(const QString& fullPath, const QString& name, bool isDir);
 
     Q_INVOKABLE void inspectPcClipboard();
     Q_INVOKABLE void pushPcClipboardToPhone();
@@ -102,8 +110,8 @@ public:
 
 signals:
     void filesChanged();
+    void selectionChanged();
     void transferChanged();
-    void superHubChanged();
     void clipboardChanged();
     void otpChanged();
     void notificationsChanged();
@@ -112,18 +120,25 @@ signals:
     void toastRequested(const QString& msg);
 
 private:
+    QString downloadsOutDir() const;
     void triggerAndroidMediaScan(const std::string& remotePath);
+    bool pullRemoteRecursive(const QString& ip, bool hasAdb,
+                             const QString& remotePath, const QString& name, bool isDir,
+                             const QString& localParentDir, QString& outLocalPath, QString& outErr);
+    void updateTransferStats(int64_t bytesDone, int64_t totalBytes, double elapsedSec, const QString& label);
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
     QWindow* m_window = nullptr;
 
     QString m_currentPath = QStringLiteral("/sdcard");
+    QString m_searchQuery;
     QVariantList m_fileEntries;
+    QStringList m_selectedPaths;
+
     bool m_transferring = false;
     double m_transferProgress = 0.0;
+    QString m_transferSpeedText;
     QString m_transferStatus;
-
-    QVariantList m_superHubItems;
 
     QString m_clipboardPreview;
     bool m_clipboardSensitive = false;

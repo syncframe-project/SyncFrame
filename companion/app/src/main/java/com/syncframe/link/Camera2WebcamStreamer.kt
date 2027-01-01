@@ -13,16 +13,17 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Size
 import android.view.Surface
 import java.io.DataOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.math.abs
 
-/**
- * Real Raw-Sensor Camera2 -> Hardware MediaCodec (H.265/H.264) SFV3 Webcam Streamer!
- * Streams PURE camera frames directly to Windows SyncFrame WebcamWindow (ZERO camera app UI!).
- */
 class Camera2WebcamStreamer(private val context: Context) {
+
+    private val sessionLock = ReentrantLock()
 
     @Volatile private var running = false
     @Volatile private var useFront = false
@@ -69,147 +70,155 @@ class Camera2WebcamStreamer(private val context: Context) {
         } catch (_: Throwable) {}
     }
 
-    fun stop() {
-        running = false
+    fun stop() { running = false }
+
+    private fun chooseSupportedVideoSize(chars: CameraCharacteristics, reqW: Int, reqH: Int): Size {
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val choices = map?.getOutputSizes(MediaCodec::class.java)
+            ?.filter { it.width <= 1920 && it.height <= 1080 && it.width >= 640 && it.height >= 360 }
+            ?: emptyList()
+        if (choices.isEmpty()) {
+            return Size(((reqW.coerceIn(640, 1920)) / 16) * 16, ((reqH.coerceIn(360, 1080)) / 16) * 16)
+        }
+        val exact = choices.firstOrNull { it.width == reqW && it.height == reqH }
+        if (exact != null) return exact
+        return choices.minByOrNull { abs(it.width - reqW) * 2 + abs(it.height - reqH) * 2 } ?: Size(1280, 720)
     }
 
     @SuppressLint("MissingPermission")
     fun streamBlocking(dos: DataOutputStream, front: Boolean, width: Int, height: Int, torch: Boolean) {
-        running = true
-        useFront = front
-        torchEnabled = torch && !front
-
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val targetFacing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
-        val camId = cm.cameraIdList.firstOrNull { id ->
-            cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == targetFacing
-        } ?: cm.cameraIdList.firstOrNull() ?: return
-
-        val chars = cm.getCameraCharacteristics(camId)
-        sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-        maxZoom = (chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f).coerceIn(1.0f, 8.0f)
-
-        val encW = ((width.coerceIn(640, 1920)) / 16) * 16
-        val encH = ((height.coerceIn(360, 1080)) / 16) * 16
-
-        // Prefer H.265/HEVC (codecId=2), fallback to H.264 (codecId=1)
-        var mime = "video/hevc"
-        var codecId = 2
-        val codec: MediaCodec = try {
-            MediaCodec.createEncoderByType(mime).also {
-                val fmt = MediaFormat.createVideoFormat(mime, encW, encH)
-                fmt.setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
-                fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
-                fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                it.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            }
-        } catch (_: Throwable) {
-            mime = "video/avc"
-            codecId = 1
-            MediaCodec.createEncoderByType(mime).also {
-                val fmt = MediaFormat.createVideoFormat(mime, encW, encH)
-                fmt.setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
-                fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
-                fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                it.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            }
-        }
-
-        val inputSurface: Surface = codec.createInputSurface()
-        codec.start()
-
-        val camThread = HandlerThread("SyncFrameCam2").apply { start() }
-        val camHandler = Handler(camThread.looper)
-        val openLatch = CountDownLatch(1)
-
+        running = false
+        sessionLock.lock()
         try {
-            cm.openCamera(camId, object : CameraDevice.StateCallback() {
-                override fun onOpened(camera: CameraDevice) {
-                    cameraDevice = camera
-                    try {
-                        val bld = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-                        bld.addTarget(inputSurface)
-                        bld.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-                        bld.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-                        bld.set(
-                            CaptureRequest.FLASH_MODE,
-                            if (torchEnabled) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF
-                        )
-                        requestBuilder = bld
+            running = true
+            useFront = front
+            torchEnabled = torch && !front
 
-                        @Suppress("DEPRECATION")
-                        camera.createCaptureSession(listOf(inputSurface), object : CameraCaptureSession.StateCallback() {
-                            override fun onConfigured(session: CameraCaptureSession) {
-                                captureSession = session
-                                try {
-                                    session.setRepeatingRequest(bld.build(), null, camHandler)
-                                } catch (_: Throwable) {}
-                                openLatch.countDown()
-                            }
-                            override fun onConfigureFailed(session: CameraCaptureSession) {
-                                running = false
-                                openLatch.countDown()
-                            }
-                        }, camHandler)
-                    } catch (_: Throwable) {
-                        running = false
-                        openLatch.countDown()
-                    }
+            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val targetFacing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+            val camId = cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == targetFacing
+            } ?: cm.cameraIdList.firstOrNull() ?: return
+
+            val chars = cm.getCameraCharacteristics(camId)
+            sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            maxZoom = (chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f).coerceIn(1.0f, 8.0f)
+
+            val chosenSize = chooseSupportedVideoSize(chars, width, height)
+            val encW = (chosenSize.width / 16) * 16
+            val encH = (chosenSize.height / 16) * 16
+            val bitrate = if (encW >= 1920) 8_000_000 else 5_000_000
+
+            var codecId = 2
+            val codec: MediaCodec = try {
+                MediaCodec.createEncoderByType("video/hevc").also {
+                    val fmt = MediaFormat.createVideoFormat("video/hevc", encW, encH)
+                    fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                    fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    it.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 }
-                override fun onDisconnected(camera: CameraDevice) { running = false; openLatch.countDown() }
-                override fun onError(camera: CameraDevice, error: Int) { running = false; openLatch.countDown() }
-            }, camHandler)
-
-            openLatch.await(5, TimeUnit.SECONDS)
-
-            val info = MediaCodec.BufferInfo()
-            var copyBuf = ByteArray(512 * 1024)
-            while (running) {
-                val outIdx = codec.dequeueOutputBuffer(info, 25_000L)
-                if (outIdx >= 0) {
-                    try {
-                        if (info.size > 0) {
-                            val bb = codec.getOutputBuffer(outIdx)
-                            if (bb != null) {
-                                bb.position(info.offset)
-                                bb.limit(info.offset + info.size)
-                                if (copyBuf.size < info.size) copyBuf = ByteArray(info.size)
-                                bb.get(copyBuf, 0, info.size)
-
-                                var flags = 0
-                                if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) flags = flags or 1
-                                if ((info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) flags = flags or 2
-
-                                // Exact SFV3 24-byte packet header matching Windows VideoStreamFraming!
-                                dos.writeByte('S'.code); dos.writeByte('F'.code); dos.writeByte('V'.code); dos.writeByte('3'.code)
-                                dos.writeByte(codecId)
-                                dos.writeByte(flags)
-                                dos.writeShort(0)
-                                dos.writeInt(info.size)
-                                dos.writeLong(info.presentationTimeUs)
-                                dos.writeShort(encW)
-                                dos.writeShort(encH)
-                                dos.write(copyBuf, 0, info.size)
-                                dos.flush()
-                            }
-                        }
-                    } finally {
-                        codec.releaseOutputBuffer(outIdx, false)
-                    }
+            } catch (_: Throwable) {
+                codecId = 1
+                MediaCodec.createEncoderByType("video/avc").also {
+                    val fmt = MediaFormat.createVideoFormat("video/avc", encW, encH)
+                    fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                    fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    it.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 }
             }
-        } catch (_: Throwable) {
+
+            val inputSurface: Surface = codec.createInputSurface()
+            codec.start()
+
+            val camThread = HandlerThread("SyncFrameCam2").apply { start() }
+            val camHandler = Handler(camThread.looper)
+            val openLatch = CountDownLatch(1)
+            val closeLatch = CountDownLatch(1)
+            var cameraOpened = false
+
+            try {
+                cm.openCamera(camId, object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) {
+                        cameraDevice = camera
+                        cameraOpened = true
+                        try {
+                            val bld = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                            bld.addTarget(inputSurface)
+                            bld.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                            bld.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                            bld.set(CaptureRequest.FLASH_MODE, if (torchEnabled) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
+                            requestBuilder = bld
+
+                            @Suppress("DEPRECATION")
+                            camera.createCaptureSession(listOf(inputSurface), object : CameraCaptureSession.StateCallback() {
+                                override fun onConfigured(session: CameraCaptureSession) {
+                                    captureSession = session
+                                    try { applyLiveRequestParams() } catch (_: Throwable) {
+                                        try { session.setRepeatingRequest(bld.build(), null, camHandler) } catch (_: Throwable) {}
+                                    }
+                                    openLatch.countDown()
+                                }
+                                override fun onConfigureFailed(session: CameraCaptureSession) { running = false; openLatch.countDown() }
+                            }, camHandler)
+                        } catch (_: Throwable) { running = false; openLatch.countDown() }
+                    }
+                    override fun onClosed(camera: CameraDevice) { closeLatch.countDown() }
+                    override fun onDisconnected(camera: CameraDevice) {
+                        running = false; openLatch.countDown()
+                        try { camera.close() } catch (_: Throwable) { closeLatch.countDown() }
+                    }
+                    override fun onError(camera: CameraDevice, error: Int) {
+                        running = false; openLatch.countDown()
+                        try { camera.close() } catch (_: Throwable) { closeLatch.countDown() }
+                    }
+                }, camHandler)
+
+                if (!openLatch.await(5, TimeUnit.SECONDS)) running = false
+
+                val info = MediaCodec.BufferInfo()
+                var copyBuf = ByteArray(512 * 1024)
+                while (running) {
+                    val outIdx = codec.dequeueOutputBuffer(info, 25_000L)
+                    if (outIdx >= 0) {
+                        try {
+                            if (info.size > 0) {
+                                val bb = codec.getOutputBuffer(outIdx)
+                                if (bb != null) {
+                                    bb.position(info.offset); bb.limit(info.offset + info.size)
+                                    if (copyBuf.size < info.size) copyBuf = ByteArray(info.size)
+                                    bb.get(copyBuf, 0, info.size)
+                                    var flags = 0
+                                    if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) flags = flags or 1
+                                    if ((info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) flags = flags or 2
+                                    dos.writeByte('S'.code); dos.writeByte('F'.code); dos.writeByte('V'.code); dos.writeByte('3'.code)
+                                    dos.writeByte(codecId); dos.writeByte(flags); dos.writeShort(0)
+                                    dos.writeInt(info.size); dos.writeLong(info.presentationTimeUs)
+                                    dos.writeShort(encW); dos.writeShort(encH)
+                                    dos.write(copyBuf, 0, info.size); dos.flush()
+                                }
+                            }
+                        } finally { codec.releaseOutputBuffer(outIdx, false) }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                running = false
+                try { captureSession?.stopRepeating() } catch (_: Throwable) {}
+                try { captureSession?.close() } catch (_: Throwable) {}
+                try { cameraDevice?.close() } catch (_: Throwable) {}
+                if (cameraOpened) { try { closeLatch.await(1500, TimeUnit.MILLISECONDS) } catch (_: Throwable) {} }
+                captureSession = null; cameraDevice = null; requestBuilder = null
+                try { codec.stop() } catch (_: Throwable) {}
+                try { codec.release() } catch (_: Throwable) {}
+                try { inputSurface.release() } catch (_: Throwable) {}
+                camThread.quitSafely()
+            }
         } finally {
-            running = false
-            try { captureSession?.close() } catch (_: Throwable) {}
-            try { cameraDevice?.close() } catch (_: Throwable) {}
-            captureSession = null; cameraDevice = null; requestBuilder = null
-            try { codec.stop() } catch (_: Throwable) {}
-            try { codec.release() } catch (_: Throwable) {}
-            try { inputSurface.release() } catch (_: Throwable) {}
-            camThread.quitSafely()
+            sessionLock.unlock()
         }
     }
 }

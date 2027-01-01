@@ -5,24 +5,24 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 448; height: 590
+    property bool pinOnTop: false
+
+    width: 446; height: 590
     minimumWidth: 400; minimumHeight: 500
     visible: true
     color: "transparent"
     title: "SyncFrame 2.0 — Sync"
-    flags: Qt.Window | Qt.FramelessWindowHint
+    flags: Qt.Window | Qt.FramelessWindowHint | (pinOnTop ? Qt.WindowStaysOnTopHint : 0)
 
     signal closedRequested()
     signal openConnectRequested(int screenX, int screenY)
 
     Component.onCompleted: {
-        appState.registerGlassWindow(win, true);
+        appState.registerGlassWindow(win, true, false);
         syncState.refreshSyncHubAll();
     }
-    onClosing: {
-        fileExpWin.hide();
-        closedRequested();
-    }
+    onPinOnTopChanged: { if (visible) Qt.callLater(function() { appState.registerGlassWindow(win, true, false); }); }
+    onClosing: { fileExpWin.hide(); closedRequested(); }
 
     LuminaTheme { id: lumina }
     LuminaMotion { id: luminaMotion }
@@ -38,98 +38,98 @@ Window {
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 14; spacing: 10
 
-            // Compact Draggable Header + Back to Home
             Item {
                 Layout.fillWidth: true; Layout.preferredHeight: 34
                 MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
                 RowLayout {
                     anchors.fill: parent; spacing: 6
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; onClicked: win.close() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; tipText: appState.isRtl ? "بازگشت به منوی اصلی" : "Back to Launcher"; onClicked: win.close() }
                     Text { text: appState.isRtl ? "حالت سینک" : "Sync Hub"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold; Layout.fillWidth: true }
                     Rectangle {
                         implicitWidth: batTxt.implicitWidth + 14; implicitHeight: 22; radius: 11
                         color: netState.companionOnline ? Qt.rgba(0.06, 0.72, 0.50, 0.22) : Qt.rgba(1, 1, 1, 0.08)
                         Text { id: batTxt; anchors.centerIn: parent; LayoutMirroring.enabled: false; text: netState.isConnected ? (netState.daemonBattery + "% • " + netState.daemonTempC.toFixed(0) + "°C") : "Offline"; color: netState.isConnected ? "#6EE7B7" : "#FCD34D"; font.family: "Consolas"; font.pixelSize: 10 }
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "refresh"; onClicked: syncState.refreshSyncHubAll() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"; onClicked: win.showMinimized() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: win.close() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "pin"; active: win.pinOnTop; tipText: appState.isRtl ? "پین روی پنجره‌ها" : "Pin on Top"; onClicked: win.pinOnTop = !win.pinOnTop }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "refresh"; tipText: appState.isRtl ? "بروزرسانی اعلان و مدیا" : "Refresh All"; onClicked: syncState.refreshSyncHubAll() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"; tipText: appState.isRtl ? "کوچک کردن" : "Minimize"; onClicked: win.showMinimized() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; tipText: appState.isRtl ? "بستن سینک" : "Close"; onClicked: win.close() }
                 }
             }
 
-            // ROW 1: Prominent Files (Drag and Drop) Button -> Opens dedicated FileExplorerWindow!
             LuminaButton {
-                Layout.fillWidth: true
-                implicitHeight: 44
-                theme: lumina; motion: luminaMotion
-                active: true
-                iconName: "files"
+                Layout.fillWidth: true; implicitHeight: 44
+                theme: lumina; motion: luminaMotion; active: true; iconName: "files"
                 text: appState.isRtl ? "Files (Drag and Drop) — مدیریت فایل‌ها" : "Files (Drag and Drop)"
+                tipText: appState.isRtl ? "باز کردن پنجره دوطرفه مدیریت فایل گوشی" : "Open two-way phone File Explorer"
                 onClicked: fileExpWin.openExplorer()
             }
 
-            // ROW 2: Compact Capsule Media Player
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: 54; radius: 27
-                color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.35)
+                LayoutMirroring.enabled: false
+                LayoutMirroring.childrenInherit: true
+                color: lumina.isLiquidGlass ? Qt.rgba(0, 0, 0, 0.28) : lumina.m3SurfaceContainer
+                border.width: 1; border.color: Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.36)
+
                 RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 8
+                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
                     Rectangle {
-                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
+                        Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
                         gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
                         LuminaIcon { anchors.centerIn: parent; name: "audio"; width: 18; height: 18; color: "#FFFFFF" }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 1
-                        Text { text: syncState.mediaTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
-                        Text { visible: syncState.mediaArtist.length > 0; text: syncState.mediaArtist; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Text { text: syncState.mediaTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; horizontalAlignment: Text.AlignLeft; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Text { visible: syncState.mediaArtist.length > 0; text: syncState.mediaArtist; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 10; horizontalAlignment: Text.AlignLeft; Layout.fillWidth: true; elide: Text.ElideRight }
                     }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: syncState.sendMediaAction("PREV") }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: syncState.mediaPlaying; iconName: syncState.mediaPlaying ? "pause" : "play"; onClicked: syncState.sendMediaAction("PLAY_PAUSE") }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: syncState.sendMediaAction("NEXT") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; tipText: appState.isRtl ? "آهنگ قبلی" : "Previous"; onClicked: syncState.sendMediaAction("PREV") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: syncState.mediaPlaying; iconName: syncState.mediaPlaying ? "pause" : "play"; tipText: appState.isRtl ? "پخش / مکث" : "Play / Pause"; onClicked: syncState.sendMediaAction("PLAY_PAUSE") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; tipText: appState.isRtl ? "آهنگ بعدی" : "Next"; onClicked: syncState.sendMediaAction("NEXT") }
                 }
             }
 
-            // ROW 3: 3 Compact Side-by-Side Actions (Push Clipboard | Pull Clipboard | Latest Screenshot)
             RowLayout {
                 Layout.fillWidth: true; spacing: 7
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 80
                     iconName: "clipPush"; text: appState.isRtl ? "ارسال کلیپ" : "Push Clip"
+                    tipText: appState.isRtl ? "ارسال متن کلیپ‌بورد ویندوز به گوشی" : "Send PC clipboard to phone"
                     onClicked: syncState.pushPcClipboardToPhone()
                 }
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 80
                     iconName: "clipPull"; text: appState.isRtl ? "دریافت کلیپ" : "Pull Clip"
+                    tipText: appState.isRtl ? "دریافت متن کلیپ‌بورد گوشی به ویندوز" : "Pull phone clipboard to PC"
                     onClicked: syncState.pullPhoneClipboard()
                 }
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 80
                     iconName: "screenshot"; text: appState.isRtl ? "اسکرین‌شات" : "Screenshot"
+                    tipText: appState.isRtl ? "دریافت آخرین اسکرین‌شات گوشی در کلیپ‌بورد ویندوز" : "Grab latest phone screenshot"
                     onClicked: syncState.pullLatestScreenshot()
                 }
             }
 
-            // ROW 4: 2 Side-by-Side Controls (DND | Call Audio Source)
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true
                     active: syncState.phoneDndOn; iconName: "dnd"
                     text: appState.isRtl ? (syncState.phoneDndOn ? "حالت سکوت: روشن" : "حالت سکوت (DND)") : (syncState.phoneDndOn ? "DND: ON" : "Do Not Disturb")
+                    tipText: appState.isRtl ? "روشن/خاموش کردن حالت مزاحم نشوید روی گوشی" : "Toggle Do Not Disturb on phone"
                     onClicked: syncState.togglePhoneDnd()
                 }
                 LuminaButton {
                     Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true
                     active: syncState.callAudioRoute === "PC"; iconName: "call"
-                    text: appState.isRtl
-                        ? ("صدای تماس: " + (syncState.callAudioRoute === "PC" ? "لپ‌تاپ" : "گوشی"))
-                        : ("Call Audio: " + syncState.callAudioRoute)
+                    text: appState.isRtl ? ("صدای تماس: " + (syncState.callAudioRoute === "PC" ? "لپ‌تاپ" : "گوشی")) : ("Call Audio: " + syncState.callAudioRoute)
+                    tipText: appState.isRtl ? "انتخاب منبع پخش و پاسخ به تماس" : "Select call audio output source"
                     onClicked: syncState.toggleCallAudioRoute()
                 }
             }
 
-            // Live 1-Click OTP Banner (Shows automatically when any Persian/English OTP arrives!)
             Rectangle {
                 visible: syncState.detectedOtp.length > 0
                 Layout.fillWidth: true; Layout.preferredHeight: 38; radius: 12
@@ -141,25 +141,17 @@ Window {
                 }
             }
 
-            // BOTTOM: Scrollable Live Phone Notifications Section
             Rectangle {
                 Layout.fillWidth: true; Layout.fillHeight: true; radius: 14
-                color: Qt.rgba(0, 0, 0, 0.26); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                color: Qt.rgba(0, 0, 0, 0.24); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
 
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 8; spacing: 6
                     RowLayout {
                         Layout.fillWidth: true
-                        Text {
-                            text: appState.isRtl ? ("اعلان‌های گوشی (" + syncState.notifications.length + ")") : ("Phone Notifications (" + syncState.notifications.length + ")")
-                            color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true
-                        }
-                        Text {
-                            text: netState.companionOnline ? (appState.isRtl ? "اپ SyncFrame Link متصل" : "Link App Online") : (appState.isRtl ? "برای سرعت آنی اپ گوشی را باز کن" : "Open Link App for live push")
-                            color: netState.companionOnline ? "#6EE7B7" : "#F59E0B"; font.family: lumina.fontFamily; font.pixelSize: 10
-                        }
+                        Text { text: appState.isRtl ? ("اعلان‌های گوشی (" + syncState.notifications.length + ")") : ("Phone Notifications (" + syncState.notifications.length + ")"); color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true }
+                        Text { text: netState.companionOnline ? (appState.isRtl ? "اپ متصل" : "Link Online") : (appState.isRtl ? "اپ گوشی را باز کن" : "Open Link App"); color: netState.companionOnline ? "#6EE7B7" : "#F59E0B"; font.family: lumina.fontFamily; font.pixelSize: 10 }
                     }
-
                     Text {
                         visible: syncState.notifications.length === 0
                         Layout.fillWidth: true; Layout.fillHeight: true
@@ -167,7 +159,6 @@ Window {
                         text: appState.isRtl ? "اعلان فعالی نیست — پیامک‌ها و کدهای OTP به‌صورت زنده اینجا نمایش داده می‌شوند." : "No active notifications — incoming alerts & OTP codes appear here."
                         color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11
                     }
-
                     ListView {
                         visible: syncState.notifications.length > 0
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 5
@@ -192,7 +183,6 @@ Window {
             }
         }
 
-        // REAL WINDOWS DRAG & DROP RIGHT ONTO SYNC HUB TOO!
         DropArea {
             id: syncDrop
             anchors.fill: parent; z: 100
@@ -203,7 +193,7 @@ Window {
                     drop.accept(Qt.CopyAction);
                     var list = [];
                     for (var i = 0; i < drop.urls.length; ++i) list.push(drop.urls[i].toString());
-                    syncState.addDroppedUrls(list, true);
+                    syncState.uploadDroppedUrls(list);
                 }
             }
         }
@@ -215,6 +205,6 @@ Window {
             Text { anchors.centerIn: parent; text: appState.isRtl ? "رها کن تا مستقیم به گوشی ارسال شود!" : "Drop to send directly to phone!"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold }
         }
 
-        MouseArea { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 14; height: 14; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
+        LuminaToastBanner { theme: lumina; bottomOffset: 14 }
     }
 }

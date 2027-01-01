@@ -3,7 +3,9 @@ package com.syncframe.daemon;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Build;
+import android.os.Looper;
 import android.os.Process;
+import android.util.Base64;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.InputStreamReader;
@@ -13,13 +15,12 @@ import java.nio.charset.StandardCharsets;
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.8-phase4.5";
+    public static final String DAEMON_VERSION = "2.0.9-phase4.5";
 
     private static volatile boolean running = true;
 
     private static String readBatteryTelemetry() {
-        int level = -1;
-        int tempDeci = -1;
+        int level = -1, tempDeci = -1;
         try {
             java.lang.Process p = new ProcessBuilder("dumpsys", "battery").redirectErrorStream(true).start();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
@@ -40,9 +41,7 @@ public final class Server {
         try {
             java.lang.Process p = new ProcessBuilder(args).start();
             return p.waitFor() == 0;
-        } catch (Throwable t) {
-            return false;
-        }
+        } catch (Throwable t) { return false; }
     }
 
     private static String escapeJson(String s) {
@@ -50,7 +49,10 @@ public final class Server {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "");
     }
 
+    @SuppressWarnings("deprecation")
     public static void main(String[] args) {
+        try { Looper.prepareMainLooper(); } catch (Throwable ignored) {}
+
         final DisplayPowerService powerService = new DisplayPowerService();
         final PersianInputInjector inputInjector = new PersianInputInjector();
         final VirtualDisplayManager vdm = new VirtualDisplayManager();
@@ -95,6 +97,7 @@ public final class Server {
                                     ",\"mtk\":" + caps.isMediaTek +
                                     ",\"encoder\":\"" + escapeJson(caps.hwEncoderName) +
                                     "\",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
+                                    "\",\"captureErr\":\"" + escapeJson(streamer.getLastCaptureError()) +
                                     "\",\"screenW\":" + streamer.getScreenWidth() +
                                     ",\"screenH\":" + streamer.getScreenHeight() +
                                     ",\"panelOff\":" + powerService.isPanelOff() + "}";
@@ -105,6 +108,15 @@ public final class Server {
                                     ",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
                                     "\",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
                                     "\",\"power\":" + readBatteryTelemetry() + "}";
+                        } else if ("CLIP_GET_B64".equals(cmd)) {
+                            String txt = inputInjector.getAndroidClipboard();
+                            String b64 = Base64.encodeToString(txt.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                            reply = "{\"ok\":true,\"b64\":\"" + b64 + "\"}";
+                        } else if (cmd.startsWith("CLIP_SET_B64 ")) {
+                            byte[] raw = Base64.decode(cmd.substring(13).trim(), Base64.DEFAULT);
+                            String txt = new String(raw, StandardCharsets.UTF_8);
+                            boolean ok = inputInjector.setAndroidClipboard(txt);
+                            reply = "{\"ok\":" + ok + "}";
                         } else if (cmd.startsWith("INJECT_TEXT ")) {
                             String payload = cmd.substring(12);
                             boolean injected = inputInjector.injectUnicodeText(payload);

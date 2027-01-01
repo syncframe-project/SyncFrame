@@ -14,7 +14,7 @@ Window {
 
     signal closedRequested()
 
-    Component.onCompleted: appState.registerGlassWindow(win, true)
+    Component.onCompleted: appState.registerGlassWindow(win, true, true)
     onClosing: { webcamState.stopWebcam(); closedRequested(); }
 
     LuminaTheme { id: lumina }
@@ -89,6 +89,7 @@ Window {
                 LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: webcamState.cleanFeedMode; text: "OBS Clean"; onClicked: webcamState.cleanFeedMode = true }
             }
         }
-        MouseArea { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 14; height: 14; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
+        LuminaToastBanner { theme: lumina; bottomOffset: 54 }
+        MouseArea { z: 200; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 16; height: 16; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
     }
 }

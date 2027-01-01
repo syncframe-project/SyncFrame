@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 
 object ThemeBridge {
     val designMode = mutableStateOf("LiquidGlass")
+    val language = mutableStateOf("FA")
     val primaryColor = mutableStateOf(Color(0xFFF72585))
     val secondaryColor = mutableStateOf(Color(0xFF7209B7))
     val primaryHex = mutableStateOf("#F72585")
@@ -18,9 +19,7 @@ object ThemeBridge {
         return try {
             val clean = if (hex.startsWith("#")) hex else "#$hex"
             Color(AndroidColor.parseColor(clean))
-        } catch (_: Throwable) {
-            fallback
-        }
+        } catch (_: Throwable) { fallback }
     }
 
     fun load(context: Context) {
@@ -28,12 +27,15 @@ object ThemeBridge {
         val dm = sp.getString("designMode", "LiquidGlass") ?: "LiquidGlass"
         val p = sp.getString("primaryHex", "#F72585") ?: "#F72585"
         val s = sp.getString("secondaryHex", "#7209B7") ?: "#7209B7"
-        apply(context, dm, p, s, persist = false)
+        val lang = sp.getString("language", "FA") ?: "FA"
+        apply(context, dm, p, s, lang, persist = false)
     }
 
-    fun apply(context: Context, mode: String, pHex: String, sHex: String, persist: Boolean = true) {
+    fun apply(context: Context, mode: String, pHex: String, sHex: String, lang: String = language.value, persist: Boolean = true) {
         val normMode = if (mode.equals("Material3", ignoreCase = true)) "Material3" else "LiquidGlass"
+        val normLang = if (lang.equals("EN", ignoreCase = true)) "EN" else "FA"
         designMode.value = normMode
+        language.value = normLang
         primaryHex.value = pHex
         secondaryHex.value = sHex
         primaryColor.value = parseHex(pHex, Color(0xFFF72585))
@@ -41,6 +43,7 @@ object ThemeBridge {
         if (persist) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("designMode", normMode)
+                .putString("language", normLang)
                 .putString("primaryHex", pHex)
                 .putString("secondaryHex", sHex)
                 .apply()

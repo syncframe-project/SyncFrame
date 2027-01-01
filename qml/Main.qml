@@ -5,9 +5,9 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 476; height: 644
-    minimumWidth: 448; minimumHeight: 600
-    maximumWidth: 540; maximumHeight: 720
+    width: 438; height: 590
+    minimumWidth: 420; minimumHeight: 560
+    maximumWidth: 480; maximumHeight: 640
     visible: true
     color: "transparent"
     title: "SyncFrame 2.0"
@@ -31,12 +31,12 @@ Window {
     LuminaTheme { id: lumina }
     LuminaMotion { id: luminaMotion }
 
-    function openSettingsFromItem(tabIdx, anchorItem) {
+    function toggleSettingsFromItem(tabIdx, anchorItem) {
         if (anchorItem) {
             var pt = anchorItem.mapToItem(rootItem, anchorItem.width * 0.5, anchorItem.height);
-            settingsWin.openAtTab(tabIdx, win.x + pt.x, win.y + pt.y);
+            settingsWin.toggleAtTab(tabIdx, win.x + pt.x, win.y + pt.y);
         } else {
-            settingsWin.openAtTab(tabIdx, win.x + win.width * 0.5, win.y + 60);
+            settingsWin.toggleAtTab(tabIdx, win.x + win.width * 0.5, win.y + 60);
         }
     }
 
@@ -48,11 +48,11 @@ Window {
                 if (w) w.destroy();
                 win.show(); win.raise(); win.requestActivate();
             });
-            activeDexWin.openSettingsRequested.connect(function(t, sx, sy) { settingsWin.openAtTab(t, sx, sy); });
+            activeDexWin.toggleSettingsRequested.connect(function(t, sx, sy) { settingsWin.toggleAtTab(t, sx, sy); });
             activeDexWin.openMirrorRequested.connect(function() { launchMirrorWindow(false); });
             activeDexWin.openSyncHubRequested.connect(function() { launchSyncWindow(false); });
         }
-        activeDexWin.show();
+        activeDexWin.showFullScreen();
         activeDexWin.raise();
         activeDexWin.requestActivate();
         win.hide();
@@ -66,7 +66,7 @@ Window {
                 if (w) w.destroy();
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
-            activeMirrorWin.openConnectRequested.connect(function(sx, sy) { settingsWin.openAtTab(2, sx, sy); });
+            activeMirrorWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(2, sx, sy); });
         }
         activeMirrorWin.show();
         activeMirrorWin.raise();
@@ -82,7 +82,7 @@ Window {
                 if (w) w.destroy();
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
-            activeSyncWin.openConnectRequested.connect(function(sx, sy) { settingsWin.openAtTab(2, sx, sy); });
+            activeSyncWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(2, sx, sy); });
         }
         activeSyncWin.show();
         activeSyncWin.raise();
@@ -115,7 +115,6 @@ Window {
         }
     }
 
-    // Independent Compact Floating Acrylic / M3 Shell
     AcrylicShell {
         id: rootItem
         anchors.fill: parent
@@ -125,56 +124,75 @@ Window {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 16
-            spacing: 11
+            anchors.margins: 14
+            spacing: 10
 
-            // TOP BAR: Official SyncFrame Logo + Brand + Version + Language + Theme + Settings + Min/Close
             Item {
-                Layout.fillWidth: true; Layout.preferredHeight: 36
+                Layout.fillWidth: true; Layout.preferredHeight: 34
                 MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
 
                 RowLayout {
-                    anchors.fill: parent; spacing: 6
+                    anchors.fill: parent; spacing: 5
 
                     Image {
-                        Layout.preferredWidth: 32; Layout.preferredHeight: 32
-                        source: "qrc:/icons/logo.png"
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true; mipmap: true
+                        Layout.preferredWidth: 30; Layout.preferredHeight: 30
+                        source: "qrc:/icons/logo.png"; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
                     }
 
                     Row {
                         spacing: 6; Layout.fillWidth: true
-                        Text { text: "SyncFrame"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 16; font.weight: Font.Bold; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "SyncFrame"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 15; font.weight: Font.Bold; anchors.verticalCenter: parent.verticalCenter }
                         Rectangle {
-                            implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 18; radius: 9
+                            implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 17; radius: 9
                             color: lumina.primaryContainer; anchors.verticalCenter: parent.verticalCenter
-                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.8"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold }
+                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.9"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
                         }
                     }
 
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 38; text: appState.isRtl ? "FA" : "EN"; onClicked: appState.toggleLanguage() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: appState.isLiquidGlass ? "glass" : "m3"; active: appState.isLiquidGlass; onClicked: appState.toggleDesignMode() }
-                    LuminaButton { id: gearBtn; theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "settings"; onClicked: win.openSettingsFromItem(0, gearBtn) }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"; onClicked: win.showMinimized() }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: appState.quitApplication() }
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 34
+                        text: appState.isRtl ? "FA" : "EN"
+                        tipText: appState.isRtl ? "تغییر زبان به انگلیسی" : "Switch to Persian"
+                        onClicked: appState.toggleLanguage()
+                    }
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; iconOnly: true
+                        iconName: appState.isLiquidGlass ? "glass" : "m3"
+                        active: appState.isLiquidGlass
+                        tipText: appState.isLiquidGlass ? (appState.isRtl ? "تغییر به Material 3" : "Switch to Material 3") : (appState.isRtl ? "تغییر به Frosty Glass" : "Switch to Frosty Glass")
+                        onClicked: appState.toggleDesignMode()
+                    }
+                    LuminaButton {
+                        id: gearBtn; theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "settings"
+                        tipText: appState.isRtl ? "تنظیمات" : "Settings"
+                        onClicked: win.toggleSettingsFromItem(0, gearBtn)
+                    }
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"
+                        tipText: appState.isRtl ? "کوچک کردن" : "Minimize"
+                        onClicked: win.showMinimized()
+                    }
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true
+                        tipText: appState.isRtl ? "بستن برنامه" : "Quit SyncFrame"
+                        onClicked: appState.quitApplication()
+                    }
                 }
             }
 
-            // ROW 1: Connection Strip (IP/Port + Connect/Daemon + Disconnect Button + Guide!)
             StaggeredReveal {
                 motion: luminaMotion; active: win.uiReady; orderIndex: 1
-                Layout.fillWidth: true; Layout.preferredHeight: 84
+                Layout.fillWidth: true; Layout.preferredHeight: 78
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: lumina.isLiquidGlass ? 15 : 20
-                    color: lumina.isLiquidGlass ? Qt.rgba(0, 0, 0, 0.24) : lumina.m3SurfaceContainer
+                    radius: lumina.isLiquidGlass ? 14 : 20
+                    color: lumina.isLiquidGlass ? Qt.rgba(0, 0, 0, 0.22) : lumina.m3SurfaceContainer
                     border.width: 1
                     border.color: netState.isConnected ? Qt.rgba(0.06, 0.72, 0.50, 0.65) : (lumina.isLiquidGlass ? Qt.rgba(1, 1, 1, 0.14) : lumina.m3OutlineVariant)
 
                     ColumnLayout {
-                        anchors.fill: parent; anchors.margins: 9; spacing: 6
+                        anchors.fill: parent; anchors.margins: 8; spacing: 6
 
                         RowLayout {
                             Layout.fillWidth: true; spacing: 6
@@ -182,19 +200,24 @@ Window {
                             Text {
                                 text: netState.isConnected
                                     ? (netState.deviceModel + (netState.daemonBattery >= 0 ? (" • " + netState.daemonBattery + "%") : "") + (netState.companionOnline ? " • App" : ""))
-                                    : (appState.isRtl ? "اتصال بومی (آی‌پی یا کابل USB)" : "Native Connect (IP or USB)")
+                                    : (appState.isRtl ? "اتصال بومی (IP یا USB)" : "Native Connect (IP / USB)")
                                 color: netState.isConnected ? "#6EE7B7" : "#E2E8F0"
                                 font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: Font.Bold
                                 Layout.fillWidth: true; elide: Text.ElideRight
                             }
                             LuminaButton {
                                 visible: netState.isConnected
-                                theme: lumina; motion: luminaMotion; compact: true; danger: true; minWidthOverride: 56
-                                iconName: "disconnect"
-                                text: appState.isRtl ? "قطع" : "Disconnect"
+                                theme: lumina; motion: luminaMotion; compact: true; danger: true; minWidthOverride: 50
+                                iconName: "disconnect"; text: appState.isRtl ? "قطع" : "Cut"
+                                tipText: appState.isRtl ? "قطع اتصال گوشی" : "Disconnect phone"
                                 onClicked: netState.disconnectDevice()
                             }
-                            LuminaButton { id: guideBtn; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 52; text: appState.isRtl ? "راهنما" : "Guide"; onClicked: win.openSettingsFromItem(2, guideBtn) }
+                            LuminaButton {
+                                id: guideBtn; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 48
+                                text: appState.isRtl ? "راهنما" : "Guide"
+                                tipText: appState.isRtl ? "راهنمای اتصال و نصب اپ" : "Connection & App setup"
+                                onClicked: win.toggleSettingsFromItem(2, guideBtn)
+                            }
                         }
 
                         RowLayout {
@@ -203,17 +226,18 @@ Window {
                                 id: quickIp; Layout.fillWidth: true; LayoutMirroring.enabled: false
                                 placeholderText: "192.168.1.99"
                                 color: "#FFFFFF"; placeholderTextColor: "#7F8BA3"; font.family: "Consolas"; font.pixelSize: 11
-                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.34); border.width: 1; border.color: quickIp.activeFocus ? lumina.primary : Qt.rgba(1,1,1,0.14) }
+                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.32); border.width: 1; border.color: quickIp.activeFocus ? lumina.primary : Qt.rgba(1,1,1,0.14) }
                             }
                             TextField {
-                                id: quickPort; Layout.preferredWidth: 56; LayoutMirroring.enabled: false; text: "5555"
+                                id: quickPort; Layout.preferredWidth: 52; LayoutMirroring.enabled: false; text: "5555"
                                 color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 11
-                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.34); border.width: 1; border.color: Qt.rgba(1,1,1,0.14) }
+                                background: Rectangle { radius: 9; color: Qt.rgba(0,0,0,0.32); border.width: 1; border.color: Qt.rgba(1,1,1,0.14) }
                             }
                             LuminaButton {
                                 visible: netState.isConnected && netState.isUsbActive
                                 theme: lumina; motion: luminaMotion; compact: true; active: true
-                                text: "Wi-Fi"; onClicked: netState.enableWirelessFromUsb()
+                                text: "Wi-Fi"; tipText: appState.isRtl ? "انتقال یک‌کلیکی به بی‌سیم" : "Switch USB to Wireless 5555"
+                                onClicked: netState.enableWirelessFromUsb()
                             }
                             LuminaButton {
                                 id: connBtn; theme: lumina; motion: luminaMotion; compact: true; active: !netState.isConnected || !netState.daemonRunning
@@ -223,11 +247,11 @@ Window {
                                     if (!netState.isConnected) {
                                         if (quickIp.text.trim().length > 0) { var p = parseInt(quickPort.text); netState.connectWireless(quickIp.text, isNaN(p) ? 5555 : p); }
                                         else if (netState.usbDevices.length > 0) netState.connectUsb("");
-                                        else win.openSettingsFromItem(2, connBtn);
+                                        else win.toggleSettingsFromItem(2, connBtn);
                                     } else if (!netState.daemonRunning) {
                                         netState.deployAndStartDaemon();
                                     } else {
-                                        win.openSettingsFromItem(2, connBtn);
+                                        win.toggleSettingsFromItem(2, connBtn);
                                     }
                                 }
                             }
@@ -236,32 +260,29 @@ Window {
                 }
             }
 
-            // Graphics Mode Strip (High / Balanced / Low)
             SlidingPillToggle {
-                Layout.fillWidth: true; implicitHeight: 32
+                Layout.fillWidth: true; implicitHeight: 30
                 theme: lumina; motion: luminaMotion
                 options: appState.isRtl ? ["بالا", "متعادل", "کم‌مصرف"] : ["High", "Balanced", "Low"]
                 selectedIndex: appState.graphicsModeIndex
                 onSelected: function(idx) { appState.setGraphicsModeByIndex(idx); }
             }
 
-            // ROW 2: Full-Width Featured DeX Card (Custom Vector `dex` Icon!)
             StaggeredReveal {
                 motion: luminaMotion; active: win.uiReady; orderIndex: 2
-                Layout.fillWidth: true; Layout.preferredHeight: 92
+                Layout.fillWidth: true; Layout.preferredHeight: 84
                 LuminaCardButton {
                     anchors.fill: parent; theme: lumina; motion: luminaMotion
                     iconName: "dex"; featured: true; ready: true
                     titleText: appState.isRtl ? "محیط دسکتاپ DeX" : "DeX Workspace"
-                    subText: appState.isRtl ? "پنجره تمام‌صفحه، کریستال 4K و داینامیک بار" : "Fullscreen desktop, 4K Crystal & Dynamic Bar"
+                    subText: appState.isRtl ? "دسکتاپ تمام‌صفحه کریستال 4K و داینامیک بار" : "Fullscreen 4K Crystal desktop & Dynamic Bar"
                     badgeText: "LIVE"
                     onClicked: win.launchDexWindow()
                 }
             }
 
-            // ROW 3: Mirror + Webcam (Custom Vector Icons!)
             RowLayout {
-                Layout.fillWidth: true; Layout.preferredHeight: 96; spacing: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 80; spacing: 9
                 StaggeredReveal {
                     motion: luminaMotion; active: win.uiReady; orderIndex: 3
                     Layout.fillWidth: true; Layout.fillHeight: true
@@ -269,7 +290,7 @@ Window {
                         anchors.fill: parent; theme: lumina; motion: luminaMotion
                         iconName: "mirror"; ready: true; featured: false
                         titleText: appState.isRtl ? "آینه" : "Mirror"
-                        subText: appState.isRtl ? "H.265/AV1 + نوار کناری" : "H.265/AV1 + Side Dock"
+                        subText: appState.isRtl ? "H.265 + نوار کناری" : "H.265 + Side Dock"
                         badgeText: "LIVE"
                         onClicked: win.launchMirrorWindow(true)
                     }
@@ -288,9 +309,8 @@ Window {
                 }
             }
 
-            // ROW 4: Sync Hub + Audio Studio (Custom Vector Icons!)
             RowLayout {
-                Layout.fillWidth: true; Layout.preferredHeight: 96; spacing: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 80; spacing: 9
                 StaggeredReveal {
                     motion: luminaMotion; active: win.uiReady; orderIndex: 5
                     Layout.fillWidth: true; Layout.fillHeight: true
@@ -319,28 +339,27 @@ Window {
 
             Item { Layout.fillHeight: true }
 
-            // FOOTER: GitHub + Live Compact RAM + Pro Debug Button
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
-                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconName: "github"; text: "GitHub"; onClicked: netState.openGitHubRepository() }
+                LuminaButton {
+                    theme: lumina; motion: luminaMotion; compact: true; iconName: "github"; text: "GitHub"
+                    tipText: appState.isRtl ? "صفحه رسمی گیت‌هاب SyncFrame" : "Open SyncFrame GitHub"
+                    onClicked: netState.openGitHubRepository()
+                }
                 Item { Layout.fillWidth: true }
                 Text { LayoutMirroring.enabled: false; text: appState.ramUsageMb.toFixed(0) + " MB  •  " + appState.rhiBackend; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
-                LuminaButton { id: dbgBtn; theme: lumina; motion: luminaMotion; compact: true; iconName: "debug"; text: appState.isRtl ? "دیباگ" : "Debug"; onClicked: win.openSettingsFromItem(3, dbgBtn) }
+                LuminaButton {
+                    id: dbgBtn; theme: lumina; motion: luminaMotion; compact: true; iconName: "debug"
+                    text: appState.isRtl ? "دیباگ" : "Debug"
+                    tipText: appState.isRtl ? "کنسول دیباگ و گزارش خطاها" : "Diagnostics & ADB Shell Console"
+                    onClicked: win.toggleSettingsFromItem(3, dbgBtn)
+                }
             }
         }
 
-        // Elastic Status Toast Pill inside Launcher
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 54
-            width: Math.min(parent.width - 28, toastTxt.implicitWidth + 24); height: 32; radius: 16
-            color: Qt.rgba(0.05, 0.06, 0.10, 0.92); border.width: 1; border.color: lumina.primary
-            visible: opacity > 0.02; opacity: appState.statusToast.length > 0 ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 160 } }
-            Text { id: toastTxt; anchors.centerIn: parent; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: appState.statusToast; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 11 }
-        }
+        LuminaToastBanner { theme: lumina; bottomOffset: 50 }
     }
 
-    // INDEPENDENT TOP-LEVEL WINDOW FACTORIES (createObject(null) -> ZERO parenting bugs, ZERO crash on win.hide()!)
     SettingsWindow { id: settingsWin }
     Component { id: dexComp;    DexWindow {} }
     Component { id: mirrorComp; MirrorWindow {} }

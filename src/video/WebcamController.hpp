@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QString>
 #include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace syncframe::video {
 
@@ -53,22 +55,27 @@ signals:
     void toastRequested(const QString& msg);
 
 private:
+    void joinWorkerThread();
+    void restartIfActive();
     void pushLiveCameraControls();
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
     MirrorController* m_mirrorCtrl = nullptr;
+    std::mutex m_workerMutex;
+    std::thread m_worker;
+    std::atomic<uint64_t> m_sessionId{0};
     std::atomic<bool> m_active{false};
     std::atomic<bool> m_stopFlag{false};
     bool m_frontLens = false;
     bool m_torchOn = false;
-    bool m_mirrorFlip = false; // Default OFF so text/labels are never backwards!
+    bool m_mirrorFlip = false;
     double m_zoom = 1.0;
     int m_rotDeg = 0;
     int m_reqW = 1280, m_reqH = 720;
     int m_fps = 0;
     QString m_resLabel = QStringLiteral("720p • Camera2");
     bool m_cleanFeed = false;
-    QString m_statusText = QStringLiteral("Install & open SyncFrame Link 2.0 on phone for raw Camera2 H.265 Webcam");
+    QString m_statusText = QStringLiteral("Open SyncFrame Link 2.0 on phone & click Start for raw Camera2 H.265 Webcam");
 };
 
 } // namespace syncframe::video

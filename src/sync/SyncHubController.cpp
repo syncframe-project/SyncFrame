@@ -1,24 +1,35 @@
-#include <QDrag>
-#include <QMimeData>
 #include "SyncHubController.hpp"
 #include "../core/Win32GlassHelper.hpp"
 #include "../transport/CompanionClient.hpp"
 
 #include <QClipboard>
 #include <QDir>
+#include <QDrag>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QMimeData>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QVariantMap>
 #include <algorithm>
+#include <chrono>
 #include <thread>
 
 namespace syncframe::sync {
+
+namespace {
+QString formatSpeed(double bytesPerSec) {
+    if (bytesPerSec >= 1048576.0) return QStringLiteral("%1 MB/s").arg(bytesPerSec / 1048576.0, 0, 'f', 1);
+    if (bytesPerSec >= 1024.0)    return QStringLiteral("%1 KB/s").arg(bytesPerSec / 1024.0, 0, 'f', 0);
+    return QStringLiteral("%1 B/s").arg(static_cast<int>(bytesPerSec));
+}
+} // namespace
 
 SyncHubController::SyncHubController(syncframe::transport::ConnectivityController* netCtrl, QObject* parent)
     : QObject(parent), m_netCtrl(netCtrl) {
@@ -28,10 +39,80 @@ SyncHubController::SyncHubController(syncframe::transport::ConnectivityControlle
     inspectPcClipboard();
 }
 
+QString SyncHubController::downloadsOutDir() const {
+    QString dlDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    if (dlDir.isEmpty()) dlDir = QDir::homePath();
+    QString outDir = QDir(dlDir).filePath(QStringLiteral("SyncFrame"));
+    QDir().mkpath(outDir);
+    return outDir;
+}
+
 void SyncHubController::triggerAndroidMediaScan(const std::string& remotePath) {
     if (!m_netCtrl) return;
     std::string out, err;
     m_netCtrl->runShellSync("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d \"file://" + remotePath + "\" >/dev/null 2>&1", out, err);
+}
+
+void SyncHubController::updateTransferStats(int64_t bytesDone, int64_t totalBytes, double elapsedSec, const QString& label) {
+    double pct = std::clamp(static_cast<double>(bytesDone) / static_cast<double>(std::max<int64_t>(1, totalBytes)), 0.0, 1.0);
+    double bps = (elapsedSec > 0.02) ? (static_cast<double>(bytesDone) / elapsedSec) : 0.0;
+    QString spd = QStringLiteral("%1%  •  %2").arg(static_cast<int>(pct * 100.0)).arg(formatSpeed(bps));
+    QMetaObject::invokeMethod(this, [this, pct, spd, label]() {
+        m_transferProgress = pct;
+        m_transferSpeedText = spd;
+        if (!label.isEmpty()) m_transferStatus = label;
+        emit transferChanged();
+    }, Qt::QueuedConnection);
+}
+
+void SyncHubController::setSearchQuery(const QString& q) {
+    if (m_searchQuery == q) return;
+    m_searchQuery = q;
+    emit filesChanged();
+}
+
+QVariantList SyncHubController::filteredFileEntries() const {
+    QString needle = m_searchQuery.trimmed();
+    if (needle.isEmpty()) return m_fileEntries;
+    QVariantList out;
+    for (const QVariant& v : m_fileEntries) {
+        if (v.toMap().value(QStringLiteral("name")).toString().contains(needle, Qt::CaseInsensitive)) {
+            out.append(v);
+        }
+    }
+    return out;
+}
+
+bool SyncHubController::isPathSelected(const QString& fullPath) const {
+    return m_selectedPaths.contains(fullPath);
+}
+
+void SyncHubController::toggleSelectPath(const QString& fullPath) {
+    if (m_selectedPaths.contains(fullPath)) m_selectedPaths.removeAll(fullPath);
+    else m_selectedPaths.append(fullPath);
+    emit selectionChanged();
+}
+
+void SyncHubController::selectOnlyPath(const QString& fullPath) {
+    m_selectedPaths = QStringList{fullPath};
+    emit selectionChanged();
+}
+
+void SyncHubController::selectAllVisible() {
+    auto vis = filteredFileEntries();
+    if (m_selectedPaths.size() == vis.size() && !vis.isEmpty()) {
+        m_selectedPaths.clear();
+    } else {
+        m_selectedPaths.clear();
+        for (const QVariant& v : vis) m_selectedPaths.append(v.toMap().value(QStringLiteral("fullPath")).toString());
+    }
+    emit selectionChanged();
+}
+
+void SyncHubController::clearSelection() {
+    if (m_selectedPaths.isEmpty()) return;
+    m_selectedPaths.clear();
+    emit selectionChanged();
 }
 
 void SyncHubController::refreshSyncHubAll() {
@@ -74,13 +155,11 @@ void SyncHubController::listPhoneDirectory(const QString& path) {
         bool ok = false;
         QString errMsg;
 
-        // FAST PATH (Milliseconds, ZERO ADB lock!): Direct TCP to SyncFrame Link 2.0 Companion App!
         if (!ip.isEmpty()) {
             QJsonObject obj; QString cErr;
-            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_DIR ") + target, obj, cErr, 2200)) {
+            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_DIR ") + target, obj, cErr, 2500)) {
                 ok = true;
-                QJsonArray arr = obj.value(QStringLiteral("entries")).toArray();
-                for (const QJsonValue& val : arr) {
+                for (const QJsonValue& val : obj.value(QStringLiteral("entries")).toArray()) {
                     QJsonObject e = val.toObject();
                     bool isDir = e.value(QStringLiteral("isDir")).toBool(false);
                     int64_t sz = static_cast<int64_t>(e.value(QStringLiteral("size")).toDouble(0));
@@ -94,17 +173,13 @@ void SyncHubController::listPhoneDirectory(const QString& path) {
                                          : QStringLiteral("%1 KB").arg(std::max<int64_t>(1, sz / 1024))));
                     list.append(m);
                 }
-            } else {
-                errMsg = cErr;
-            }
+            } else { errMsg = cErr; }
         }
 
-        // FALLBACK PATH: Native ADB shell ls (when Companion App isn't open)
         if (!ok && hasAdb) {
             std::string out, err;
             ok = m_netCtrl->runShellSync("ls -la \"" + target.toStdString() + "\" 2>/dev/null", out, err);
-            auto parsed = ContinuityEngines::parseLsOutput(target.toStdString(), out);
-            for (const auto& e : parsed) {
+            for (const auto& e : ContinuityEngines::parseLsOutput(target.toStdString(), out)) {
                 QVariantMap m;
                 m.insert(QStringLiteral("name"), QString::fromStdString(e.name));
                 m.insert(QStringLiteral("fullPath"), QString::fromStdString(e.fullPath));
@@ -121,9 +196,11 @@ void SyncHubController::listPhoneDirectory(const QString& path) {
         QMetaObject::invokeMethod(this, [this, target, list, ok, errMsg]() {
             m_currentPath = target;
             m_fileEntries = list;
+            m_selectedPaths.clear();
             m_transferStatus = ok ? QStringLiteral("%1 items in %2").arg(list.size()).arg(target)
                                   : QStringLiteral("Browse failed: %1").arg(errMsg);
             emit filesChanged();
+            emit selectionChanged();
             emit transferChanged();
         }, Qt::QueuedConnection);
     }).detach();
@@ -138,247 +215,320 @@ void SyncHubController::navigateUp() {
     listPhoneDirectory((idx > 0) ? m_currentPath.left(idx) : QStringLiteral("/sdcard"));
 }
 
-void SyncHubController::downloadPhoneFile(const QString& remotePath, const QString& fileName) {
+bool SyncHubController::pullRemoteRecursive(const QString& ip, bool hasAdb,
+                                            const QString& remotePath, const QString& name, bool isDir,
+                                            const QString& localParentDir, QString& outLocalPath, QString& outErr) {
+    if (!isDir) {
+        auto t0 = std::chrono::steady_clock::now();
+        bool ok = false;
+        if (!ip.isEmpty()) {
+            ok = syncframe::transport::CompanionClient::pullBinaryToFile(
+                ip, QStringLiteral("PULL_FILE ") + remotePath, localParentDir, outLocalPath,
+                [this, t0, name](int64_t done, int64_t total) {
+                    double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                    updateTransferStats(done, total, sec, QStringLiteral("Downloading %1").arg(name));
+                }, outErr);
+        }
+        if (!ok && hasAdb) {
+            std::vector<uint8_t> bytes; std::string err;
+            if (m_netCtrl->pullBytesSync(remotePath.toStdString(), bytes, err)) {
+                QDir().mkpath(localParentDir);
+                outLocalPath = QDir(localParentDir).filePath(name);
+                QFile f(outLocalPath);
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+                    double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                    updateTransferStats(static_cast<int64_t>(bytes.size()), static_cast<int64_t>(bytes.size()), sec, QStringLiteral("Downloaded %1").arg(name));
+                    ok = true;
+                }
+            } else outErr = QString::fromStdString(err);
+        }
+        return ok;
+    }
+
+    QString localFolder = QDir(localParentDir).filePath(name);
+    QDir().mkpath(localFolder);
+    outLocalPath = localFolder;
+
+    QVariantList children;
+    if (!ip.isEmpty()) {
+        QJsonObject obj; QString cErr;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_DIR ") + remotePath, obj, cErr, 2500)) {
+            for (const QJsonValue& val : obj.value(QStringLiteral("entries")).toArray()) {
+                QJsonObject e = val.toObject();
+                QVariantMap m;
+                m.insert(QStringLiteral("name"), e.value(QStringLiteral("name")).toString());
+                m.insert(QStringLiteral("fullPath"), e.value(QStringLiteral("fullPath")).toString());
+                m.insert(QStringLiteral("isDir"), e.value(QStringLiteral("isDir")).toBool(false));
+                children.append(m);
+            }
+        }
+    }
+    if (children.isEmpty() && hasAdb) {
+        std::string out, err;
+        if (m_netCtrl->runShellSync("ls -la \"" + remotePath.toStdString() + "\" 2>/dev/null", out, err)) {
+            for (const auto& e : ContinuityEngines::parseLsOutput(remotePath.toStdString(), out)) {
+                QVariantMap m;
+                m.insert(QStringLiteral("name"), QString::fromStdString(e.name));
+                m.insert(QStringLiteral("fullPath"), QString::fromStdString(e.fullPath));
+                m.insert(QStringLiteral("isDir"), e.isDirectory);
+                children.append(m);
+            }
+        }
+    }
+
+    for (const QVariant& cv : children) {
+        auto cm = cv.toMap();
+        QString dummyOut, cErr;
+        pullRemoteRecursive(ip, hasAdb,
+                            cm.value(QStringLiteral("fullPath")).toString(),
+                            cm.value(QStringLiteral("name")).toString(),
+                            cm.value(QStringLiteral("isDir")).toBool(),
+                            localFolder, dummyOut, cErr);
+    }
+    return true;
+}
+
+void SyncHubController::downloadSelected() {
+    if (m_selectedPaths.isEmpty()) { emit toastRequested(QStringLiteral("Select one or more files/folders first")); return; }
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
     if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
 
-    m_transferring = true; m_transferProgress = 0.05;
-    m_transferStatus = QStringLiteral("Downloading %1...").arg(fileName);
+    QVariantList targets;
+    for (const QVariant& v : m_fileEntries) {
+        auto m = v.toMap();
+        if (m_selectedPaths.contains(m.value(QStringLiteral("fullPath")).toString())) targets.append(m);
+    }
+    if (targets.isEmpty()) return;
+
+    QString outDir = downloadsOutDir();
+    m_transferring = true; m_transferProgress = 0.0; m_transferSpeedText = QStringLiteral("0%");
+    m_transferStatus = QStringLiteral("Downloading %1 item(s)...").arg(targets.size());
     emit transferChanged();
 
-    std::thread([this, ip, hasAdb, remotePath, fileName]() {
-        QString dlDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-        if (dlDir.isEmpty()) dlDir = QDir::homePath();
-        QString outDir = QDir(dlDir).filePath(QStringLiteral("SyncFrame"));
-        QDir().mkpath(outDir);
-
-        QString savedPath, errMsg;
-        bool ok = false;
-
-        if (!ip.isEmpty()) {
-            ok = syncframe::transport::CompanionClient::pullBinaryToFile(
-                ip, QStringLiteral("PULL_FILE ") + remotePath, outDir, savedPath,
-                [this](int64_t r, int64_t t) {
-                    double pct = std::clamp(static_cast<double>(r) / std::max<int64_t>(1, t), 0.0, 1.0);
-                    QMetaObject::invokeMethod(this, [this, pct]() { m_transferProgress = pct; emit transferChanged(); }, Qt::QueuedConnection);
-                }, errMsg);
+    std::thread([this, ip, hasAdb, targets, outDir]() {
+        int okCount = 0;
+        QString lastErr;
+        for (const QVariant& v : targets) {
+            auto m = v.toMap();
+            QString localOut, err;
+            if (pullRemoteRecursive(ip, hasAdb,
+                                    m.value(QStringLiteral("fullPath")).toString(),
+                                    m.value(QStringLiteral("name")).toString(),
+                                    m.value(QStringLiteral("isDir")).toBool(),
+                                    outDir, localOut, err)) {
+                ++okCount;
+            } else { lastErr = err; }
         }
-
-        if (!ok && hasAdb) {
-            std::vector<uint8_t> bytes; std::string err;
-            if (m_netCtrl->pullBytesSync(remotePath.toStdString(), bytes, err)) {
-                savedPath = QDir(outDir).filePath(fileName);
-                QFile f(savedPath);
-                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
-                    ok = true;
-                }
-            } else errMsg = QString::fromStdString(err);
-        }
-
-        QMetaObject::invokeMethod(this, [this, ok, savedPath, fileName, errMsg]() {
-            m_transferring = false; m_transferProgress = ok ? 1.0 : 0.0;
-            m_transferStatus = ok ? QStringLiteral("Saved to %1").arg(savedPath) : QStringLiteral("Download failed: %1").arg(errMsg);
+        QMetaObject::invokeMethod(this, [this, okCount, total = targets.size(), outDir, lastErr]() {
+            m_transferring = false;
+            m_transferProgress = (okCount == total) ? 1.0 : 0.0;
+            m_transferSpeedText.clear();
+            m_transferStatus = (okCount > 0)
+                ? QStringLiteral("Downloaded %1/%2 item(s) -> %3").arg(okCount).arg(total).arg(outDir)
+                : QStringLiteral("Download failed: %1").arg(lastErr);
             emit transferChanged();
-            emit toastRequested(ok ? QStringLiteral("Downloaded %1 -> Downloads/SyncFrame").arg(fileName) : m_transferStatus);
+            emit toastRequested(m_transferStatus);
         }, Qt::QueuedConnection);
     }).detach();
 }
 
-void SyncHubController::startDragOutPhoneFile(const QString& remotePath, const QString& fileName) {
+void SyncHubController::deleteSelected() {
+    if (m_selectedPaths.isEmpty()) { emit toastRequested(QStringLiteral("Select item(s) to delete")); return; }
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
     if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
 
-    QString tmpDir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("SyncFrame_DragOut"));
-    QDir().mkpath(tmpDir);
-    QString localFile = QDir(tmpDir).filePath(fileName);
-
-    // Pull file cleanly to local temp cache, then initiate real native OS QDrag with file URL!
-    QString savedPath, errMsg;
-    bool ok = false;
-    if (!ip.isEmpty()) {
-        ok = syncframe::transport::CompanionClient::pullBinaryToFile(
-            ip, QStringLiteral("PULL_FILE ") + remotePath, tmpDir, savedPath, nullptr, errMsg);
-    }
-    if (!ok && hasAdb) {
-        std::vector<uint8_t> bytes; std::string err;
-        if (m_netCtrl->pullBytesSync(remotePath.toStdString(), bytes, err)) {
-            savedPath = localFile;
-            QFile f(savedPath);
-            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
-                ok = true;
+    QStringList paths = m_selectedPaths;
+    std::thread([this, ip, hasAdb, paths]() {
+        int deleted = 0;
+        for (const QString& p : paths) {
+            bool ok = false;
+            if (!ip.isEmpty()) {
+                QJsonObject obj; QString err;
+                ok = syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("DELETE ") + p, obj, err, 2500);
             }
-        } else errMsg = QString::fromStdString(err);
-    }
-
-    if (!ok || savedPath.isEmpty()) {
-        emit toastRequested(QStringLiteral("Drag-out pull failed: %1").arg(errMsg));
-        return;
-    }
-
-    auto* drag = new QDrag(this);
-    auto* mime = new QMimeData();
-    mime->setUrls({QUrl::fromLocalFile(savedPath)});
-    drag->setMimeData(mime);
-    drag->exec(Qt::CopyAction);
+            if (!ok && hasAdb) {
+                std::string out, err;
+                ok = m_netCtrl->runShellSync("rm -rf \"" + p.toStdString() + "\"", out, err);
+            }
+            if (ok) ++deleted;
+        }
+        QMetaObject::invokeMethod(this, [this, deleted]() {
+            emit toastRequested(QStringLiteral("Deleted %1 item(s) from phone").arg(deleted));
+            listPhoneDirectory(m_currentPath);
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
-void SyncHubController::uploadFileToCurrentDir() {
-    QString localPath = syncframe::core::Win32GlassHelper::openAnyFileDialog(m_window);
-    if (!localPath.isEmpty()) uploadLocalFilePath(localPath);
-}
-
-void SyncHubController::uploadLocalFilePath(const QString& localPath) {
+void SyncHubController::createNewFolder(const QString& folderName) {
+    QString clean = folderName.trimmed();
+    clean.replace('/', '_');
+    if (clean.isEmpty()) { emit toastRequested(QStringLiteral("Enter a folder name")); return; }
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
     if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
 
-    QFileInfo fi(localPath);
-    if (!fi.exists() || !fi.isFile()) return;
-
-    QString remoteDest = m_currentPath + (m_currentPath.endsWith('/') ? QString() : QStringLiteral("/")) + fi.fileName();
-    m_transferring = true; m_transferProgress = 0.0;
-    m_transferStatus = QStringLiteral("Uploading %1...").arg(fi.fileName());
-    emit transferChanged();
-
-    std::thread([this, ip, hasAdb, localPath, remoteDest, name = fi.fileName()]() {
+    QString dest = m_currentPath + (m_currentPath.endsWith('/') ? QString() : QStringLiteral("/")) + clean;
+    std::thread([this, ip, hasAdb, dest, clean]() {
         bool ok = false;
-        QString errMsg;
-        auto prog = [this](int64_t s, int64_t t) {
-            double pct = std::clamp(static_cast<double>(s) / std::max<int64_t>(1, t), 0.0, 1.0);
-            QMetaObject::invokeMethod(this, [this, pct]() { m_transferProgress = pct; emit transferChanged(); }, Qt::QueuedConnection);
-        };
-
         if (!ip.isEmpty()) {
-            ok = syncframe::transport::CompanionClient::pushFileStream(ip, localPath, remoteDest, prog, errMsg);
+            QJsonObject obj; QString err;
+            ok = syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("MKDIR ") + dest, obj, err, 2000);
         }
         if (!ok && hasAdb) {
-            std::string err;
-            ok = m_netCtrl->pushFileStreamSync(localPath.toUtf8().toStdString(), remoteDest.toUtf8().toStdString(), prog, err);
-            if (ok) triggerAndroidMediaScan(remoteDest.toUtf8().toStdString());
-            else errMsg = QString::fromStdString(err);
+            std::string out, err;
+            ok = m_netCtrl->runShellSync("mkdir -p \"" + dest.toStdString() + "\"", out, err);
         }
-
-        QMetaObject::invokeMethod(this, [this, ok, name, errMsg]() {
-            m_transferring = false; m_transferProgress = ok ? 1.0 : 0.0;
-            m_transferStatus = ok ? QStringLiteral("Uploaded %1 (Gallery updated)").arg(name) : QStringLiteral("Upload failed: %1").arg(errMsg);
-            emit transferChanged();
-            emit toastRequested(m_transferStatus);
+        QMetaObject::invokeMethod(this, [this, ok, clean]() {
+            emit toastRequested(ok ? QStringLiteral("Created folder: %1").arg(clean) : QStringLiteral("Failed to create folder"));
             if (ok) listPhoneDirectory(m_currentPath);
         }, Qt::QueuedConnection);
     }).detach();
 }
 
-void SyncHubController::addFileToSuperHub() {
+void SyncHubController::openDownloadsFolder() {
+    syncframe::core::Win32GlassHelper::openLocalFolder(downloadsOutDir());
+}
+
+void SyncHubController::uploadFileToCurrentDir() {
     QString localPath = syncframe::core::Win32GlassHelper::openAnyFileDialog(m_window);
-    if (!localPath.isEmpty()) addDroppedUrls(QStringList{QUrl::fromLocalFile(localPath).toString()}, false);
+    if (!localPath.isEmpty()) uploadDroppedUrls(QStringList{QUrl::fromLocalFile(localPath).toString()});
 }
 
-void SyncHubController::addDroppedUrls(const QStringList& urlStrings, bool directUploadToCurrentDir) {
-    int added = 0;
-    for (const QString& raw : urlStrings) {
-        QUrl u(raw);
-        QString localPath = u.isLocalFile() ? u.toLocalFile() : raw;
-        QFileInfo fi(localPath);
-        if (!fi.exists() || !fi.isFile()) continue;
-
-        if (directUploadToCurrentDir) {
-            uploadLocalFilePath(localPath);
-            ++added;
-        } else {
-            QVariantMap m;
-            m.insert(QStringLiteral("kind"), QStringLiteral("file"));
-            m.insert(QStringLiteral("title"), fi.fileName());
-            m.insert(QStringLiteral("payload"), localPath);
-            m.insert(QStringLiteral("sizeText"), fi.size() >= 1048576
-                ? QStringLiteral("%1 MB").arg(fi.size() / 1048576.0, 0, 'f', 1)
-                : QStringLiteral("%1 KB").arg(std::max<qint64>(1, fi.size() / 1024)));
-            m_superHubItems.append(m);
-            ++added;
-        }
-    }
-    if (added > 0 && !directUploadToCurrentDir) {
-        emit superHubChanged();
-        emit toastRequested(QStringLiteral("Added %1 dropped file(s) to SuperHub").arg(added));
-    }
-}
-
-void SyncHubController::addClipboardTextToSuperHub() {
-    QString txt = QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text().trimmed() : QString();
-    if (txt.isEmpty()) { emit toastRequested(QStringLiteral("PC Clipboard is empty")); return; }
-    QVariantMap m;
-    m.insert(QStringLiteral("kind"), QStringLiteral("text"));
-    m.insert(QStringLiteral("title"), txt.left(42));
-    m.insert(QStringLiteral("payload"), txt);
-    m.insert(QStringLiteral("sizeText"), QStringLiteral("%1 chars").arg(txt.size()));
-    m_superHubItems.append(m);
-    emit superHubChanged();
-}
-
-void SyncHubController::removeSuperHubItem(int index) {
-    if (index < 0 || index >= m_superHubItems.size()) return;
-    m_superHubItems.removeAt(index);
-    emit superHubChanged();
-}
-
-void SyncHubController::clearSuperHub() { m_superHubItems.clear(); emit superHubChanged(); }
-
-void SyncHubController::sendSuperHubToPhone() {
+void SyncHubController::uploadDroppedUrls(const QStringList& urlStrings) {
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
     if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
-    if (m_superHubItems.isEmpty()) { emit toastRequested(QStringLiteral("SuperHub tray is empty")); return; }
 
-    QVariantList copy = m_superHubItems;
-    m_transferring = true; m_transferProgress = 0.0;
-    m_transferStatus = QStringLiteral("Streaming %1 item(s)...").arg(copy.size());
+    struct UploadJob { QString localFile; QString remoteDest; QString label; };
+    QList<UploadJob> jobs;
+
+    std::function<void(const QString&, const QString&)> collectLocal = [&](const QString& localPath, const QString& remoteBase) {
+        QFileInfo fi(localPath);
+        if (!fi.exists()) return;
+        QString dest = remoteBase + (remoteBase.endsWith('/') ? QString() : QStringLiteral("/")) + fi.fileName();
+        if (fi.isFile()) {
+            jobs.append(UploadJob{fi.absoluteFilePath(), dest, fi.fileName()});
+        } else if (fi.isDir()) {
+            QDir d(localPath);
+            for (const QFileInfo& child : d.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot)) {
+                collectLocal(child.absoluteFilePath(), dest);
+            }
+        }
+    };
+
+    for (const QString& raw : urlStrings) {
+        QUrl u(raw);
+        collectLocal(u.isLocalFile() ? u.toLocalFile() : raw, m_currentPath);
+    }
+    if (jobs.isEmpty()) return;
+
+    m_transferring = true; m_transferProgress = 0.0; m_transferSpeedText = QStringLiteral("0%");
+    m_transferStatus = QStringLiteral("Uploading %1 file(s)...").arg(jobs.size());
     emit transferChanged();
 
-    std::thread([this, ip, hasAdb, copy]() {
+    std::thread([this, ip, hasAdb, jobs]() {
         int sentCount = 0;
-        QVariantList remainingFailed;
-        for (int i = 0; i < copy.size(); ++i) {
-            auto m = copy[i].toMap();
-            QString kind = m.value(QStringLiteral("kind")).toString();
-            QString payload = m.value(QStringLiteral("payload")).toString();
-            bool itemOk = false;
-            QString destPath;
-
-            if (kind == QStringLiteral("file")) {
-                destPath = QStringLiteral("/sdcard/Download/SyncFrame_SuperHub/%1").arg(m.value(QStringLiteral("title")).toString());
-                QString cErr;
-                auto prog = [this, i, n = copy.size()](int64_t s, int64_t t) {
-                    double frac = (static_cast<double>(i) + std::clamp(static_cast<double>(s) / std::max<int64_t>(1, t), 0.0, 1.0)) / std::max(1, static_cast<int>(n));
-                    QMetaObject::invokeMethod(this, [this, frac]() { m_transferProgress = frac; emit transferChanged(); }, Qt::QueuedConnection);
-                };
-                if (!ip.isEmpty()) itemOk = syncframe::transport::CompanionClient::pushFileStream(ip, payload, destPath, prog, cErr);
-                if (!itemOk && hasAdb) {
-                    std::string err;
-                    itemOk = m_netCtrl->pushFileStreamSync(payload.toUtf8().toStdString(), destPath.toUtf8().toStdString(), prog, err);
-                    if (itemOk) triggerAndroidMediaScan(destPath.toUtf8().toStdString());
-                }
-            } else if (kind == QStringLiteral("text") && hasAdb) {
-                QByteArray utf = payload.toUtf8();
-                std::vector<uint8_t> bytes(reinterpret_cast<const uint8_t*>(utf.constData()), reinterpret_cast<const uint8_t*>(utf.constData()) + utf.size());
-                std::string err;
-                itemOk = m_netCtrl->pushBytesSync(bytes, QStringLiteral("/sdcard/Download/SyncFrame_SuperHub/note_%1.txt").arg(i + 1).toStdString(), err);
+        QString lastErr;
+        for (const auto& j : jobs) {
+            auto t0 = std::chrono::steady_clock::now();
+            bool ok = false;
+            QString cErr;
+            auto prog = [this, t0, lbl = j.label](int64_t s, int64_t t) {
+                double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                updateTransferStats(s, t, sec, QStringLiteral("Uploading %1").arg(lbl));
+            };
+            if (!ip.isEmpty()) {
+                ok = syncframe::transport::CompanionClient::pushFileStream(ip, j.localFile, j.remoteDest, prog, cErr);
             }
-            if (itemOk) ++sentCount; else remainingFailed.append(m);
+            if (!ok && hasAdb) {
+                std::string shOut, shErr, err;
+                QString parentDir = j.remoteDest.left(j.remoteDest.lastIndexOf('/'));
+                m_netCtrl->runShellSync("mkdir -p \"" + parentDir.toStdString() + "\"", shOut, shErr);
+                ok = m_netCtrl->pushFileStreamSync(j.localFile.toUtf8().toStdString(), j.remoteDest.toUtf8().toStdString(), prog, err);
+                if (ok) triggerAndroidMediaScan(j.remoteDest.toUtf8().toStdString());
+                else cErr = QString::fromStdString(err);
+            }
+            if (ok) ++sentCount; else lastErr = cErr;
         }
-
-        QMetaObject::invokeMethod(this, [this, sentCount, remainingFailed]() {
-            m_transferring = false; m_transferProgress = remainingFailed.isEmpty() ? 1.0 : 0.0;
-            m_superHubItems = remainingFailed; emit superHubChanged();
-            m_transferStatus = remainingFailed.isEmpty()
-                ? QStringLiteral("Sent %1 item(s) to SyncFrame_SuperHub").arg(sentCount)
-                : QStringLiteral("Sent %1, %2 failed (kept in tray)").arg(sentCount).arg(remainingFailed.size());
+        QMetaObject::invokeMethod(this, [this, sentCount, total = jobs.size(), lastErr]() {
+            m_transferring = false; m_transferProgress = (sentCount == total) ? 1.0 : 0.0;
+            m_transferSpeedText.clear();
+            m_transferStatus = (sentCount > 0)
+                ? QStringLiteral("Uploaded %1/%2 file(s)").arg(sentCount).arg(total)
+                : QStringLiteral("Upload failed: %1").arg(lastErr);
             emit transferChanged();
             emit toastRequested(m_transferStatus);
+            if (sentCount > 0) listPhoneDirectory(m_currentPath);
         }, Qt::QueuedConnection);
     }).detach();
+}
+
+void SyncHubController::startDragOutItem(const QString& fullPath, const QString& name, bool isDir) {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
+    if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
+
+    QVariantList targets;
+    if (m_selectedPaths.contains(fullPath) && m_selectedPaths.size() > 1) {
+        for (const QVariant& v : m_fileEntries) {
+            auto m = v.toMap();
+            if (m_selectedPaths.contains(m.value(QStringLiteral("fullPath")).toString())) targets.append(m);
+        }
+    } else {
+        QVariantMap single;
+        single.insert(QStringLiteral("fullPath"), fullPath);
+        single.insert(QStringLiteral("name"), name);
+        single.insert(QStringLiteral("isDir"), isDir);
+        targets.append(single);
+    }
+
+    QString tmpDir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("SyncFrame_DragOut"));
+    QDir().mkpath(tmpDir);
+
+    m_transferring = true; m_transferProgress = 0.0; m_transferSpeedText = QStringLiteral("0%");
+    m_transferStatus = QStringLiteral("Preparing %1 item(s) for Windows drop...").arg(targets.size());
+    emit transferChanged();
+
+    QList<QUrl> readyUrls;
+    QString lastErr;
+    QEventLoop waitLoop;
+
+    std::thread worker([&]() {
+        for (const QVariant& v : targets) {
+            auto m = v.toMap();
+            QString localPath, err;
+            if (pullRemoteRecursive(ip, hasAdb,
+                                    m.value(QStringLiteral("fullPath")).toString(),
+                                    m.value(QStringLiteral("name")).toString(),
+                                    m.value(QStringLiteral("isDir")).toBool(),
+                                    tmpDir, localPath, err)) {
+                readyUrls.append(QUrl::fromLocalFile(localPath));
+            } else { lastErr = err; }
+        }
+        QMetaObject::invokeMethod(&waitLoop, &QEventLoop::quit, Qt::QueuedConnection);
+    });
+    waitLoop.exec();
+    if (worker.joinable()) worker.join();
+
+    m_transferring = false; m_transferSpeedText.clear();
+    emit transferChanged();
+
+    if (readyUrls.isEmpty()) {
+        emit toastRequested(QStringLiteral("Drag-out failed: %1").arg(lastErr));
+        return;
+    }
+
+    auto* drag = new QDrag(this);
+    auto* mime = new QMimeData();
+    mime->setUrls(readyUrls);
+    drag->setMimeData(mime);
+    Qt::DropAction act = drag->exec(Qt::CopyAction);
+    if (act != Qt::IgnoreAction) {
+        emit toastRequested(QStringLiteral("Transferred %1 item(s) to Windows!").arg(readyUrls.size()));
+    }
 }
 
 void SyncHubController::inspectPcClipboard() {
@@ -400,40 +550,71 @@ void SyncHubController::inspectPcClipboard() {
 }
 
 void SyncHubController::pushPcClipboardToPhone() {
-    QString txt = QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text().trimmed() : QString();
+    QString txt = QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text() : QString();
     if (txt.isEmpty()) { emit toastRequested(QStringLiteral("PC Clipboard is empty")); return; }
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
-    if (!ip.isEmpty()) {
-        std::thread([this, ip, txt]() {
-            QJsonObject obj; QString err;
-            bool ok = syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("CLIP_SET ") + txt, obj, err, 2000);
-            QMetaObject::invokeMethod(this, [this, ok, txt]() {
-                if (ok) emit toastRequested(QStringLiteral("Clipboard pushed to phone!"));
-                else if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->testPersianInjection(txt);
-                else emit toastRequested(QStringLiteral("Open SyncFrame Link 2.0 or start Daemon"));
-            }, Qt::QueuedConnection);
-        }).detach();
-    } else if (m_netCtrl && m_netCtrl->daemonRunning()) {
-        m_netCtrl->testPersianInjection(txt);
-    } else {
-        emit toastRequested(QStringLiteral("Connect phone first"));
-    }
+    bool hasDaemon = m_netCtrl && m_netCtrl->daemonRunning();
+    if (ip.isEmpty() && !hasDaemon) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
+
+    QString b64 = QString::fromLatin1(txt.toUtf8().toBase64());
+    std::thread([this, ip, hasDaemon, b64]() {
+        bool ok = false;
+        QString errMsg;
+        if (hasDaemon) {
+            std::string rep, err;
+            if (m_netCtrl->sendDaemonRequestSync("CLIP_SET_B64 " + b64.toStdString(), rep, err) &&
+                rep.find("\"ok\":true") != std::string::npos) {
+                ok = true;
+            } else { errMsg = QString::fromStdString(err); }
+        }
+        if (!ok && !ip.isEmpty()) {
+            QJsonObject obj; QString cErr;
+            ok = syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("CLIP_SET_B64 ") + b64, obj, cErr, 2000);
+            if (!ok) errMsg = cErr;
+        }
+        QMetaObject::invokeMethod(this, [this, ok, errMsg]() {
+            emit toastRequested(ok ? QStringLiteral("Clipboard sent to phone!") : QStringLiteral("Push clipboard failed: %1").arg(errMsg));
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 void SyncHubController::pullPhoneClipboard() {
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
-    if (ip.isEmpty()) { emit toastRequested(QStringLiteral("Connect phone & open SyncFrame Link 2.0")); return; }
-    std::thread([this, ip]() {
-        QJsonObject obj; QString err;
-        bool ok = syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("CLIP_GET"), obj, err, 2000);
-        QString pulled = ok ? obj.value(QStringLiteral("text")).toString() : QString();
-        QMetaObject::invokeMethod(this, [this, ok, pulled, err]() {
+    bool hasDaemon = m_netCtrl && m_netCtrl->daemonRunning();
+    if (ip.isEmpty() && !hasDaemon) { emit toastRequested(QStringLiteral("Connect phone & start Daemon first")); return; }
+
+    std::thread([this, ip, hasDaemon]() {
+        QString pulled;
+        bool ok = false;
+        QString errMsg;
+
+        if (hasDaemon) {
+            std::string rep, err;
+            if (m_netCtrl->sendDaemonRequestSync("CLIP_GET_B64", rep, err)) {
+                QJsonObject obj = QJsonDocument::fromJson(QByteArray::fromStdString(rep)).object();
+                if (obj.value(QStringLiteral("ok")).toBool(false)) {
+                    QByteArray raw = QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1());
+                    pulled = QString::fromUtf8(raw);
+                    ok = true;
+                }
+            } else { errMsg = QString::fromStdString(err); }
+        }
+        if ((!ok || pulled.isEmpty()) && !ip.isEmpty()) {
+            QJsonObject obj; QString cErr;
+            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("CLIP_GET_B64"), obj, cErr, 2000)) {
+                QByteArray raw = QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1());
+                QString cTxt = QString::fromUtf8(raw);
+                if (!cTxt.isEmpty()) { pulled = cTxt; ok = true; }
+            }
+        }
+
+        QMetaObject::invokeMethod(this, [this, ok, pulled, errMsg]() {
             if (ok && !pulled.isEmpty()) {
                 if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(pulled);
                 inspectPcClipboard();
-                emit toastRequested(QStringLiteral("Pulled phone clipboard to PC!"));
+                emit toastRequested(QStringLiteral("Phone clipboard copied to PC!"));
             } else {
-                emit toastRequested(ok ? QStringLiteral("Phone clipboard is empty") : QStringLiteral("Open SyncFrame Link 2.0 on phone (%1)").arg(err));
+                emit toastRequested(ok ? QStringLiteral("Phone clipboard is empty") : QStringLiteral("Pull clipboard failed: %1").arg(errMsg));
             }
         }, Qt::QueuedConnection);
     }).detach();
@@ -444,6 +625,8 @@ void SyncHubController::pullLatestScreenshot() {
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
     if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
 
+    emit toastRequested(QStringLiteral("Fetching latest phone screenshot..."));
+
     std::thread([this, ip, hasAdb]() {
         QString picDir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
         if (picDir.isEmpty()) picDir = QDir::homePath();
@@ -452,29 +635,42 @@ void SyncHubController::pullLatestScreenshot() {
 
         QString savedPath, errMsg;
         bool ok = false;
+
         if (!ip.isEmpty()) {
             ok = syncframe::transport::CompanionClient::pullBinaryToFile(ip, QStringLiteral("LATEST_SCREENSHOT"), outDir, savedPath, nullptr, errMsg);
         }
         if (!ok && hasAdb) {
-            // Fallback: capture live screencap over native ADB
-            std::string shOut, shErr;
-            if (m_netCtrl->runShellSync("screencap -p /data/local/tmp/sf_shot.png", shOut, shErr)) {
-                std::vector<uint8_t> bytes;
-                if (m_netCtrl->pullBytesSync("/data/local/tmp/sf_shot.png", bytes, shErr)) {
-                    savedPath = QDir(outDir).filePath(QStringLiteral("phone_screenshot.png"));
+            std::string lsOut, shErr;
+            m_netCtrl->runShellSync("ls -t /sdcard/Pictures/Screenshots/* /sdcard/DCIM/Screenshots/* 2>/dev/null | head -n 1", lsOut, shErr);
+            QString newestRemote = QString::fromStdString(lsOut).trimmed();
+            std::vector<uint8_t> bytes;
+            if (!newestRemote.isEmpty() && m_netCtrl->pullBytesSync(newestRemote.toStdString(), bytes, shErr)) {
+                savedPath = QDir(outDir).filePath(QFileInfo(newestRemote).fileName());
+                QFile f(savedPath);
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+                    ok = true;
+                }
+            }
+            if (!ok) {
+                std::string capOut;
+                if (m_netCtrl->runShellSync("screencap -p /data/local/tmp/sf_shot.png", capOut, shErr) &&
+                    m_netCtrl->pullBytesSync("/data/local/tmp/sf_shot.png", bytes, shErr)) {
+                    savedPath = QDir(outDir).filePath(QStringLiteral("phone_screencap.png"));
                     QFile f(savedPath);
                     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                         f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
                         ok = true;
                     }
-                }
+                } else { errMsg = QString::fromStdString(shErr); }
             }
         }
+
         QMetaObject::invokeMethod(this, [this, ok, savedPath, errMsg]() {
             if (ok) {
                 QImage img(savedPath);
                 if (!img.isNull() && QGuiApplication::clipboard()) QGuiApplication::clipboard()->setImage(img);
-                emit toastRequested(QStringLiteral("Screenshot saved & copied to clipboard!"));
+                emit toastRequested(QStringLiteral("Screenshot copied to PC clipboard & saved!"));
             } else {
                 emit toastRequested(QStringLiteral("Screenshot failed: %1").arg(errMsg));
             }
@@ -505,7 +701,6 @@ void SyncHubController::refreshNotifications() {
         QString latestOtp, latestOtpSrc;
         bool ok = false;
 
-        // FAST PATH: Live Notifications from SyncFrame Link 2.0 (instant, zero dumpsys!)
         if (!ip.isEmpty()) {
             QJsonObject obj; QString err;
             if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("NOTIFS"), obj, err, 2000)) {
@@ -572,7 +767,6 @@ void SyncHubController::sendMediaAction(const QString& action) {
                 }, Qt::QueuedConnection);
                 return;
             }
-            // Fallback via daemon keycode
             int kc = (action == QStringLiteral("NEXT")) ? 87 : ((action == QStringLiteral("PREV")) ? 88 : 85);
             if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("INJECT_KEY %1").arg(kc));
         }).detach();

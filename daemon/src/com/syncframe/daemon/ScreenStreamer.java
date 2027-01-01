@@ -16,12 +16,6 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 
-/**
- * SyncFrame 2.0 Modern Hardware Video Streamer (Phase 4.5-A)
- * - Negotiates best hardware codec: AV1 (codecId=3) -> H.265/HEVC (codecId=2) -> H.264 (codecId=1)
- * - Streams framed `SFV3` 24-byte packets over `localabstract:syncframe_video_v2`
- * - Uses shared-namespace DisplayControl (services.jar + libandroid_servers.so) & DisplayManagerGlobal
- */
 public final class ScreenStreamer {
 
     public static final String VIDEO_SOCKET_NAME = "syncframe_video_v2";
@@ -35,12 +29,14 @@ public final class ScreenStreamer {
     private int screenHeight = 2400;
     private volatile String activeCapturePath = "idle";
     private volatile String activeCodecLabel = "HEVC";
+    private volatile String lastCaptureError = "";
 
     public int getScreenWidth()  { return screenWidth; }
     public int getScreenHeight() { return screenHeight; }
     public boolean isStreaming() { return streaming; }
     public String getActiveCapturePath() { return activeCapturePath; }
     public String getActiveCodecLabel()  { return activeCodecLabel; }
+    public String getLastCaptureError()  { return lastCaptureError; }
 
     public void probePhysicalSize() {
         try {
@@ -55,10 +51,7 @@ public final class ScreenStreamer {
                     if (xIdx > 0) {
                         int w = Integer.parseInt(rhs.substring(0, xIdx).trim());
                         int h = Integer.parseInt(rhs.substring(xIdx + 1).trim());
-                        if (w >= 320 && h >= 320) {
-                            screenWidth = w;
-                            screenHeight = h;
-                        }
+                        if (w >= 320 && h >= 320) { screenWidth = w; screenHeight = h; }
                     }
                 }
             }
@@ -75,9 +68,7 @@ public final class ScreenStreamer {
         acceptThread.start();
     }
 
-    public synchronized void stopServer() {
-        streaming = false;
-    }
+    public synchronized void stopServer() { streaming = false; }
 
     private void runVideoServerLoop(int maxDim, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
         try (LocalServerSocket server = new LocalServerSocket(VIDEO_SOCKET_NAME)) {
@@ -91,17 +82,6 @@ public final class ScreenStreamer {
         }
     }
 
-    /**
-     * SFV3 24-byte Header:
-     * [0..3]   "SFV3"
-     * [4]      codecId (1=H264, 2=HEVC, 3=AV1)
-     * [5]      flags   (bit0=config, bit1=keyframe)
-     * [6..7]   reserved (0)
-     * [8..11]  payloadLen (BE32)
-     * [12..19] ptsUs (BE64)
-     * [20..21] width (BE16)
-     * [22..23] height (BE16)
-     */
     private static void writeSfv3Packet(DataOutputStream dos, int codecId, int flags, byte[] buf, int len, long ptsUs, int w, int h) throws Exception {
         dos.writeByte('S'); dos.writeByte('F'); dos.writeByte('V'); dos.writeByte('3');
         dos.writeByte(codecId);
@@ -117,42 +97,86 @@ public final class ScreenStreamer {
 
     private void streamToClient(LocalSocket client, int maxDim, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) throws Exception {
         probePhysicalSize();
-        int srcW = screenWidth;
-        int srcH = screenHeight;
+        int srcW = screenWidth, srcH = screenHeight;
         double scale = Math.min(1.0, (double) maxDim / Math.max(srcW, srcH));
         int encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), caps.isMediaTek);
         int encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), caps.isMediaTek);
 
         DataOutputStream dos = new DataOutputStream(client.getOutputStream());
 
-        // Prefer modern hardware codecs: AV1 -> H.265 (HEVC) -> H.264
         String mime = "video/avc";
         int codecId = CODEC_H264;
-        if (caps.hasAv1) {
-            mime = "video/av01";
-            codecId = CODEC_AV1;
-            activeCodecLabel = "AV1";
-        } else if (caps.hasHevc) {
-            mime = "video/hevc";
-            codecId = CODEC_HEVC;
-            activeCodecLabel = "H.265/HEVC";
-        } else {
-            activeCodecLabel = "H.264";
-        }
+        if (caps.hasAv1) { mime = "video/av01"; codecId = CODEC_AV1; activeCodecLabel = "AV1"; }
+        else if (caps.hasHevc) { mime = "video/hevc"; codecId = CODEC_HEVC; activeCodecLabel = "H.265/HEVC"; }
+        else { activeCodecLabel = "H.264"; }
 
-        // Attempt 1: Modern Hardware MediaCodec (AV1 / H.265 / H.264) + DisplayControl / DisplayManagerGlobal
         boolean worked = tryMediaCodecSurfaceStream(dos, mime, codecId, srcW, srcH, encW, encH, bitrateBps, fps);
         if (!worked && codecId != CODEC_H264 && streaming) {
-            // Retry hardware MediaCodec with H.264 in case ROM restricts HEVC/AV1 surface encoding
             activeCodecLabel = "H.264";
             worked = tryMediaCodecSurfaceStream(dos, "video/avc", CODEC_H264, srcW, srcH, encW, encH, bitrateBps, fps);
         }
         if (!worked && streaming) {
-            // Last-resort Android 17 safety fallback
             activeCodecLabel = "H.264 (Rescue)";
             activeCapturePath = "screenrecord-h264";
             runScreenrecordH264Loop(dos, encW, encH, Math.min(bitrateBps, 6_000_000));
         }
+    }
+
+    private static IBinder tryCreateDisplayOnClass(Class<?> cls, String name, StringBuilder errs) {
+        for (Method m : cls.getDeclaredMethods()) {
+            if (!"createDisplay".equals(m.getName())) continue;
+            Class<?>[] pt = m.getParameterTypes();
+            try {
+                m.setAccessible(true);
+                if (pt.length == 2 && pt[0] == String.class && pt[1] == boolean.class) {
+                    IBinder tok = (IBinder) m.invoke(null, name, false);
+                    if (tok != null) return tok;
+                } else if (pt.length == 3 && pt[0] == String.class && pt[1] == boolean.class && pt[2] == float.class) {
+                    IBinder tok = (IBinder) m.invoke(null, name, false, 0.0f);
+                    if (tok != null) return tok;
+                }
+            } catch (Throwable t) {
+                errs.append(cls.getSimpleName()).append(".createDisplay:").append(DisplayPowerService.describeThrowable(t)).append(";");
+            }
+        }
+        return null;
+    }
+
+    private static boolean bindDisplaySurface(IBinder token, Surface surface, int srcW, int srcH, int dstW, int dstH, StringBuilder errs) {
+        try {
+            Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
+            Object tx = txCls.getDeclaredConstructor().newInstance();
+            txCls.getMethod("setDisplaySurface", IBinder.class, Surface.class).invoke(tx, token, surface);
+            txCls.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class)
+                 .invoke(tx, token, 0, new Rect(0, 0, srcW, srcH), new Rect(0, 0, dstW, dstH));
+            txCls.getMethod("setDisplayLayerStack", IBinder.class, int.class).invoke(tx, token, 0);
+            txCls.getMethod("apply").invoke(tx);
+            try { txCls.getMethod("close").invoke(tx); } catch (Throwable ignored) {}
+            return true;
+        } catch (Throwable t) {
+            errs.append("Tx:").append(DisplayPowerService.describeThrowable(t)).append(";");
+        }
+
+        try {
+            Class<?> sc = Class.forName("android.view.SurfaceControl");
+            Method openTx = sc.getDeclaredMethod("openTransaction"); openTx.setAccessible(true);
+            Method closeTx = sc.getDeclaredMethod("closeTransaction"); closeTx.setAccessible(true);
+            Method setSurf = sc.getDeclaredMethod("setDisplaySurface", IBinder.class, Surface.class); setSurf.setAccessible(true);
+            Method setProj = sc.getDeclaredMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class); setProj.setAccessible(true);
+            Method setStack = sc.getDeclaredMethod("setDisplayLayerStack", IBinder.class, int.class); setStack.setAccessible(true);
+            openTx.invoke(null);
+            try {
+                setSurf.invoke(null, token, surface);
+                setProj.invoke(null, token, 0, new Rect(0, 0, srcW, srcH), new Rect(0, 0, dstW, dstH));
+                setStack.invoke(null, token, 0);
+            } finally {
+                closeTx.invoke(null);
+            }
+            return true;
+        } catch (Throwable t) {
+            errs.append("OldTx:").append(DisplayPowerService.describeThrowable(t)).append(";");
+        }
+        return false;
     }
 
     private boolean tryMediaCodecSurfaceStream(DataOutputStream dos, String mime, int codecId,
@@ -162,6 +186,7 @@ public final class ScreenStreamer {
         Object virtualDisplay = null;
         IBinder displayToken = null;
         boolean usedDisplayControl = false;
+        StringBuilder errs = new StringBuilder();
 
         try {
             codec = MediaCodec.createEncoderByType(mime);
@@ -175,44 +200,34 @@ public final class ScreenStreamer {
             inputSurface = codec.createInputSurface();
             codec.start();
 
-            // Path A: Android 14-17 DisplayControl.createDisplay (from services.jar + libandroid_servers.so)
             Class<?> dc = DisplayPowerService.loadDisplayControlClass();
             if (dc != null) {
-                try {
-                    displayToken = (IBinder) dc.getMethod("createDisplay", String.class, boolean.class)
-                            .invoke(null, "SyncFrameMirror", false);
-                    if (displayToken != null && bindDisplaySurface(displayToken, inputSurface, srcW, srcH, encW, encH)) {
-                        usedDisplayControl = true;
-                        activeCapturePath = "DisplayControl+" + activeCodecLabel;
-                    } else {
-                        displayToken = null;
-                    }
-                } catch (Throwable ignored) { displayToken = null; }
-            }
-
-            // Path B: Android 14-17 DisplayManagerGlobal.createVirtualDisplay(VirtualDisplayConfig)
-            if (displayToken == null) {
-                virtualDisplay = createMirrorViaDisplayManager(encW, encH, inputSurface);
-                if (virtualDisplay != null) {
-                    activeCapturePath = "DisplayManager+" + activeCodecLabel;
+                IBinder tok = tryCreateDisplayOnClass(dc, "SyncFrameMirror", errs);
+                if (tok != null && bindDisplaySurface(tok, inputSurface, srcW, srcH, encW, encH, errs)) {
+                    displayToken = tok;
+                    usedDisplayControl = true;
+                    activeCapturePath = "DisplayControl+" + activeCodecLabel;
                 }
             }
 
-            // Path C: Legacy SurfaceControl.createDisplay
-            if (displayToken == null && virtualDisplay == null) {
-                try {
-                    Class<?> sc = Class.forName("android.view.SurfaceControl");
-                    displayToken = (IBinder) sc.getMethod("createDisplay", String.class, boolean.class)
-                            .invoke(null, "SyncFrameMirror", false);
-                    if (displayToken != null && bindDisplaySurface(displayToken, inputSurface, srcW, srcH, encW, encH)) {
-                        activeCapturePath = "SurfaceControl+" + activeCodecLabel;
-                    } else {
-                        displayToken = null;
-                    }
-                } catch (Throwable ignored) { displayToken = null; }
+            if (displayToken == null) {
+                virtualDisplay = createMirrorViaDisplayManager(encW, encH, inputSurface, errs);
+                if (virtualDisplay != null) activeCapturePath = "DisplayManager+" + activeCodecLabel;
             }
 
-            if (displayToken == null && virtualDisplay == null) return false;
+            if (displayToken == null && virtualDisplay == null) {
+                Class<?> sc = Class.forName("android.view.SurfaceControl");
+                IBinder tok = tryCreateDisplayOnClass(sc, "SyncFrameMirror", errs);
+                if (tok != null && bindDisplaySurface(tok, inputSurface, srcW, srcH, encW, encH, errs)) {
+                    displayToken = tok;
+                    activeCapturePath = "SurfaceControl+" + activeCodecLabel;
+                }
+            }
+
+            if (displayToken == null && virtualDisplay == null) {
+                lastCaptureError = errs.toString();
+                return false;
+            }
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             byte[] copyBuf = new byte[512 * 1024];
@@ -243,11 +258,13 @@ public final class ScreenStreamer {
                         codec.releaseOutputBuffer(outIdx, false);
                     }
                 } else if (!producedVideoFrame && (System.currentTimeMillis() - startMs) > 1500L) {
+                    lastCaptureError = "timeout_no_frames(" + activeCapturePath + ";" + errs + ")";
                     return false;
                 }
             }
             return producedVideoFrame;
         } catch (Throwable t) {
+            lastCaptureError = DisplayPowerService.describeThrowable(t) + ";" + errs;
             return false;
         } finally {
             if (virtualDisplay != null) {
@@ -255,11 +272,11 @@ public final class ScreenStreamer {
             }
             if (displayToken != null) {
                 try {
-                    if (usedDisplayControl) {
-                        Class<?> dc = DisplayPowerService.loadDisplayControlClass();
-                        if (dc != null) dc.getMethod("destroyDisplay", IBinder.class).invoke(null, displayToken);
-                    } else {
-                        Class.forName("android.view.SurfaceControl").getMethod("destroyDisplay", IBinder.class).invoke(null, displayToken);
+                    Class<?> tgt = usedDisplayControl ? DisplayPowerService.loadDisplayControlClass() : Class.forName("android.view.SurfaceControl");
+                    if (tgt != null) {
+                        Method dd = tgt.getDeclaredMethod("destroyDisplay", IBinder.class);
+                        dd.setAccessible(true);
+                        dd.invoke(null, displayToken);
                     }
                 } catch (Throwable ignored) {}
             }
@@ -273,10 +290,9 @@ public final class ScreenStreamer {
         }
     }
 
-    private static Object createMirrorViaDisplayManager(int w, int h, Surface surface) {
+    private static Object createMirrorViaDisplayManager(int w, int h, Surface surface, StringBuilder errs) {
         try {
-            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
-            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
+            Class<?> dmCls = Class.forName("android.hardware.display.DisplayManager");
             Class<?> cfgCls = Class.forName("android.hardware.display.VirtualDisplayConfig");
             Class<?> bldCls = Class.forName("android.hardware.display.VirtualDisplayConfig$Builder");
             Constructor<?> bCtor = bldCls.getConstructor(String.class, int.class, int.class, int.class);
@@ -285,13 +301,25 @@ public final class ScreenStreamer {
             try { bldCls.getMethod("setFlags", int.class).invoke(bld, 17); } catch (Throwable ignored) {}
             Object cfg = bldCls.getMethod("build").invoke(bld);
 
-            for (Method m : dmgCls.getMethods()) {
+            for (Method m : dmCls.getDeclaredMethods()) {
+                if (!"createVirtualDisplay".equals(m.getName())) continue;
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length == 5 && pt[0] == String.class && pt[4] == Surface.class) {
+                    try {
+                        m.setAccessible(true);
+                        Object vd = m.invoke(null, "SyncFrameMirror", w, h, 0, surface);
+                        if (vd != null) return vd;
+                    } catch (Throwable t) { errs.append("DM5:").append(DisplayPowerService.describeThrowable(t)).append(";"); }
+                }
+            }
+
+            Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object dmg = dmgCls.getMethod("getInstance").invoke(null);
+            for (Method m : dmgCls.getDeclaredMethods()) {
                 if (!"createVirtualDisplay".equals(m.getName())) continue;
                 Class<?>[] pt = m.getParameterTypes();
                 int cfgIdx = -1;
-                for (int i = 0; i < pt.length; ++i) {
-                    if (pt[i].isAssignableFrom(cfgCls)) { cfgIdx = i; break; }
-                }
+                for (int i = 0; i < pt.length; ++i) if (pt[i].isAssignableFrom(cfgCls)) { cfgIdx = i; break; }
                 if (cfgIdx < 0) continue;
                 Object[] args = new Object[pt.length];
                 args[cfgIdx] = cfg;
@@ -299,30 +327,15 @@ public final class ScreenStreamer {
                     if (i != cfgIdx && pt[i] == String.class) args[i] = "com.android.shell";
                 }
                 try {
+                    m.setAccessible(true);
                     Object vd = m.invoke(dmg, args);
                     if (vd != null) return vd;
-                } catch (Throwable ignored) {}
+                } catch (Throwable t) { errs.append("DMG:").append(DisplayPowerService.describeThrowable(t)).append(";"); }
             }
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
-    private static boolean bindDisplaySurface(IBinder token, Surface surface, int srcW, int srcH, int dstW, int dstH) {
-        try {
-            Class<?> sc = Class.forName("android.view.SurfaceControl");
-            sc.getMethod("openTransaction").invoke(null);
-            try {
-                sc.getMethod("setDisplaySurface", IBinder.class, Surface.class).invoke(null, token, surface);
-                sc.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class)
-                        .invoke(null, token, 0, new Rect(0, 0, srcW, srcH), new Rect(0, 0, dstW, dstH));
-                sc.getMethod("setDisplayLayerStack", IBinder.class, int.class).invoke(null, token, 0);
-            } finally {
-                sc.getMethod("closeTransaction").invoke(null);
-            }
-            return true;
-        } catch (Throwable ignored) {
-            return false;
+        } catch (Throwable t) {
+            errs.append("DMGInit:").append(DisplayPowerService.describeThrowable(t)).append(";");
         }
+        return null;
     }
 
     private void runScreenrecordH264Loop(DataOutputStream dos, int encW, int encH, int bitrateBps) throws Exception {
@@ -345,9 +358,7 @@ public final class ScreenStreamer {
             } catch (Exception ioEx) {
                 throw ioEx;
             } finally {
-                if (proc != null) {
-                    try { proc.destroyForcibly(); } catch (Throwable ignored) {}
-                }
+                if (proc != null) { try { proc.destroyForcibly(); } catch (Throwable ignored) {} }
             }
         }
     }

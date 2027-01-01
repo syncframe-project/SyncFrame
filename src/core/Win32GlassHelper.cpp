@@ -1,4 +1,6 @@
 #include "Win32GlassHelper.hpp"
+#include <QDesktopServices>
+#include <QUrl>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,88 +9,106 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <windowsx.h>
 #include <dwmapi.h>
 #include <psapi.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <commctrl.h>
 #endif
 
 namespace syncframe::core {
 
 #ifdef _WIN32
 namespace {
-struct AccentPolicy {
-    int accentState;
-    int accentFlags;
-    int gradientColor;
-    int animationId;
-};
-struct WindowCompositionAttributeData {
-    int attribute;
-    void* data;
-    size_t sizeOfData;
-};
-using SetWcaFn = BOOL(WINAPI*)(HWND, WindowCompositionAttributeData*);
-
 HWND gNotifyHwnd = nullptr;
 bool gTrayAdded = false;
 constexpr UINT kTrayIconId = 2026;
+constexpr UINT_PTR kGlassSubclassId = 0x53463201;
 
-void applyWin11Accent(HWND hwnd, bool enableGlass, double blurLevel) {
-    HMODULE hUser = GetModuleHandleW(L"user32.dll");
-    if (!hUser) return;
-    auto setWca = reinterpret_cast<SetWcaFn>(GetProcAddress(hUser, "SetWindowCompositionAttribute"));
-    if (!setWca) return;
+LRESULT CALLBACK GlassBorderlessSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                             UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
+    const bool resizable = (dwRefData != 0);
 
-    DWORD autoBackdrop = 0;
-    DwmSetWindowAttribute(hwnd, 38, &autoBackdrop, sizeof(autoBackdrop));
-
-    AccentPolicy acc{};
-    if (!enableGlass) {
-        // Material 3 Expressive: 100% Opaque — disable Acrylic completely!
-        acc.accentState = 0; // ACCENT_DISABLED
-        acc.accentFlags = 0;
-        acc.gradientColor = 0;
-    } else {
-        double bl = std::clamp(blurLevel, 0.0, 1.0);
-        // Authentic Windows 11 Frosted Glass (matching Win11 Taskbar / Start Menu):
-        // Subtle luminous dark tint (alpha 22..108) so desktop wallpaper colors glow vividly through blur!
-        int alpha = std::clamp(static_cast<int>(std::lround(22.0 + bl * 86.0)), 18, 114);
-        int r = 12, g = 16, b = 26;
-        int abgr = (alpha << 24) | (b << 16) | (g << 8) | r;
-        acc.accentState = (bl <= 0.03) ? 2 /* ACCENT_ENABLE_TRANSPARENTGRADIENT */ : 4 /* ACCENT_ENABLE_ACRYLICBLURBEHIND */;
-        acc.accentFlags = 2;
-        acc.gradientColor = abgr;
+    if (msg == WM_NCCALCSIZE && wParam == TRUE) {
+        if (IsZoomed(hwnd)) {
+            auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+            int pad = GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+            params->rgrc[0].left   += pad;
+            params->rgrc[0].top    += pad;
+            params->rgrc[0].right  -= pad;
+            params->rgrc[0].bottom -= pad;
+        }
+        return 0;
     }
 
-    WindowCompositionAttributeData data{19 /* WCA_ACCENT_POLICY */, &acc, sizeof(acc)};
-    setWca(hwnd, &data);
+    if (msg == WM_ERASEBKGND) {
+        return 1;
+    }
+
+    if (msg == WM_NCHITTEST && resizable && !IsZoomed(hwnd)) {
+        POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        RECT rc{};
+        GetWindowRect(hwnd, &rc);
+        constexpr int kBorder = 8;
+        bool left   = (pt.x >= rc.left && pt.x < rc.left + kBorder);
+        bool right  = (pt.x <= rc.right && pt.x > rc.right - kBorder);
+        bool top    = (pt.y >= rc.top && pt.y < rc.top + kBorder);
+        bool bottom = (pt.y <= rc.bottom && pt.y > rc.bottom - kBorder);
+        if (top && left)     return HTTOPLEFT;
+        if (top && right)    return HTTOPRIGHT;
+        if (bottom && left)  return HTBOTTOMLEFT;
+        if (bottom && right) return HTBOTTOMRIGHT;
+        if (left)            return HTLEFT;
+        if (right)           return HTRIGHT;
+        if (top)             return HTTOP;
+        if (bottom)          return HTBOTTOM;
+    }
+
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, GlassBorderlessSubclassProc, uIdSubclass);
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 } // namespace
 #endif
 
-void Win32GlassHelper::applyNativeWindowStyle(QWindow* window, bool enableGlass, double blurLevel) {
+void Win32GlassHelper::applyNativeWindowStyle(QWindow* window, bool enableGlass, double blurLevel, bool resizable) {
     if (!window) return;
 #ifdef _WIN32
     HWND hwnd = reinterpret_cast<HWND>(window->winId());
     if (!hwnd) return;
 
+    if (window->visibility() != QWindow::FullScreen) {
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        LONG_PTR desired = (style & ~WS_POPUP) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        if (resizable) desired |= (WS_THICKFRAME | WS_MAXIMIZEBOX);
+        else desired &= ~WS_MAXIMIZEBOX;
+        if (style != desired) {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, desired);
+        }
+        SetWindowSubclass(hwnd, GlassBorderlessSubclassProc, kGlassSubclassId, resizable ? 1 : 0);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+    }
+
     BOOL darkMode = TRUE;
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
-
-    DWORD cornerPref = 2; // DWMWCP_ROUND
+    DWORD cornerPref = (window->visibility() == QWindow::FullScreen) ? 1u : 2u;
     DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPref, sizeof(cornerPref));
 
     MARGINS margins = {-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 
+    // Official Windows 11 Start-Menu / Taskbar Acrylic (DWMSBT_TRANSIENTWINDOW = 3) vs Opaque (1)
+    DWORD backdrop = (enableGlass && blurLevel > 0.02) ? 3u : 1u;
+    DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdrop, sizeof(backdrop));
+
     ChangeWindowMessageFilterEx(hwnd, 0x0233 /* WM_DROPFILES */, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, 0x004A /* WM_COPYDATA */, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, 0x0049 /* WM_COPYGLOBALDATA */, MSGFLT_ALLOW, nullptr);
-
-    applyWin11Accent(hwnd, enableGlass, blurLevel);
 #else
-    Q_UNUSED(window); Q_UNUSED(enableGlass); Q_UNUSED(blurLevel);
+    Q_UNUSED(window); Q_UNUSED(enableGlass); Q_UNUSED(blurLevel); Q_UNUSED(resizable);
 #endif
 }
 
@@ -135,6 +155,10 @@ void Win32GlassHelper::cleanupTrayNotification() {
         gTrayAdded = false;
     }
 #endif
+}
+
+void Win32GlassHelper::openLocalFolder(const QString& folderPath) {
+    QDesktopServices::openUrl(QUrl::fromLocalFile(folderPath));
 }
 
 double Win32GlassHelper::queryProcessRamMb() {

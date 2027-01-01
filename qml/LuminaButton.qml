@@ -6,6 +6,7 @@ Item {
     property string text: ""
     property string iconName: ""
     property string iconGlyph: ""
+    property string tipText: ""
     property bool active: false
     property bool danger: false
     property bool compact: false
@@ -107,6 +108,12 @@ Item {
             font.weight: root.active ? Font.DemiBold : Font.Medium
             anchors.verticalCenter: parent.verticalCenter
         }
+    }
+
+    LuminaToolTip {
+        theme: root.theme
+        visible: root.tipText.length > 0 && ma.containsMouse
+        text: root.tipText
     }
 
     MouseArea {

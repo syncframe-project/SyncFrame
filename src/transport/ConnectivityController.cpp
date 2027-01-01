@@ -585,6 +585,11 @@ bool ConnectivityController::pullBytesSync(const std::string& remotePath, std::v
     return m_transport.pullBytes(remotePath, outData, outErr);
 }
 
+bool ConnectivityController::sendDaemonRequestSync(const std::string& cmd, std::string& outResp, std::string& outErr) {
+    if (!isConnected()) { outErr = "Not connected"; return false; }
+    return m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, cmd, outResp, outErr);
+}
+
 void ConnectivityController::sendDaemonCommandDirect(const QString& cmd) {
     if (!isConnected() || cmd.isEmpty()) return;
     std::thread([this, cmd]() {
@@ -683,7 +688,7 @@ void ConnectivityController::probeCompanionApp() {
                 int bat = obj.value(QStringLiteral("battery")).toInt(-1);
                 double tc = obj.value(QStringLiteral("tempC")).toDouble(0.0);
                 if (bat >= 0) { m_daemonBattery = bat; m_daemonTempC = tc; emit daemonChanged(); }
-                if (m_appState) syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(), m_appState->secondaryHex());
+                if (m_appState) syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(), m_appState->secondaryHex(), m_appState->language());
                 appendLog(QStringLiteral("SyncFrame Link 2.0 App ONLINE (v%1, notifs=%2)")
                               .arg(obj.value(QStringLiteral("version")).toString())
                               .arg(obj.value(QStringLiteral("notifsReady")).toBool() ? "OK" : "NeedPerm"));
@@ -702,10 +707,10 @@ void ConnectivityController::clearDiagLog() {
     appendLog(QStringLiteral("Diagnostic log cleared."));
 }
 
-void ConnectivityController::syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex) {
+void ConnectivityController::syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language) {
     QString ip = activePhoneIp();
     if (ip.isEmpty()) return;
-    QString cmd = QStringLiteral("SYNC_THEME %1 %2 %3").arg(designMode, primaryHex, secondaryHex);
+    QString cmd = QStringLiteral("SYNC_THEME %1 %2 %3 %4").arg(designMode, primaryHex, secondaryHex, language);
     std::thread([this, ip, cmd]() {
         QJsonObject obj; QString err;
         if (CompanionClient::requestJson(ip, cmd, obj, err, 1500)) {
@@ -821,7 +826,7 @@ void ConnectivityController::installCompanionApk() {
 
 QString ConnectivityController::fullDiagnosticsText() const {
     QString raw = QStringLiteral(
-        "=== SyncFrame 2.0.8 Full Diagnostics ===\n"
+        "=== SyncFrame 2.0.9 Full Diagnostics ===\n"
         "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
         "Companion  : %5 (Port 53560)\n"
         "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"

@@ -118,23 +118,23 @@ void AppState::attachWindow(QWindow* w, const QString& rhi) {
     emit telemetryChanged();
 }
 
-void AppState::registerGlassWindow(QWindow* win, bool useAcrylic) {
+void AppState::registerGlassWindow(QWindow* win, bool useAcrylic, bool resizable) {
     if (!win) return;
     bool exists = false;
-    for (auto& pair : m_managedWindows) {
-        if (pair.first == win) { pair.second = useAcrylic; exists = true; break; }
+    for (auto& entry : m_managedWindows) {
+        if (entry.win == win) { entry.useAcrylic = useAcrylic; entry.resizable = resizable; exists = true; break; }
     }
-    if (!exists) m_managedWindows.append({QPointer<QWindow>(win), useAcrylic});
-    Win32GlassHelper::applyNativeWindowStyle(win, useAcrylic && isLiquidGlass(), m_glassBlurLevel);
+    if (!exists) m_managedWindows.append(ManagedWin{QPointer<QWindow>(win), useAcrylic, resizable});
+    Win32GlassHelper::applyNativeWindowStyle(win, useAcrylic && isLiquidGlass(), m_glassBlurLevel, resizable);
 }
 
 void AppState::refreshAllWindowBackdrops() {
     for (int i = m_managedWindows.size() - 1; i >= 0; --i) {
-        if (m_managedWindows[i].first.isNull()) {
+        if (m_managedWindows[i].win.isNull()) {
             m_managedWindows.removeAt(i);
             continue;
         }
-        Win32GlassHelper::applyNativeWindowStyle(m_managedWindows[i].first.data(), m_managedWindows[i].second && isLiquidGlass(), m_glassBlurLevel);
+        Win32GlassHelper::applyNativeWindowStyle(m_managedWindows[i].win.data(), m_managedWindows[i].useAcrylic && isLiquidGlass(), m_glassBlurLevel, m_managedWindows[i].resizable);
     }
 }
 
@@ -168,7 +168,7 @@ void AppState::setDesignMode(const QString& m) {
     refreshAllWindowBackdrops();
     emit designModeChanged();
     saveConfigNow();
-    emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex);
+    emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language);
 }
 
 void AppState::setLanguage(const QString& l) {
@@ -177,6 +177,7 @@ void AppState::setLanguage(const QString& l) {
     m_language = n;
     emit languageChanged();
     saveConfigNow();
+    emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language);
 }
 
 int AppState::graphicsModeIndex() const {
@@ -230,7 +231,7 @@ void AppState::applyMonetSeed(const QString& p, const QString& s) {
     emit paletteChanged();
     if (m_initialized) {
         saveConfigNow();
-        emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex);
+        emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language);
     }
 }
 

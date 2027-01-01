@@ -801,10 +801,15 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
 
     auto flushNextControl = [&]() {
         if (!ctrlReadyForWrite || ctrlRid == 0 || !popControlCmd) return;
+        std::string batch;
         std::string cmd;
-        if (popControlCmd(cmd) && !cmd.empty()) {
+        int count = 0;
+        while (count < 16 && popControlCmd(cmd)) {
+            if (!cmd.empty()) { batch += cmd; batch.push_back('\n'); ++count; }
+        }
+        if (!batch.empty()) {
             ctrlReadyForWrite = false;
-            sendPacket(AdbWire::makePacket(AdbCommand::WRTE, ctrlLid, ctrlRid, cmd + "\n", false));
+            sendPacket(AdbWire::makePacket(AdbCommand::WRTE, ctrlLid, ctrlRid, batch, false));
         }
     };
 

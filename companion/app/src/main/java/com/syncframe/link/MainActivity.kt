@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                                                 .background(pColor.copy(alpha = 0.28f))
                                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("2.1.0", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("2.2.0", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Text(
@@ -487,7 +487,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestCorePermissions() {
         val perms = mutableListOf(Manifest.permission.CAMERA)
-        if (Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33) { perms.add(Manifest.permission.POST_NOTIFICATIONS); perms.add(Manifest.permission.READ_MEDIA_AUDIO) }
         if (Build.VERSION.SDK_INT < 30) perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         permLauncher.launch(perms.toTypedArray())
     }

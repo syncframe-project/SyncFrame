@@ -48,6 +48,9 @@ class AppState : public QObject {
     Q_PROPERTY(bool autoInstallCompanion READ autoInstallCompanion WRITE setAutoInstallCompanion NOTIFY devicePrefsChanged)
     Q_PROPERTY(bool autoScreenOffOnMirror READ autoScreenOffOnMirror WRITE setAutoScreenOffOnMirror NOTIFY devicePrefsChanged)
     Q_PROPERTY(bool autoSyncClipboard READ autoSyncClipboard WRITE setAutoSyncClipboard NOTIFY devicePrefsChanged)
+    Q_PROPERTY(QString dexCalendarMode READ dexCalendarMode WRITE setDexCalendarMode NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool isJalaliCalendar READ isJalaliCalendar NOTIFY devicePrefsChanged)
+    Q_PROPERTY(QString persianFontFamily READ persianFontFamily CONSTANT)
     Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
 
     Q_PROPERTY(double ramUsageMb READ ramUsageMb NOTIFY telemetryChanged)
@@ -107,6 +110,11 @@ public:
     void setAutoScreenOffOnMirror(bool v);
     bool autoSyncClipboard() const { return m_autoSyncClipboard; }
     void setAutoSyncClipboard(bool v);
+    QString dexCalendarMode() const { return m_dexCalendarMode; }
+    bool isJalaliCalendar() const { return m_dexCalendarMode != QStringLiteral("Gregorian"); }
+    void setDexCalendarMode(const QString& mode);
+    QString persianFontFamily() const { return m_persianFontFamily; }
+    void setPersianFontFamily(const QString& fam) { if (!fam.isEmpty()) m_persianFontFamily = fam; }
     QString configFilePath() const { return m_configPath; }
 
     void rememberLastDevice(const QString& ip, int port);
@@ -189,6 +197,8 @@ private:
     bool m_autoInstallCompanion = true;
     bool m_autoScreenOffOnMirror = true;
     bool m_autoSyncClipboard = true;
+    QString m_dexCalendarMode = QStringLiteral("Jalali");
+    QString m_persianFontFamily = QStringLiteral("Tahoma");
 
     double m_ramUsageMb = 0.0;
     int m_fps = 0, m_frameCounter = 0;

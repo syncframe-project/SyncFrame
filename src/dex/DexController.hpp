@@ -2,6 +2,7 @@
 
 #include "JalaliCalendar.hpp"
 #include "../core/AppState.hpp"
+#include "../core/WallpaperImageProvider.hpp"
 #include "../transport/ConnectivityController.hpp"
 #include "../video/MirrorController.hpp"
 
@@ -44,11 +45,15 @@ class DexController : public QObject {
     Q_PROPERTY(QVariantList filteredPhoneWidgets READ filteredPhoneWidgets NOTIFY widgetsChanged)
     Q_PROPERTY(QVariantList activeDesktopWidgets READ activeDesktopWidgets NOTIFY widgetsChanged)
     Q_PROPERTY(QString quickNoteText READ quickNoteText WRITE setQuickNoteText NOTIFY widgetsChanged)
+    Q_PROPERTY(int widgetPreviewRevision READ widgetPreviewRevision NOTIFY widgetPreviewsChanged)
+    Q_PROPERTY(QString pomodoroText READ pomodoroText NOTIFY pomodoroChanged)
+    Q_PROPERTY(bool pomodoroRunning READ pomodoroRunning NOTIFY pomodoroChanged)
 
 public:
     explicit DexController(syncframe::transport::ConnectivityController* netCtrl,
                            syncframe::video::MirrorController* mirrorCtrl,
                            syncframe::core::AppState* appState,
+                           syncframe::core::WallpaperImageProvider* imgProv,
                            const QString& dataDir,
                            QObject* parent = nullptr);
 
@@ -79,6 +84,10 @@ public:
     QVariantList activeDesktopWidgets() const { return m_activeWidgets; }
     QString quickNoteText() const { return m_quickNote; }
     void setQuickNoteText(const QString& txt);
+    int widgetPreviewRevision() const { return m_wPrevRev; }
+    QString pomodoroText() const;
+    bool pomodoroRunning() const { return m_pomoRunning; }
+    void detachImageProvider() { m_imgProv = nullptr; }
 
     Q_INVOKABLE void enterDexSession();
     Q_INVOKABLE void leaveDexSession();
@@ -96,6 +105,10 @@ public:
     Q_INVOKABLE void toggleDesktopWidget(const QString& widgetId, const QString& title, const QString& kind);
     Q_INVOKABLE void removeDesktopWidget(const QString& widgetId);
     Q_INVOKABLE void moveDesktopWidget(const QString& widgetId, double nx, double ny);
+    Q_INVOKABLE void setDesktopWidgetScale(const QString& widgetId, int sizeTier);
+    Q_INVOKABLE void resizeDexAppDisplay(int widthPx, int heightPx);
+    Q_INVOKABLE void togglePomodoro();
+    Q_INVOKABLE void resetPomodoro();
     Q_INVOKABLE void togglePhoneScreenFromDex();
 
 signals:
@@ -103,6 +116,8 @@ signals:
     void appsChanged();
     void windowsChanged();
     void widgetsChanged();
+    void widgetPreviewsChanged();
+    void pomodoroChanged();
     void toastRequested(const QString& msg);
 
 private:
@@ -111,10 +126,12 @@ private:
     void loadDexLayout();
     void saveDexLayout();
     void fetchMissingAppIconsAsync(const QString& ip, const QStringList& pkgs);
+    void fetchWidgetPreviewsAsync(const QString& ip, const QStringList& providers);
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
     syncframe::video::MirrorController* m_mirrorCtrl = nullptr;
     syncframe::core::AppState* m_appState = nullptr;
+    syncframe::core::WallpaperImageProvider* m_imgProv = nullptr;
     QString m_dataDir;
     QString m_iconCacheDir;
     QString m_layoutPath;
@@ -139,6 +156,9 @@ private:
     QVariantList m_phoneWidgets;
     QVariantList m_activeWidgets;
     QString m_quickNote = QStringLiteral("یادداشت سریع DeX — SyncFrame 2.0");
+    int m_wPrevRev = 1;
+    int m_pomoRemainSec = 25 * 60;
+    bool m_pomoRunning = false;
 };
 
 } // namespace syncframe::dex

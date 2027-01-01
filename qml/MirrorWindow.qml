@@ -17,7 +17,7 @@ Window {
     visible: true
     color: "transparent"
     title: (netState.deviceModel !== "-" ? netState.deviceModel : "Android") + " — SyncFrame Mirror"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | (pinOnTop ? Qt.WindowStaysOnTopHint : 0)
+    flags: Qt.Window | Qt.FramelessWindowHint | (pinOnTop ? Qt.WindowStaysOnTopHint : 0)
     transientParent: null
 
     signal closedRequested()
@@ -201,7 +201,7 @@ Window {
             }
 
             LuminaToastBanner { theme: lumina; bottomOffset: 14 }
-            MouseArea { z: 200; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 16; height: 16; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
+            WindowResizeEdges { targetWindow: win }
         }
 
         // ADAPTIVE DOCK: Vertical Side Dock in Portrait | Horizontal Bottom Dock in Landscape (NEVER clips!)

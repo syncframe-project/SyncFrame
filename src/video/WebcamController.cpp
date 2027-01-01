@@ -116,7 +116,7 @@ void WebcamController::stopWebcam() {
 void WebcamController::restartIfActive() {
     if (!m_active.load()) return;
     stopWebcam();
-    QTimer::singleShot(180, this, &WebcamController::startWebcam);
+    QTimer::singleShot(420, this, &WebcamController::startWebcam);
 }
 
 void WebcamController::pushLiveCameraControls() {

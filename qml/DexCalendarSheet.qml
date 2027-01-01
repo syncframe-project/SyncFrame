@@ -5,8 +5,8 @@ LuminaMorphSheet {
     id: root
     signal closeRequested()
 
-    targetWidth: 320
-    targetHeight: 310
+    targetWidth: 332
+    targetHeight: 354
 
     ColumnLayout {
         anchors.fill: parent; spacing: 8
@@ -15,6 +15,12 @@ LuminaMorphSheet {
             LuminaIcon { name: "calendar"; width: 16; height: 16; color: root.theme.primary }
             Text { text: dexState.jalaliMonthHeader; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 14; font.weight: Font.Bold; Layout.fillWidth: true }
             Text { LayoutMirroring.enabled: false; text: dexState.gregorianDate; color: root.theme.primary; font.family: "Consolas"; font.pixelSize: 10 }
+        }
+        SlidingPillToggle {
+            Layout.fillWidth: true; implicitHeight: 30; theme: root.theme; motion: root.motion
+            options: [ appState.isRtl ? "تقویم شمسی" : "Jalali", appState.isRtl ? "تقویم میلادی" : "Gregorian" ]
+            selectedIndex: appState.isJalaliCalendar ? 0 : 1
+            onSelected: function(idx) { appState.dexCalendarMode = (idx === 0) ? "Jalali" : "Gregorian"; }
         }
         Text { text: dexState.jalaliFullDate; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 11 }
         GridLayout {

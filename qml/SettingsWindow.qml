@@ -429,7 +429,7 @@ Window {
                             ColumnLayout {
                                 id: dBox; anchors.fill: parent; anchors.margins: 10; spacing: 4
                                 LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
-                                Text { text: "SyncFrame 2.1.0 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                                Text { text: "SyncFrame 2.2.0 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
                                 Text { text: "GPU Backend : " + appState.rhiBackend + " | Mode: " + appState.graphicsMode + " | " + appState.fps + " FPS"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Process RAM : " + appState.ramUsageMb.toFixed(1) + " MB (Lazy DeX Assets)"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Phone       : " + netState.deviceModel + " | " + netState.deviceAndroid + " | " + netState.deviceSoc; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }

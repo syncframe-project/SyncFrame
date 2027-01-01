@@ -82,7 +82,8 @@ std::string ConfigSyncManifest::serializeJson(const SyncConfigData& c) {
         << "  \"autoConnectLastDevice\": " << (c.autoConnectLastDevice ? "true" : "false") << ",\n"
         << "  \"autoInstallCompanion\": " << (c.autoInstallCompanion ? "true" : "false") << ",\n"
         << "  \"autoScreenOffOnMirror\": " << (c.autoScreenOffOnMirror ? "true" : "false") << ",\n"
-        << "  \"autoSyncClipboard\": " << (c.autoSyncClipboard ? "true" : "false") << "\n"
+        << "  \"autoSyncClipboard\": " << (c.autoSyncClipboard ? "true" : "false") << ",\n"
+        << "  \"dexCalendarMode\": \"" << esc(c.dexCalendarMode) << "\"\n"
         << "}\n";
     return oss.str();
 }
@@ -107,6 +108,7 @@ SyncConfigData ConfigSyncManifest::deserializeJson(const std::string& j) {
     c.autoInstallCompanion = gBool(j, "autoInstallCompanion", true);
     c.autoScreenOffOnMirror = gBool(j, "autoScreenOffOnMirror", true);
     c.autoSyncClipboard = gBool(j, "autoSyncClipboard", true);
+    c.dexCalendarMode = gStr(j, "dexCalendarMode", "Jalali");
     return c;
 }
 

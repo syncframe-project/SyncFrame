@@ -63,7 +63,7 @@ public:
     double laserNormY() const { return m_laserY; }
 
     Q_INVOKABLE void startMirror(const QString& targetChannel = QStringLiteral("mirror"));
-    Q_INVOKABLE void stopMirror();
+    Q_INVOKABLE void stopMirror(bool restorePanel = true);
     Q_INVOKABLE void rotateDisplay();
     Q_INVOKABLE void sendKey(int androidKeyCode);
     Q_INVOKABLE void sendPersianText(const QString& text);

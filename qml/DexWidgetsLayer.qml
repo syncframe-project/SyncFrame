@@ -9,8 +9,12 @@ Item {
     required property var theme
     required property var motion
 
+    property string selectedWidgetId: ""
+
     LayoutMirroring.enabled: false
     LayoutMirroring.childrenInherit: true
+
+    function clearSelection() { selectedWidgetId = ""; }
 
     Repeater {
         model: dexState.activeDesktopWidgets
@@ -19,15 +23,23 @@ Item {
             required property var modelData
             property string wId: modelData.id
             property string wKind: modelData.kind
+            property int tier: modelData.sizeTier !== undefined ? modelData.sizeTier : 1
+            property real scaleMul: tier === 0 ? 0.84 : (tier === 2 ? 1.22 : 1.0)
+            property bool isSelected: root.selectedWidgetId === wId
 
-            width: wId === "neon_clock" ? 336 : (wId === "jalali_cal" ? 290 : 284)
-            height: wId === "neon_clock" ? 162 : (wId === "jalali_cal" ? 246 : (wId === "quick_note" ? 154 : (wId === "telemetry" ? 128 : 112)))
+            property real baseW: wId === "neon_clock" ? 324 : (wId === "jalali_cal" ? 290 : 284)
+            property real baseH: wId === "neon_clock" ? 154 : (wId === "jalali_cal" ? 248 : (wId === "quick_note" ? 154 : (wId === "telemetry" ? 128 : (wKind === "phone" ? 176 : 114))))
+
+            width: Math.round(baseW * scaleMul)
+            height: Math.round(baseH * scaleMul)
 
             x: Math.max(110, Math.min(root.width - width - 18, modelData.nx * root.width))
             y: Math.max(16, Math.min(root.height - height - 86, modelData.ny * root.height))
 
             onXChanged: wSurface.syncBackdropRect()
             onYChanged: wSurface.syncBackdropRect()
+            onWidthChanged: wSurface.syncBackdropRect()
+            onHeightChanged: wSurface.syncBackdropRect()
 
             LuminaSurface {
                 id: wSurface
@@ -36,10 +48,18 @@ Item {
                 sharedBackdrop: root.sharedBackdrop
                 theme: root.theme
                 radius: root.theme.isLiquidGlass ? 20 : 26
-                accentColor: root.theme.primary
+                accentColor: wHost.isSelected ? "#FFFFFF" : root.theme.primary
             }
 
-            // Drag handle (whole card background)
+            Rectangle {
+                visible: wHost.isSelected
+                anchors.fill: parent
+                radius: root.theme.isLiquidGlass ? 20 : 26
+                color: "transparent"
+                border.width: 2
+                border.color: root.theme.primary
+            }
+
             MouseArea {
                 id: dragMa
                 anchors.fill: parent
@@ -49,33 +69,44 @@ Item {
                 drag.maximumX: Math.max(100, root.width - wHost.width - 14)
                 drag.minimumY: 14
                 drag.maximumY: Math.max(14, root.height - wHost.height - 84)
+                property real downX: 0; property real downY: 0
+                onPressed: function(m) { downX = wHost.x; downY = wHost.y; }
                 onReleased: {
-                    if (root.width > 10 && root.height > 10) {
+                    var moved = Math.abs(wHost.x - downX) > 4 || Math.abs(wHost.y - downY) > 4;
+                    if (moved && root.width > 10 && root.height > 10) {
                         dexState.moveDesktopWidget(wHost.wId, wHost.x / root.width, wHost.y / root.height);
+                    } else if (!moved) {
+                        root.selectedWidgetId = (root.selectedWidgetId === wHost.wId) ? "" : wHost.wId;
                     }
                 }
             }
 
-            // Hover Remove Badge (Top-Right)
             Rectangle {
-                z: 20
-                anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 8
-                width: 22; height: 22; radius: 11
-                color: rmMa.containsMouse ? "#DC2626" : Qt.rgba(0, 0, 0, 0.45)
-                opacity: (dragMa.containsMouse || rmMa.containsMouse) ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 140 } }
-                LuminaIcon { anchors.centerIn: parent; name: "close"; width: 11; height: 11; color: "#FFFFFF" }
-                MouseArea { id: rmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dexState.removeDesktopWidget(wHost.wId) }
+                z: 40
+                visible: wHost.isSelected
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.top
+                anchors.bottomMargin: 8
+                width: editRow.implicitWidth + 14; height: 32; radius: 16
+                color: Qt.rgba(0.05, 0.065, 0.11, 0.94)
+                border.width: 1; border.color: root.theme.primary
+
+                Row {
+                    id: editRow; anchors.centerIn: parent; spacing: 4
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; minWidthOverride: 28; active: wHost.tier === 0; text: "S"; onClicked: dexState.setDesktopWidgetScale(wHost.wId, 0) }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; minWidthOverride: 28; active: wHost.tier === 1; text: "M"; onClicked: dexState.setDesktopWidgetScale(wHost.wId, 1) }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; minWidthOverride: 28; active: wHost.tier === 2; text: "L"; onClicked: dexState.setDesktopWidgetScale(wHost.wId, 2) }
+                    Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter; color: Qt.rgba(1, 1, 1, 0.18) }
+                    LuminaButton {
+                        theme: root.theme; motion: root.motion; compact: true; iconOnly: true; danger: true; iconName: "trash"
+                        tipText: appState.isRtl ? "حذف ویجت" : "Remove Widget"
+                        onClicked: { root.selectedWidgetId = ""; dexState.removeDesktopWidget(wHost.wId); }
+                    }
+                }
             }
 
-            // WIDGET 1: BESPOKE NEON DIGITAL CLOCK
-            DexNeonClockWidget {
-                visible: wHost.wId === "neon_clock"
-                anchors.fill: parent
-                theme: root.theme; motion: root.motion
-            }
+            DexNeonClockWidget { visible: wHost.wId === "neon_clock"; anchors.fill: parent; theme: root.theme; motion: root.motion }
 
-            // WIDGET 2: DUAL JALALI / GREGORIAN CALENDAR
             ColumnLayout {
                 visible: wHost.wId === "jalali_cal"
                 anchors.fill: parent; anchors.margins: 12; spacing: 6
@@ -103,7 +134,6 @@ Item {
                 }
             }
 
-            // WIDGET 3: DEVICE TELEMETRY (Phone Battery + Thermal + PC RAM/FPS)
             ColumnLayout {
                 visible: wHost.wId === "telemetry"
                 anchors.fill: parent; anchors.margins: 14; spacing: 8
@@ -129,32 +159,31 @@ Item {
                 }
             }
 
-            // WIDGET 4: DESKTOP MEDIA PLAYER (Always LTR!)
             ColumnLayout {
                 visible: wHost.wId === "media_mini"
                 anchors.fill: parent; anchors.margins: 12; spacing: 8
                 RowLayout {
                     Layout.fillWidth: true; spacing: 8
                     Rectangle {
-                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 12
+                        Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 12; clip: true
                         gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: root.theme.primary } GradientStop { position: 1.0; color: root.theme.secondary } }
-                        LuminaIcon { anchors.centerIn: parent; name: "audio"; width: 17; height: 17; color: "#FFFFFF" }
+                        Image { visible: audioState.hasCover; anchors.fill: parent; source: "image://sfwall/audiocover?v=" + audioState.coverRevision; fillMode: Image.PreserveAspectCrop; smooth: true }
+                        LuminaIcon { visible: !audioState.hasCover; anchors.centerIn: parent; name: "audio"; width: 17; height: 17; color: "#FFFFFF" }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 1
-                        Text { text: syncState.mediaTitle; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
-                        Text { visible: syncState.mediaArtist.length > 0; text: syncState.mediaArtist; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Text { text: audioState.isPlaying ? audioState.currentTitle : syncState.mediaTitle; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Text { text: audioState.isPlaying ? audioState.currentArtist : syncState.mediaArtist; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
                     }
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter; spacing: 10
-                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "prev"; onClicked: syncState.sendMediaAction("PREV") }
-                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; active: syncState.mediaPlaying; iconName: syncState.mediaPlaying ? "pause" : "play"; onClicked: syncState.sendMediaAction("PLAY_PAUSE") }
-                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "next"; onClicked: syncState.sendMediaAction("NEXT") }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "prev"; onClicked: { if (audioState.isPlaying || audioState.isPaused) audioState.playPrev(); else syncState.sendMediaAction("PREV"); } }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; active: audioState.isPlaying || syncState.mediaPlaying; iconName: (audioState.isPlaying || syncState.mediaPlaying) ? "pause" : "play"; onClicked: { if (audioState.isPlaying || audioState.isPaused) audioState.togglePlayPause(); else syncState.sendMediaAction("PLAY_PAUSE"); } }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "next"; onClicked: { if (audioState.isPlaying || audioState.isPaused) audioState.playNext(); else syncState.sendMediaAction("NEXT"); } }
                 }
             }
 
-            // WIDGET 5: PERSISTENT QUICK STICKY NOTE
             ColumnLayout {
                 visible: wHost.wId === "quick_note"
                 anchors.fill: parent; anchors.margins: 12; spacing: 6
@@ -172,19 +201,21 @@ Item {
                 }
             }
 
-            // WIDGET 6: REAL ANDROID PHONE WIDGET BRIDGE CARD
             ColumnLayout {
                 visible: wHost.wKind === "phone"
-                anchors.fill: parent; anchors.margins: 12; spacing: 6
+                anchors.fill: parent; anchors.margins: 10; spacing: 6
                 RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    LuminaIcon { name: "widgets"; width: 16; height: 16; color: root.theme.primary }
-                    Text { text: modelData.title; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Layout.fillWidth: true; spacing: 6
+                    LuminaIcon { name: "widgets"; width: 14; height: 14; color: root.theme.primary }
+                    Text { text: modelData.title; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
-                Text {
-                    Layout.fillWidth: true; Layout.fillHeight: true; wrapMode: Text.Wrap
-                    text: appState.isRtl ? "ویجت متصل به گوشی اندروید (SyncFrame Link 2.0)" : "Hosted Android Phone Widget (SyncFrame Link 2.0)"
-                    color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10
+                Rectangle {
+                    Layout.fillWidth: true; Layout.fillHeight: true; radius: 12; color: Qt.rgba(0, 0, 0, 0.26); clip: true
+                    Image {
+                        anchors.fill: parent; anchors.margins: 4
+                        source: modelData.previewKey ? ("image://sfwall/wprev_" + modelData.previewKey + "?v=" + dexState.widgetPreviewRevision) : ""
+                        fillMode: Image.PreserveAspectFit; smooth: true
+                    }
                 }
             }
         }

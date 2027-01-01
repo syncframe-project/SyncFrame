@@ -22,6 +22,7 @@ struct SyncConfigData {
     bool autoInstallCompanion = true;
     bool autoScreenOffOnMirror = true;
     bool autoSyncClipboard = true;
+    std::string dexCalendarMode = "Jalali";
 };
 
 class ConfigSyncManifest {

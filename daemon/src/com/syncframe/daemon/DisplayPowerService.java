@@ -255,6 +255,8 @@ public final class DisplayPowerService {
         else writeSetting("secure", "show_ime_with_hard_keyboard", "1");
         if (!origBrightness.isEmpty()) writeSetting("system", "screen_brightness", origBrightness);
         if (!origBrightMode.isEmpty()) writeSetting("system", "screen_brightness_mode", origBrightMode);
+        try { new ProcessBuilder("wm", "size", "reset").start().waitFor(); } catch (Throwable ignored) {}
+        try { new ProcessBuilder("wm", "density", "reset").start().waitFor(); } catch (Throwable ignored) {}
         stayAwakeActive = false;
         snapshotTaken = false;
     }

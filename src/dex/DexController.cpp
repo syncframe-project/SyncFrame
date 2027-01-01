@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,9 +20,10 @@ namespace syncframe::dex {
 DexController::DexController(syncframe::transport::ConnectivityController* netCtrl,
                              syncframe::video::MirrorController* mirrorCtrl,
                              syncframe::core::AppState* appState,
+                             syncframe::core::WallpaperImageProvider* imgProv,
                              const QString& dataDir,
                              QObject* parent)
-    : QObject(parent), m_netCtrl(netCtrl), m_mirrorCtrl(mirrorCtrl), m_appState(appState),
+    : QObject(parent), m_netCtrl(netCtrl), m_mirrorCtrl(mirrorCtrl), m_appState(appState), m_imgProv(imgProv),
       m_dataDir(dataDir),
       m_iconCacheDir(QDir(dataDir).filePath(QStringLiteral("app_icons"))),
       m_layoutPath(QDir(dataDir).filePath(QStringLiteral("dex_layout.json"))) {
@@ -69,6 +71,7 @@ void DexController::initDefaultWidgets() {
         m.insert(QStringLiteral("kind"), kind);
         m.insert(QStringLiteral("nx"), nx);
         m.insert(QStringLiteral("ny"), ny);
+        m.insert(QStringLiteral("sizeTier"), 1);
         m_activeWidgets.append(m);
     };
     // Default clean, non-overlapping showcase layout (leaving center 4K crystal clear!)
@@ -98,6 +101,7 @@ void DexController::loadDexLayout() {
         m.insert(QStringLiteral("kind"), o.value(QStringLiteral("kind")).toString(QStringLiteral("lumina")));
         m.insert(QStringLiteral("nx"), o.value(QStringLiteral("nx")).toDouble(0.72));
         m.insert(QStringLiteral("ny"), o.value(QStringLiteral("ny")).toDouble(0.06));
+        m.insert(QStringLiteral("sizeTier"), o.value(QStringLiteral("sizeTier")).toInt(1));
         if (!m.value(QStringLiteral("id")).toString().isEmpty()) m_activeWidgets.append(m);
     }
 
@@ -120,6 +124,7 @@ void DexController::saveDexLayout() {
         o.insert(QStringLiteral("kind"), m.value(QStringLiteral("kind")).toString());
         o.insert(QStringLiteral("nx"), m.value(QStringLiteral("nx")).toDouble());
         o.insert(QStringLiteral("ny"), m.value(QStringLiteral("ny")).toDouble());
+        o.insert(QStringLiteral("sizeTier"), m.value(QStringLiteral("sizeTier"), 1).toInt());
         wArr.append(o);
     }
     root.insert(QStringLiteral("widgets"), wArr);
@@ -169,6 +174,11 @@ void DexController::updateClockAndCalendar() {
             m_jalaliDays.append(cell);
         }
     }
+    if (m_pomoRunning && m_pomoRemainSec > 0) {
+        --m_pomoRemainSec;
+        if (m_pomoRemainSec == 0) { m_pomoRunning = false; emit toastRequested(QStringLiteral("Focus Pomodoro Complete!")); }
+        emit pomodoroChanged();
+    }
     emit clockChanged();
 }
 
@@ -182,8 +192,9 @@ void DexController::enterDexSession() {
 
 void DexController::leaveDexSession() {
     if (!m_runningWindows.isEmpty()) {
+        if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_CLEAR"));
         if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
-            m_mirrorCtrl->stopMirror();
+            m_mirrorCtrl->stopMirror(true);
         }
         m_runningWindows.clear();
         m_activeWinPkg.clear();
@@ -312,15 +323,19 @@ void DexController::refreshPhoneWidgets() {
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     if (ip.isEmpty()) return;
     std::thread([this, ip]() {
-        QJsonObject obj; QString err;
-        QVariantList list;
-        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_WIDGETS"), obj, err, 3000)) {
+        QJsonObject obj; QString err; QVariantList list; QStringList provs;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_WIDGETS"), obj, err, 3500)) {
             for (const QJsonValue& v : obj.value(QStringLiteral("widgets")).toArray()) {
                 QJsonObject o = v.toObject();
                 QString pkg = o.value(QStringLiteral("pkg")).toString();
+                QString prov = o.value(QStringLiteral("provider")).toString();
+                QString prevKey = QString::number(qHash(prov));
+                provs.append(prov);
                 QString iconFile = QDir(m_iconCacheDir).filePath(pkg + QStringLiteral(".png"));
                 QVariantMap m;
-                m.insert(QStringLiteral("id"), QStringLiteral("phone:") + o.value(QStringLiteral("provider")).toString());
+                m.insert(QStringLiteral("id"), QStringLiteral("phone:") + prov);
+                m.insert(QStringLiteral("provider"), prov);
+                m.insert(QStringLiteral("previewKey"), prevKey);
                 m.insert(QStringLiteral("pkg"), pkg);
                 m.insert(QStringLiteral("title"), o.value(QStringLiteral("label")).toString());
                 m.insert(QStringLiteral("iconUrl"), QFileInfo::exists(iconFile) ? QUrl::fromLocalFile(iconFile).toString() : QString());
@@ -328,10 +343,33 @@ void DexController::refreshPhoneWidgets() {
                 list.append(m);
             }
         }
-        QMetaObject::invokeMethod(this, [this, list]() {
-            m_phoneWidgets = list;
-            emit widgetsChanged();
+        QMetaObject::invokeMethod(this, [this, ip, list, provs]() {
+            m_phoneWidgets = list; emit widgetsChanged();
+            if (!provs.isEmpty()) fetchWidgetPreviewsAsync(ip, provs);
         }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void DexController::fetchWidgetPreviewsAsync(const QString& ip, const QStringList& providers) {
+    std::thread([this, ip, providers]() {
+        int count = 0;
+        for (const QString& prov : providers) {
+            if (count >= 40) break;
+            QJsonObject obj; QString err;
+            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("WIDGET_PREVIEW ") + prov, obj, err, 1400)) {
+                QByteArray png = QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1());
+                QImage img;
+                if (png.size() > 64 && img.loadFromData(png)) {
+                    QString prevKey = QString::number(qHash(prov));
+                    ++count;
+                    QMetaObject::invokeMethod(this, [this, prevKey, img]() {
+                        if (!m_imgProv) return;
+                        m_imgProv->setWidgetPreview(prevKey, img);
+                        ++m_wPrevRev; emit widgetPreviewsChanged();
+                    }, Qt::QueuedConnection);
+                }
+            }
+        }
     }).detach();
 }
 
@@ -429,8 +467,11 @@ void DexController::closeDexWindow(const QString& pkg) {
     if (m_activeWinPkg == pkg) {
         m_activeWinPkg = m_runningWindows.isEmpty() ? QString() : m_runningWindows.last().toMap().value(QStringLiteral("pkg")).toString();
     }
-    if (m_runningWindows.isEmpty() && m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
-        m_mirrorCtrl->stopMirror();
+    if (m_runningWindows.isEmpty()) {
+        if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_CLEAR"));
+        if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
+            m_mirrorCtrl->stopMirror(false);
+        }
     }
     emit windowsChanged();
 }
@@ -490,6 +531,7 @@ void DexController::toggleDesktopWidget(const QString& widgetId, const QString& 
     double ny = 0.06 + (m_activeWidgets.size() % 3) * 0.24;
     m.insert(QStringLiteral("nx"), std::clamp(nx, 0.14, 0.76));
     m.insert(QStringLiteral("ny"), std::clamp(ny, 0.05, 0.68));
+    m.insert(QStringLiteral("sizeTier"), 1);
     m_activeWidgets.append(m);
     saveDexLayout();
     emit widgetsChanged();
@@ -514,11 +556,37 @@ void DexController::moveDesktopWidget(const QString& widgetId, double nx, double
             m.insert(QStringLiteral("ny"), std::clamp(ny, 0.02, 0.78));
             m_activeWidgets[i] = m;
             saveDexLayout();
-            emit widgetsChanged();
             return;
         }
     }
 }
+
+void DexController::setDesktopWidgetScale(const QString& widgetId, int sizeTier) {
+    int tier = std::clamp(sizeTier, 0, 2);
+    for (int i = 0; i < m_activeWidgets.size(); ++i) {
+        auto m = m_activeWidgets[i].toMap();
+        if (m.value(QStringLiteral("id")).toString() == widgetId) {
+            m.insert(QStringLiteral("sizeTier"), tier);
+            m_activeWidgets[i] = m;
+            saveDexLayout(); emit widgetsChanged();
+            return;
+        }
+    }
+}
+
+void DexController::resizeDexAppDisplay(int widthPx, int heightPx) {
+    if (!m_netCtrl || !m_netCtrl->daemonRunning()) return;
+    int w = std::clamp((widthPx / 16) * 16, 480, 1920);
+    int h = std::clamp((heightPx / 16) * 16, 360, 1440);
+    int dpi = (w >= 960) ? 160 : ((w >= 640) ? 190 : 220);
+    m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_RESIZE %1 %2 %3").arg(w).arg(h).arg(dpi));
+}
+
+QString DexController::pomodoroText() const {
+    return QStringLiteral("%1:%2").arg(m_pomoRemainSec / 60, 2, 10, QChar('0')).arg(m_pomoRemainSec % 60, 2, 10, QChar('0'));
+}
+void DexController::togglePomodoro() { m_pomoRunning = !m_pomoRunning; emit pomodoroChanged(); }
+void DexController::resetPomodoro() { m_pomoRunning = false; m_pomoRemainSec = 25 * 60; emit pomodoroChanged(); }
 
 void DexController::setQuickNoteText(const QString& txt) {
     if (m_quickNote == txt) return;

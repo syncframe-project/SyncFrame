@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.1.0 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,10 @@ add_test(NAME Phase3VideoMagicTests COMMAND SyncFramePhase3Tests)
 add_executable(SyncFramePhase5Tests src/dex/JalaliCalendar.cpp tests/test_phase5_dex.cpp)
 target_include_directories(SyncFramePhase5Tests PRIVATE src)
 add_test(NAME Phase4ContinuityTests COMMAND SyncFramePhase4Tests)
+add_executable(SyncFramePhase6Tests src/audio/LrcParser.cpp tests/test_phase6_audio.cpp)
+target_include_directories(SyncFramePhase6Tests PRIVATE src)
 add_test(NAME Phase5DexTests COMMAND SyncFramePhase5Tests)
+add_test(NAME Phase6AudioTests COMMAND SyncFramePhase6Tests)
 
 if(WIN32)
     add_executable(SyncFrame WIN32 src/launcher/SyncFrameLauncher.cpp assets/app.rc)
@@ -56,7 +59,9 @@ set(FFMPEG_ROOT "" CACHE PATH "Path to FFmpeg shared SDK root")
 find_path(FFMPEG_INCLUDE_DIR libavcodec/avcodec.h HINTS "${FFMPEG_ROOT}/include")
 find_library(AVCODEC_LIB  NAMES avcodec  HINTS "${FFMPEG_ROOT}/lib")
 find_library(AVUTIL_LIB   NAMES avutil   HINTS "${FFMPEG_ROOT}/lib")
-find_library(SWSCALE_LIB  NAMES swscale  HINTS "${FFMPEG_ROOT}/lib")
+find_library(AVFORMAT_LIB   NAMES avformat   HINTS "${FFMPEG_ROOT}/lib")
+find_library(SWSCALE_LIB    NAMES swscale    HINTS "${FFMPEG_ROOT}/lib")
+find_library(SWRESAMPLE_LIB NAMES swresample HINTS "${FFMPEG_ROOT}/lib")
 
 set(SYNCFRAME_QML_FILES
     qml/Main.qml
@@ -76,6 +81,9 @@ set(SYNCFRAME_QML_FILES
     qml/DexNotificationsSheet.qml
     qml/DexCalendarSheet.qml
     qml/DexAppWindow.qml
+    qml/DexDynamicHubSheet.qml
+    qml/AudioStudioWindow.qml
+    qml/WindowResizeEdges.qml
     qml/LuminaTheme.qml
     qml/LuminaMotion.qml
     qml/CrystalWallpaperCanvas.qml
@@ -119,6 +127,9 @@ set(CORE_SOURCES
     src/sync/SyncHubController.hpp src/sync/SyncHubController.cpp
     src/dex/JalaliCalendar.hpp src/dex/JalaliCalendar.cpp
     src/dex/DexController.hpp src/dex/DexController.cpp
+    src/audio/LrcParser.hpp src/audio/LrcParser.cpp
+    src/audio/WasapiAudioEngine.hpp src/audio/WasapiAudioEngine.cpp
+    src/audio/AudioStudioController.hpp src/audio/AudioStudioController.cpp
     src/transport/AdbPacket.hpp src/transport/AdbPacket.cpp
     src/transport/AdbCrypto.hpp src/transport/AdbCrypto.cpp
     src/transport/AdbTransport.hpp src/transport/AdbTransport.cpp
@@ -158,13 +169,13 @@ set_target_properties(SyncFrameCore PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUND
 target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_OPENSSL=1)
 target_link_libraries(SyncFrameCore PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick Qt6::QuickControls2 OpenSSL::SSL OpenSSL::Crypto)
 
-if(FFMPEG_INCLUDE_DIR AND AVCODEC_LIB AND AVUTIL_LIB AND SWSCALE_LIB)
-    message(STATUS "SyncFrame 2.0: Linking FFmpeg LGPL SDK from ${FFMPEG_INCLUDE_DIR}")
+if(FFMPEG_INCLUDE_DIR AND AVCODEC_LIB AND AVFORMAT_LIB AND AVUTIL_LIB AND SWSCALE_LIB AND SWRESAMPLE_LIB)
+    message(STATUS "SyncFrame 2.0: Linking FFmpeg LGPL SDK (Video + Direct WASAPI Audio) from ${FFMPEG_INCLUDE_DIR}")
     target_compile_definitions(SyncFrameCore PRIVATE SYNCFRAME_HAS_FFMPEG=1)
     target_include_directories(SyncFrameCore PRIVATE "${FFMPEG_INCLUDE_DIR}")
-    target_link_libraries(SyncFrameCore PRIVATE "${AVCODEC_LIB}" "${AVUTIL_LIB}" "${SWSCALE_LIB}")
+    target_link_libraries(SyncFrameCore PRIVATE "${AVCODEC_LIB}" "${AVFORMAT_LIB}" "${AVUTIL_LIB}" "${SWSCALE_LIB}" "${SWRESAMPLE_LIB}")
 else()
-    message(FATAL_ERROR "FFmpeg SDK (libavcodec, libavutil, libswscale) is required! Pass -DFFMPEG_ROOT=...")
+    message(FATAL_ERROR "FFmpeg SDK (avcodec, avformat, avutil, swscale, swresample) is required! Pass -DFFMPEG_ROOT=...")
 endif()
 
 if(WIN32)

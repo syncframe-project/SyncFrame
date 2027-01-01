@@ -288,6 +288,6 @@ Window {
         }
 
         LuminaToastBanner { theme: lumina; bottomOffset: 56 }
-        MouseArea { z: 200; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 16; height: 16; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
+        WindowResizeEdges { targetWindow: win }
     }
 }

@@ -724,8 +724,8 @@ void ConnectivityController::probeCompanionApp() {
                 appendLog(QStringLiteral("SyncFrame Link 2.0 App ONLINE (v%1, notifs=%2)")
                               .arg(appVer)
                               .arg(obj.value(QStringLiteral("notifsReady")).toBool() ? "OK" : "NeedPerm"));
-                if (appVer != QStringLiteral("2.1.0") && m_autoInstallCompanion && companionApkPresent() && isConnected()) {
-                    appendLog(QStringLiteral("Phone Companion App v%1 is outdated — auto-updating to v2.1.0...").arg(appVer));
+                if (appVer != QStringLiteral("2.2.0") && m_autoInstallCompanion && companionApkPresent() && isConnected()) {
+                    appendLog(QStringLiteral("Phone Companion App v%1 is outdated — auto-updating to v2.2.0...").arg(appVer));
                     installCompanionApk();
                 }
             }
@@ -873,7 +873,7 @@ void ConnectivityController::installCompanionApk() {
 
 QString ConnectivityController::fullDiagnosticsText() const {
     QString raw = QStringLiteral(
-        "=== SyncFrame 2.1.0 Full Diagnostics ===\n"
+        "=== SyncFrame 2.2.0 Full Diagnostics ===\n"
         "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
         "Companion  : %5 (Port 53560)\n"
         "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"

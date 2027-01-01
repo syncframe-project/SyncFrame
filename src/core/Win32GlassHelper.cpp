@@ -30,7 +30,7 @@ bool gTrayAdded = false;
 constexpr UINT kTrayIconId = 2026;
 constexpr UINT_PTR kGlassSubclassId = 0x53463201;
 
-void applyColorlessCrystalAcrylic(HWND hwnd, bool enableGlass, double blurLevel) {
+void applyDarkClearAcrylic(HWND hwnd, bool enableGlass, double blurLevel) {
     HMODULE hUser = GetModuleHandleW(L"user32.dll");
     if (!hUser) return;
     auto setWca = reinterpret_cast<SetWcaFn>(GetProcAddress(hUser, "SetWindowCompositionAttribute"));
@@ -41,21 +41,22 @@ void applyColorlessCrystalAcrylic(HWND hwnd, bool enableGlass, double blurLevel)
 
     AccentPolicy acc{};
     if (!enableGlass) {
-        acc.accentState = 0; // ACCENT_DISABLED -> 100% opaque Material 3 Expressive
+        acc.accentState = 0;
     } else {
         double bl = std::clamp(blurLevel, 0.0, 1.0);
-        // 0x01000000 = Windows 11 PURE COLORLESS CLEAR ACRYLIC (alpha=1, RGB=0,0,0 -> ZERO gray veil, ZERO black veil!)
-        // When slider is 0%, falls back to pure transparent glass without blur.
-        acc.accentState = (bl <= 0.03) ? 2 /* TRANSPARENTGRADIENT */ : 4 /* ACCENT_ENABLE_ACRYLICBLURBEHIND */;
+        int alpha = std::clamp(static_cast<int>(std::lround(14.0 + bl * 38.0)), 12, 56);
+        int r = 4, g = 6, b = 10;
+        int abgr = (alpha << 24) | (b << 16) | (g << 8) | r;
+        acc.accentState = (bl <= 0.03) ? 2 : 4;
         acc.accentFlags = 2;
-        acc.gradientColor = (bl <= 0.03) ? 0x01000000 : 0x01000000;
+        acc.gradientColor = abgr;
     }
     WindowCompositionAttributeData data{19, &acc, sizeof(acc)};
     setWca(hwnd, &data);
 }
 
-LRESULT CALLBACK GlassResizeSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
-                                         UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
+LRESULT CALLBACK GlassBorderlessSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                             UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
     const bool resizable = (dwRefData != 0);
     if (msg == WM_ERASEBKGND) return 1;
     if (msg == WM_NCHITTEST && resizable && !IsZoomed(hwnd)) {
@@ -76,7 +77,7 @@ LRESULT CALLBACK GlassResizeSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPA
         if (top)             return HTTOP;
         if (bottom)          return HTBOTTOM;
     }
-    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, GlassResizeSubclassProc, uIdSubclass);
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, GlassBorderlessSubclassProc, uIdSubclass);
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 } // namespace
@@ -88,19 +89,31 @@ void Win32GlassHelper::applyNativeWindowStyle(QWindow* window, bool enableGlass,
     HWND hwnd = reinterpret_cast<HWND>(window->winId());
     if (!hwnd) return;
 
-    // DO NOT mutate GWL_STYLE (avoids classic Win32 white caption artifact & keeps Qt Taskbar flags intact!)
     if (window->visibility() != QWindow::FullScreen) {
-        SetWindowSubclass(hwnd, GlassResizeSubclassProc, kGlassSubclassId, resizable ? 1 : 0);
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        LONG_PTR desired = (style & ~(WS_CAPTION | WS_SYSMENU | WS_DLGFRAME | WS_BORDER)) | WS_POPUP | WS_MINIMIZEBOX;
+        if (resizable) desired |= WS_THICKFRAME;
+        else desired &= ~WS_THICKFRAME;
+        if (style != desired) {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, desired);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        }
+        LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if ((exStyle & WS_EX_APPWINDOW) == 0) {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (exStyle & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW);
+        }
+        SetWindowSubclass(hwnd, GlassBorderlessSubclassProc, kGlassSubclassId, resizable ? 1 : 0);
     }
 
     BOOL darkMode = TRUE;
     DwmSetWindowAttribute(hwnd, 20, &darkMode, sizeof(darkMode));
-    DWORD cornerPref = (window->visibility() == QWindow::FullScreen) ? 1u : 2u; // DWMWCP_ROUND
+    DWORD cornerPref = (window->visibility() == QWindow::FullScreen) ? 1u : 2u;
     DwmSetWindowAttribute(hwnd, 33, &cornerPref, sizeof(cornerPref));
     MARGINS margins = {-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 
-    applyColorlessCrystalAcrylic(hwnd, enableGlass, blurLevel);
+    applyDarkClearAcrylic(hwnd, enableGlass, blurLevel);
 
     ChangeWindowMessageFilterEx(hwnd, 0x0233, MSGFLT_ALLOW, nullptr);
     ChangeWindowMessageFilterEx(hwnd, 0x004A, MSGFLT_ALLOW, nullptr);

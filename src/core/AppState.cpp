@@ -37,6 +37,7 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
         m_autoInstallCompanion = saved.autoInstallCompanion;
         m_autoScreenOffOnMirror = saved.autoScreenOffOnMirror;
         m_autoSyncClipboard = saved.autoSyncClipboard;
+        m_dexCalendarMode = QString::fromStdString(saved.dexCalendarMode);
     }
 
     applyMonetSeed(m_primaryHex.isEmpty() ? QStringLiteral("#F72585") : m_primaryHex, m_secondaryHex);
@@ -104,6 +105,7 @@ void AppState::saveConfigNow() {
     c.autoInstallCompanion = m_autoInstallCompanion;
     c.autoScreenOffOnMirror = m_autoScreenOffOnMirror;
     c.autoSyncClipboard = m_autoSyncClipboard;
+    c.dexCalendarMode = m_dexCalendarMode.toStdString();
 
     bool ok = syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toUtf8().toStdString(), c);
     if (!ok) {
@@ -144,6 +146,14 @@ void AppState::setAutoScreenOffOnMirror(bool v) {
 void AppState::setAutoSyncClipboard(bool v) {
     if (m_autoSyncClipboard == v) return;
     m_autoSyncClipboard = v;
+    emit devicePrefsChanged();
+    saveConfigNow();
+}
+void AppState::setDexCalendarMode(const QString& mode) {
+    QString n = (mode.compare(QStringLiteral("Gregorian"), Qt::CaseInsensitive) == 0)
+        ? QStringLiteral("Gregorian") : QStringLiteral("Jalali");
+    if (m_dexCalendarMode == n) return;
+    m_dexCalendarMode = n;
     emit devicePrefsChanged();
     saveConfigNow();
 }

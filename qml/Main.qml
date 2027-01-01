@@ -11,13 +11,14 @@ Window {
     visible: true
     color: "transparent"
     title: "SyncFrame 2.0"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint
+    flags: Qt.Window | Qt.FramelessWindowHint
 
     property bool uiReady: false
     property var activeDexWin: null
     property var activeMirrorWin: null
     property var activeSyncWin: null
     property var activeWebcamWin: null
+    property var activeAudioWin: null
 
     Component.onCompleted: {
         if (appState.lastDeviceIp.length > 0) {
@@ -51,6 +52,7 @@ Window {
             activeDexWin.toggleSettingsRequested.connect(function(t, sx, sy) { settingsWin.toggleAtTab(t, sx, sy); });
             activeDexWin.openMirrorRequested.connect(function() { launchMirrorWindow(false); });
             activeDexWin.openSyncHubRequested.connect(function() { launchSyncWindow(false); });
+            activeDexWin.openAudioStudioRequested.connect(function() { launchAudioWindow(false); });
         }
         activeDexWin.showFullScreen();
         activeDexWin.raise();
@@ -105,6 +107,21 @@ Window {
         win.hide();
     }
 
+    function launchAudioWindow(hideLauncher) {
+        if (!activeAudioWin) {
+            activeAudioWin = audioComp.createObject(win);
+            activeAudioWin.closedRequested.connect(function() {
+                var w = activeAudioWin; activeAudioWin = null;
+                if (w) Qt.callLater(w.destroy);
+                if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
+            });
+        }
+        activeAudioWin.show();
+        activeAudioWin.raise();
+        activeAudioWin.requestActivate();
+        if (hideLauncher !== false) win.hide();
+    }
+
     Connections {
         target: netState
         function onStateChanged() {
@@ -145,7 +162,7 @@ Window {
                         Rectangle {
                             implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 17; radius: 9
                             color: lumina.primaryContainer; anchors.verticalCenter: parent.verticalCenter
-                            Text { id: vTxt; anchors.centerIn: parent; text: "2.1.0"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
+                            Text { id: vTxt; anchors.centerIn: parent; text: "2.2.0"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
                         }
                     }
 
@@ -328,11 +345,11 @@ Window {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     LuminaCardButton {
                         anchors.fill: parent; theme: lumina; motion: luminaMotion
-                        iconName: "audio"; ready: false; featured: false
+                        iconName: "audio"; ready: true; featured: false
                         titleText: appState.isRtl ? "صوتی" : "Audio"
-                        subText: appState.isRtl ? "WASAPI + لایریکس" : "WASAPI + Lyrics"
-                        badgeText: "P6"
-                        onClicked: appState.showToast(appState.isRtl ? "استودیوی صوتی WASAPI در فاز ۶ فعال می‌شود." : "WASAPI Audio Studio unlocks in Phase 6.")
+                        subText: appState.isRtl ? "WASAPI بیت‌پرفکت + لایریکس" : "Bit-Perfect WASAPI + Lyrics"
+                        badgeText: "LIVE"
+                        onClicked: win.launchAudioWindow(true)
                     }
                 }
             }
@@ -365,4 +382,5 @@ Window {
     Component { id: mirrorComp; MirrorWindow {} }
     Component { id: syncComp;   SyncHubWindow {} }
     Component { id: webcamComp; WebcamWindow {} }
+    Component { id: audioComp;  AudioStudioWindow {} }
 }

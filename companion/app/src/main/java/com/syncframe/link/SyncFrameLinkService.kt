@@ -16,7 +16,11 @@ import android.appwidget.AppWidgetManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.content.ComponentName
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
+import android.provider.MediaStore
+import java.io.RandomAccessFile
 import android.util.Base64
 import android.os.BatteryManager
 import android.os.Build
@@ -214,7 +218,7 @@ class SyncFrameLinkService : Service() {
                     val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                     val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
                     val media = SyncFrameNotificationListener.queryActiveMedia(this)
-                    val json = """{"ok":true,"version":"2.1.0","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    val json = """{"ok":true,"version":"2.2.0","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
                     writeLineUtf8(dos, json)
                 }
 
@@ -403,7 +407,7 @@ class SyncFrameLinkService : Service() {
 
                 reqLine == "LIST_WIDGETS" -> {
                     val awm = AppWidgetManager.getInstance(this)
-                    val providers = awm.installedProviders.take(40)
+                    val providers = awm.installedProviders.sortedBy { try { it.loadLabel(packageManager).lowercase() } catch (_: Throwable) { it.provider.packageName } }
                     val pm = packageManager
                     val sb = StringBuilder("""{"ok":true,"widgets":[""")
                     providers.forEachIndexed { idx, info ->
@@ -414,6 +418,144 @@ class SyncFrameLinkService : Service() {
                     }
                     sb.append("]}")
                     writeLineUtf8(dos, sb.toString())
+                }
+
+                reqLine.startsWith("WIDGET_PREVIEW ") -> {
+                    val provStr = reqLine.substring(15).trim()
+                    val b64 = try {
+                        val awm = AppWidgetManager.getInstance(this)
+                        val comp = ComponentName.unflattenFromString(provStr)
+                        val info = awm.installedProviders.firstOrNull { it.provider == comp }
+                        if (info != null) {
+                            val d = try { info.loadPreviewImage(this, 0) } catch (_: Throwable) { null }
+                                ?: try { info.loadIcon(this, 0) } catch (_: Throwable) { null }
+                                ?: try { packageManager.getApplicationIcon(info.provider.packageName) } catch (_: Throwable) { null }
+                            if (d != null) {
+                                val w = d.intrinsicWidth.coerceIn(96, 360)
+                                val h = d.intrinsicHeight.coerceIn(96, 240)
+                                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                val cv = Canvas(bmp)
+                                d.setBounds(0, 0, w, h)
+                                d.draw(cv)
+                                val baos = ByteArrayOutputStream()
+                                bmp.compress(Bitmap.CompressFormat.PNG, 88, baos)
+                                bmp.recycle()
+                                Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                            } else ""
+                        } else ""
+                    } catch (_: Throwable) { "" }
+                    writeLineUtf8(dos, """{"ok":${b64.isNotEmpty()},"b64":"$b64"}""")
+                }
+
+                reqLine == "AUDIO_SCAN" -> {
+                    val sb = StringBuilder("""{"ok":true,"tracks":[""")
+                    var count = 0
+                    val seen = HashSet<String>()
+                    try {
+                        val cols = arrayOf(
+                            MediaStore.Audio.Media.DATA,
+                            MediaStore.Audio.Media.TITLE,
+                            MediaStore.Audio.Media.ARTIST,
+                            MediaStore.Audio.Media.ALBUM,
+                            MediaStore.Audio.Media.DURATION,
+                            MediaStore.Audio.Media.SIZE
+                        )
+                        contentResolver.query(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            cols,
+                            "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DATA} LIKE '%.flac' OR ${MediaStore.Audio.Media.DATA} LIKE '%.wav'",
+                            null,
+                            "${MediaStore.Audio.Media.TITLE} ASC"
+                        )?.use { cur ->
+                            while (cur.moveToNext() && count < 1500) {
+                                val path = cur.getString(0) ?: continue
+                                val f = File(path)
+                                if (!f.exists() || !f.isFile || !seen.add(path)) continue
+                                val title = cur.getString(1)?.takeIf { it.isNotBlank() } ?: f.nameWithoutExtension
+                                val artist = cur.getString(2)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
+                                val album = cur.getString(3)?.takeIf { it.isNotBlank() } ?: (f.parentFile?.name ?: "Music")
+                                val durMs = cur.getLong(4)
+                                val sz = cur.getLong(5)
+                                val ext = f.extension.uppercase()
+                                if (count > 0) sb.append(',')
+                                sb.append("""{"path":"${esc(path)}","title":"${esc(title)}","artist":"${esc(artist)}","album":"${esc(album)}","folder":"${esc(f.parentFile?.name ?: "Music")}","ext":"${esc(ext)}","durationMs":$durMs,"size":$sz}""")
+                                count++
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    sb.append("]}")
+                    writeLineUtf8(dos, sb.toString())
+                }
+
+                reqLine.startsWith("AUDIO_COVER ") -> {
+                    val path = reqLine.substring(12).trim()
+                    var b64 = ""
+                    try {
+                        val mmr = MediaMetadataRetriever()
+                        mmr.setDataSource(path)
+                        val pic = mmr.embeddedPicture
+                        mmr.release()
+                        if (pic != null && pic.size > 64) {
+                            b64 = Base64.encodeToString(pic, Base64.NO_WRAP)
+                        } else {
+                            val dir = File(path).parentFile
+                            val sidecar = listOf("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg")
+                                .mapNotNull { n -> dir?.let { File(it, n) } }
+                                .firstOrNull { it.exists() && it.isFile && it.length() in 65..2_500_000 }
+                            if (sidecar != null) b64 = Base64.encodeToString(sidecar.readBytes(), Base64.NO_WRAP)
+                        }
+                    } catch (_: Throwable) {}
+                    writeLineUtf8(dos, """{"ok":${b64.isNotEmpty()},"b64":"$b64"}""")
+                }
+
+                reqLine.startsWith("AUDIO_LYRICS ") -> {
+                    val path = reqLine.substring(13).trim()
+                    var lrcText = ""
+                    try {
+                        val f = File(path)
+                        val base = f.nameWithoutExtension
+                        val lrcFile = f.parentFile?.let { dir ->
+                            listOf("$base.lrc", "$base.LRC", "$base.fa.lrc").map { File(dir, it) }.firstOrNull { it.exists() && it.isFile }
+                        }
+                        if (lrcFile != null) {
+                            val raw = lrcFile.readBytes()
+                            lrcText = if (raw.size >= 2 && raw[0] == 0xFF.toByte() && raw[1] == 0xFE.toByte()) {
+                                String(raw, 2, raw.size - 2, Charsets.UTF_16LE)
+                            } else if (raw.size >= 2 && raw[0] == 0xFE.toByte() && raw[1] == 0xFF.toByte()) {
+                                String(raw, 2, raw.size - 2, Charsets.UTF_16BE)
+                            } else {
+                                String(raw, StandardCharsets.UTF_8).removePrefix("﻿")
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                    val b64 = Base64.encodeToString(lrcText.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                    writeLineUtf8(dos, """{"ok":${lrcText.isNotEmpty()},"b64":"$b64"}""")
+                }
+
+                reqLine.startsWith("AUDIO_STREAM ") -> {
+                    val rest = reqLine.substring(13).trim()
+                    val sp = rest.indexOf(' ')
+                    val offset = if (sp > 0) (rest.substring(0, sp).toLongOrNull() ?: 0L) else 0L
+                    val path = if (sp > 0) rest.substring(sp + 1).trim() else rest
+                    val f = File(path)
+                    if (!f.exists() || !f.isFile) {
+                        writeLineUtf8(dos, """{"ok":false,"error":"not_found"}""")
+                    } else {
+                        val len = f.length()
+                        val start = offset.coerceIn(0L, len)
+                        sock.soTimeout = 0
+                        writeLineUtf8(dos, """{"ok":true,"size":$len,"offset":$start,"name":"${esc(f.name)}"}""")
+                        RandomAccessFile(f, "r").use { raf ->
+                            raf.seek(start)
+                            val buf = ByteArray(262144)
+                            while (isRunning) {
+                                val n = raf.read(buf)
+                                if (n <= 0) break
+                                dos.write(buf, 0, n)
+                            }
+                            dos.flush()
+                        }
+                    }
                 }
 
                 reqLine == "NOTIFS" -> {

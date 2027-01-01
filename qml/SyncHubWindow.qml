@@ -12,7 +12,7 @@ Window {
     visible: true
     color: "transparent"
     title: "SyncFrame 2.0 — Sync"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint | (pinOnTop ? Qt.WindowStaysOnTopHint : 0)
+    flags: Qt.Window | Qt.FramelessWindowHint | (pinOnTop ? Qt.WindowStaysOnTopHint : 0)
     transientParent: null
 
     signal closedRequested()

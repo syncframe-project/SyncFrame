@@ -43,34 +43,30 @@ void main() {
 
     vec2 uv = qt_TexCoord0;
 
-    // 1. Ultra-light colorless optical crystal base (ZERO muddy gray veil!)
-    float edgeFactor = clamp(1.0 - clamp(-d / 32.0, 0.0, 1.0), 0.0, 1.0);
-    vec3 baseRgb = mix(vec3(0.02, 0.03, 0.05), vec3(0.08, 0.10, 0.14), edgeFactor * 0.65);
+    float edgeFactor = clamp(1.0 - clamp(-d / 38.0, 0.0, 1.0), 0.0, 1.0);
+    vec3 baseRgb = mix(vec3(0.032, 0.042, 0.072), vec3(0.060, 0.072, 0.118), edgeFactor * 0.75);
 
-    // 2. Subtle luminous Monet chromatic refraction near top-left & bottom-right glass bevels
-    float g1 = smoothstep(0.70, 0.0, length(uv - vec2(0.12, 0.06)));
-    float g2 = smoothstep(0.75, 0.0, length(uv - vec2(0.90, 0.92)));
-    baseRgb += uPrimaryColor.rgb * (g1 * 0.14);
-    baseRgb += uSecondaryColor.rgb * (g2 * 0.12);
+    float g1 = smoothstep(0.95, 0.0, length(uv - vec2(0.14, 0.08)));
+    float g2 = smoothstep(1.05, 0.0, length(uv - vec2(0.88, 0.90)));
+    baseRgb += uPrimaryColor.rgb * (g1 * 0.11);
+    baseRgb += uSecondaryColor.rgb * (g2 * 0.09);
 
-    // 3. Crisp optical glass specular reflection & fine micro-frost crystalline grain
-    float diag = exp(-pow((uv.x * 0.58 + uv.y * 0.82) - 0.16, 2.0) * 20.0);
-    float topGlint = smoothstep(0.11, 0.0, uv.y) * 0.14;
-    baseRgb += vec3(0.95, 0.98, 1.0) * (diag * 0.085 + topGlint);
-    float grain = (hash12(floor(px)) - 0.5) * (0.024 + uBlurLevel * 0.026);
+    float diag = exp(-pow((uv.x * 0.55 + uv.y * 0.85) - 0.18, 2.0) * 18.0);
+    float topSheen = smoothstep(0.16, 0.0, uv.y) * 0.10;
+    baseRgb += vec3(0.90, 0.95, 1.0) * (diag * 0.065 + topSheen);
+
+    float grain = (hash12(floor(px)) - 0.5) * (0.018 + uBlurLevel * 0.022);
     baseRgb += vec3(grain);
 
-    // 4. Diamond-sharp 1.5px optical Fresnel glass rim
-    float rim = (1.0 - smoothstep(0.0, 1.55, abs(d))) * mask;
-    float innerBevel = smoothstep(-3.0, -0.8, d) * smoothstep(0.0, -0.8, d);
-    float bevelDir = clamp(1.0 - (uv.x * 0.45 + uv.y * 0.75), 0.18, 1.0);
+    float rim = (1.0 - smoothstep(0.0, 1.65, abs(d))) * mask;
+    float innerBevel = smoothstep(-3.2, -0.8, d) * smoothstep(0.0, -0.8, d);
+    float bevelDir = clamp(1.0 - (uv.x * 0.45 + uv.y * 0.75), 0.15, 1.0);
     vec3 rimColor = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, clamp(uv.x * 0.7 + uv.y * 0.3, 0.0, 1.0));
-    vec3 finalRim = mix(rimColor, vec3(1.0), bevelDir * 0.70);
+    vec3 finalRim = mix(rimColor, vec3(0.96, 0.98, 1.0), bevelDir * 0.62);
 
-    // CRYSTAL CLEAR translucent alpha (5%..19% body -> lets vivid colorful desktop blur shine brightly through!)
-    float bodyAlpha = clamp(0.05 + uBlurLevel * 0.14 + edgeFactor * 0.07, 0.04, 0.28);
-    vec3 col = mix(baseRgb, finalRim, clamp(rim * 0.84 + innerBevel * bevelDir * 0.28, 0.0, 1.0));
-    float alpha = clamp(max(bodyAlpha, rim * 0.88), 0.0, 1.0) * mask * qt_Opacity;
+    float bodyAlpha = clamp(0.12 + uBlurLevel * 0.24 + edgeFactor * 0.08, 0.10, 0.46);
+    vec3 col = mix(baseRgb, finalRim, clamp(rim * 0.78 + innerBevel * bevelDir * 0.24, 0.0, 1.0));
+    float alpha = clamp(max(bodyAlpha, rim * 0.84), 0.0, 1.0) * mask * qt_Opacity;
 
     fragColor = vec4(col * alpha, alpha);
 }

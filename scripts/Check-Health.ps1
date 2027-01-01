@@ -186,6 +186,7 @@ $apis = @{
     "webcamState" = Extract-QtApi "src/video/WebcamController.hpp"
     "syncState"   = Extract-QtApi "src/sync/SyncHubController.hpp"
     "dexState"    = Extract-QtApi "src/dex/DexController.hpp"
+    "audioState"  = Extract-QtApi "src/audio/AudioStudioController.hpp"
 }
 
 $qmlFiles = Get-ChildItem -Path (Join-Path $root "qml") -Filter "*.qml" -File

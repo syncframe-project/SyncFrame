@@ -28,7 +28,11 @@ public final class ScreenStreamer {
     private Thread acceptThread;
     private int screenWidth = 1080;
     private int screenHeight = 2400;
-    private volatile int currentRotation = 0; // 0=0deg, 1=90deg, 2=180deg, 3=270deg
+    private volatile int currentRotation = 0;
+    private volatile int dexReqW = 0;
+    private volatile int dexReqH = 0;
+    private volatile int dexReqDpi = 160;
+    private volatile int dexProfileRev = 0;
     private volatile String activeCapturePath = "idle";
     private volatile String activeCodecLabel = "HEVC";
     private volatile String lastCaptureError = "";
@@ -38,6 +42,15 @@ public final class ScreenStreamer {
     public int getCurrentRotation() { return currentRotation; }
     public int getRotatedWidth()  { return (currentRotation % 2 == 1) ? screenHeight : screenWidth; }
     public int getRotatedHeight() { return (currentRotation % 2 == 1) ? screenWidth : screenHeight; }
+    public synchronized void setDexWindowProfile(int w, int h, int dpi) {
+        dexReqW = Math.max(480, Math.min(1920, (w / 16) * 16));
+        dexReqH = Math.max(360, Math.min(1440, (h / 16) * 16));
+        dexReqDpi = Math.max(120, Math.min(320, dpi));
+        ++dexProfileRev;
+    }
+    public synchronized void clearDexWindowProfile() {
+        if (dexReqW != 0 || dexReqH != 0) { dexReqW = 0; dexReqH = 0; ++dexProfileRev; }
+    }
     public boolean isStreaming() { return streaming; }
     public String getActiveCapturePath() { return activeCapturePath; }
     public String getActiveCodecLabel()  { return activeCodecLabel; }
@@ -125,11 +138,19 @@ public final class ScreenStreamer {
 
         while (streaming) {
             int rot = probeDisplayRotation();
-            int srcW = (rot % 2 == 1) ? screenHeight : screenWidth;
-            int srcH = (rot % 2 == 1) ? screenWidth : screenHeight;
-            double scale = Math.min(1.0, (double) maxDim / Math.max(srcW, srcH));
-            int encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), caps.isMediaTek);
-            int encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), caps.isMediaTek);
+            int startDexRev = dexProfileRev;
+            int srcW, srcH, encW, encH;
+            if (dexReqW > 0 && dexReqH > 0) {
+                srcW = dexReqW; srcH = dexReqH;
+                encW = EncoderProfiles.alignDimension(dexReqW, caps.isMediaTek);
+                encH = EncoderProfiles.alignDimension(dexReqH, caps.isMediaTek);
+            } else {
+                srcW = (rot % 2 == 1) ? screenHeight : screenWidth;
+                srcH = (rot % 2 == 1) ? screenWidth : screenHeight;
+                double scale = Math.min(1.0, (double) maxDim / Math.max(srcW, srcH));
+                encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), caps.isMediaTek);
+                encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), caps.isMediaTek);
+            }
 
             String mime = "video/avc";
             int codecId = CODEC_H264;
@@ -137,20 +158,20 @@ public final class ScreenStreamer {
             else if (caps.hasHevc) { mime = "video/hevc"; codecId = CODEC_HEVC; activeCodecLabel = "H.265/HEVC"; }
             else { activeCodecLabel = "H.264"; }
 
-            int res = tryMediaCodecSurfaceStream(dos, mime, codecId, rot, srcW, srcH, encW, encH, bitrateBps, fps);
+            int res = tryMediaCodecSurfaceStream(dos, mime, codecId, rot, startDexRev, srcW, srcH, encW, encH, bitrateBps, fps);
             if (res == 1) continue;
             if (res == 2) return;
 
             if (codecId != CODEC_H264 && streaming) {
                 activeCodecLabel = "H.264";
-                res = tryMediaCodecSurfaceStream(dos, "video/avc", CODEC_H264, rot, srcW, srcH, encW, encH, bitrateBps, fps);
+                res = tryMediaCodecSurfaceStream(dos, "video/avc", CODEC_H264, rot, startDexRev, srcW, srcH, encW, encH, bitrateBps, fps);
                 if (res == 1) continue;
                 if (res == 2) return;
             }
             if (streaming) {
                 activeCodecLabel = "H.264 (Rescue)";
                 activeCapturePath = "screenrecord-h264";
-                boolean rotated = runScreenrecordH264UntilRotate(dos, rot, encW, encH, Math.min(bitrateBps, 6_000_000));
+                boolean rotated = runScreenrecordH264UntilRotate(dos, rot, startDexRev, encW, encH, Math.min(bitrateBps, 6_000_000));
                 if (!rotated) return;
             }
         }
@@ -193,7 +214,7 @@ public final class ScreenStreamer {
         return false;
     }
 
-    private int tryMediaCodecSurfaceStream(DataOutputStream dos, String mime, int codecId, int startRot,
+    private int tryMediaCodecSurfaceStream(DataOutputStream dos, String mime, int codecId, int startRot, int startDexRev,
                                            int srcW, int srcH, int encW, int encH, int bitrateBps, int fps) {
         MediaCodec codec = null;
         Surface inputSurface = null;
@@ -250,7 +271,7 @@ public final class ScreenStreamer {
                 if (nowMs - lastRotCheckMs >= 250L) {
                     lastRotCheckMs = nowMs;
                     int curRot = probeDisplayRotation();
-                    if ((curRot % 2) != (startRot % 2)) return 1;
+                    if ((curRot % 2) != (startRot % 2) || dexProfileRev != startDexRev) return 1;
                 }
 
                 int outIdx = codec.dequeueOutputBuffer(info, 25_000L);
@@ -306,6 +327,7 @@ public final class ScreenStreamer {
 
             Class<?> dmgCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
             Object dmg = dmgCls.getMethod("getInstance").invoke(null);
+            android.content.Context fakeCtx = FakeContext.get();
             for (Method m : dmgCls.getDeclaredMethods()) {
                 if (!"createVirtualDisplay".equals(m.getName())) continue;
                 Class<?>[] pt = m.getParameterTypes();
@@ -314,7 +336,11 @@ public final class ScreenStreamer {
                 if (cfgIdx < 0) continue;
                 Object[] args = new Object[pt.length];
                 args[cfgIdx] = cfg;
-                for (int i = 0; i < pt.length; ++i) if (i != cfgIdx && pt[i] == String.class) args[i] = "com.android.shell";
+                for (int i = 0; i < pt.length; ++i) {
+                    if (i == cfgIdx) continue;
+                    if (pt[i] == String.class) args[i] = FakeContext.PACKAGE_NAME;
+                    else if (android.content.Context.class.isAssignableFrom(pt[i])) args[i] = fakeCtx;
+                }
                 try {
                     m.setAccessible(true);
                     Object vd = m.invoke(dmg, args);
@@ -325,7 +351,7 @@ public final class ScreenStreamer {
         return null;
     }
 
-    private boolean runScreenrecordH264UntilRotate(DataOutputStream dos, int startRot, int encW, int encH, int bitrateBps) {
+    private boolean runScreenrecordH264UntilRotate(DataOutputStream dos, int startRot, int startDexRev, int encW, int encH, int bitrateBps) {
         byte[] buf = new byte[65536];
         long pts = 0L;
         final Process[] holder = new Process[1];
@@ -335,7 +361,7 @@ public final class ScreenStreamer {
             while (streaming && !rotatedFlag[0]) {
                 try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
                 int curRot = probeDisplayRotation();
-                if ((curRot % 2) != (startRot % 2)) {
+                if ((curRot % 2) != (startRot % 2) || dexProfileRev != startDexRev) {
                     rotatedFlag[0] = true;
                     Process p = holder[0];
                     if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) {} }

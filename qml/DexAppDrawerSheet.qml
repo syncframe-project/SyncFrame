@@ -106,14 +106,15 @@ LuminaMorphSheet {
 
                         // Pin / Unpin to DeX Desktop button (Top-Right of card)
                         Rectangle {
+                            id: pinBadge
                             anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 5
                             width: 22; height: 22; radius: 11
                             property bool pinned: dexState.isAppPinned(modelData.pkg)
-                            color: pinned ? root.theme.primary : (pinMa.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(0, 0, 0, 0.45))
-                            opacity: (aMa.containsMouse || pinMa.containsMouse || pinned) ? 1.0 : 0.0
+                            color: pinBadge.pinned ? root.theme.primary : (pinMa.containsMouse ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(0, 0, 0, 0.45))
+                            opacity: (aMa.containsMouse || pinMa.containsMouse || pinBadge.pinned) ? 1.0 : 0.0
                             Behavior on opacity { NumberAnimation { duration: 120 } }
-                            LuminaIcon { anchors.centerIn: parent; name: pinned ? "check" : "pin"; width: 11; height: 11; color: "#FFFFFF" }
-                            LuminaToolTip { theme: root.theme; visible: pinMa.containsMouse; text: pinned ? (appState.isRtl ? "حذف از دسکتاپ" : "Unpin from Desktop") : (appState.isRtl ? "افزودن به صفحه اصلی DeX" : "Pin to DeX Desktop") }
+                            LuminaIcon { anchors.centerIn: parent; name: pinBadge.pinned ? "check" : "pin"; width: 11; height: 11; color: "#FFFFFF" }
+                            LuminaToolTip { theme: root.theme; visible: pinMa.containsMouse; text: pinBadge.pinned ? (appState.isRtl ? "حذف از دسکتاپ" : "Unpin from Desktop") : (appState.isRtl ? "افزودن به صفحه اصلی DeX" : "Pin to DeX Desktop") }
                             MouseArea { id: pinMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dexState.togglePinApp(modelData.pkg) }
                         }
                     }

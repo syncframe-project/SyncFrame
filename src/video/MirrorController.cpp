@@ -239,9 +239,9 @@ void MirrorController::startMirror(const QString& targetChannel) {
     });
 }
 
-void MirrorController::stopMirror() {
+void MirrorController::stopMirror(bool restorePanel) {
     m_keepAwakeTimer.stop();
-    bool shouldRestorePanel = m_autoDimmedPanel || m_localPanelOff;
+    bool shouldRestorePanel = restorePanel && (m_autoDimmedPanel || m_localPanelOff);
     m_autoDimmedPanel = false; m_localPanelOff = false;
     joinWorkerThread();
     m_streaming = false; m_streamFps = 0;

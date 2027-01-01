@@ -27,5 +27,5 @@ QtObject {
     readonly property real cornerCard: isLiquidGlass ? 18 : 28
     readonly property real blurStrength: isLiquidGlass ? (4.0 + blurLevel * 14.0) : 0.0
     readonly property real refractStrength: isLiquidGlass ? (0.18 + blurLevel * 0.25) : 0.0
-    readonly property string fontFamily: isRtl ? "Segoe UI" : "Segoe UI Variable Text"
+    readonly property string fontFamily: isRtl ? appState.persianFontFamily : "Segoe UI Variable Text"
 }

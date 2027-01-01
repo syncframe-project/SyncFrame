@@ -9,12 +9,14 @@
 #include "video/VideoDecoder.hpp"
 #include "video/WebcamController.hpp"
 #include "sync/SyncHubController.hpp"
+#include "audio/AudioStudioController.hpp"
 #include "dex/DexController.hpp"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -104,7 +106,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame2"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.1.0"));
+    app.setApplicationVersion(QStringLiteral("2.2.0"));
     app.setQuitOnLastWindowClosed(false);
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {
@@ -150,7 +152,22 @@ int main(int argc, char* argv[]) {
     syncframe::video::MirrorController mirrorState(&netState, &appState);
     syncframe::video::WebcamController webcamState(&netState, &mirrorState);
     syncframe::sync::SyncHubController syncState(&netState, &appState);
-    syncframe::dex::DexController dexState(&netState, &mirrorState, &appState, dataDir);
+    for (const QString& fontRel : {
+            QStringLiteral("assets/fonts/Vazirmatn-Regular.ttf"),
+            QStringLiteral("assets/fonts/Vazirmatn-Bold.ttf"),
+            QStringLiteral("../assets/fonts/Vazirmatn-Regular.ttf"),
+            QStringLiteral("../assets/fonts/Vazirmatn-Bold.ttf")}) {
+        QString fp = QDir(appDir).filePath(fontRel);
+        if (QFileInfo::exists(fp)) {
+            int fid = QFontDatabase::addApplicationFont(fp);
+            if (fid >= 0) {
+                QStringList fams = QFontDatabase::applicationFontFamilies(fid);
+                if (!fams.isEmpty()) appState.setPersianFontFamily(fams.first());
+            }
+        }
+    }
+    syncframe::dex::DexController dexState(&netState, &mirrorState, &appState, imgProv, dataDir);
+    syncframe::audio::AudioStudioController audioState(&netState, &appState, imgProv);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &netState, &syncframe::transport::ConnectivityController::notifyCompanionShutdown);
 
     QObject::connect(&netState, &syncframe::transport::ConnectivityController::toastRequested, &appState, &syncframe::core::AppState::showToast);
@@ -158,6 +175,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&webcamState, &syncframe::video::WebcamController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&syncState, &syncframe::sync::SyncHubController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&dexState, &syncframe::dex::DexController::toastRequested, &appState, &syncframe::core::AppState::showToast);
+    QObject::connect(&audioState, &syncframe::audio::AudioStudioController::toastRequested, &appState, &syncframe::core::AppState::showToast);
 
     if (smokeTest) {
         QString jarPath = netState.resolveDaemonDexPath();
@@ -189,6 +207,7 @@ int main(int argc, char* argv[]) {
         engine.rootContext()->setContextProperty(QStringLiteral("webcamState"), &webcamState);
         engine.rootContext()->setContextProperty(QStringLiteral("syncState"), &syncState);
         engine.rootContext()->setContextProperty(QStringLiteral("dexState"), &dexState);
+        engine.rootContext()->setContextProperty(QStringLiteral("audioState"), &audioState);
 
         QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&]() {
             reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"),
@@ -230,6 +249,8 @@ int main(int argc, char* argv[]) {
         QObject::disconnect(warnConn);
         appState.detachImageProvider();
         netState.detachImageProvider();
+        dexState.detachImageProvider();
+        audioState.detachImageProvider();
         if (smokeTest) appendTrace(logPath, QStringLiteral("[5/6] Event loop exited cleanly (rc=%1)").arg(exitCode));
     } // `engine` & QML windows destroy cleanly RIGHT HERE while all C++ controllers are still alive!
 

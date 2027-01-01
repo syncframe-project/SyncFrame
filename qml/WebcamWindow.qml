@@ -10,12 +10,17 @@ Window {
     visible: true
     color: "transparent"
     title: "SyncFrame 2.0 — Camera2 Webcam"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint
+    flags: Qt.Window | Qt.FramelessWindowHint
     transientParent: null
 
     signal closedRequested()
 
-    Component.onCompleted: appState.registerGlassWindow(win, true, true)
+    Component.onCompleted: {
+        appState.registerGlassWindow(win, true, true);
+        if (netState.isConnected && !webcamState.webcamActive) {
+            Qt.callLater(function() { webcamState.startWebcam(); });
+        }
+    }
     onClosing: { webcamState.stopWebcam(); closedRequested(); }
 
     LuminaTheme { id: lumina }
@@ -90,6 +95,6 @@ Window {
             }
         }
         LuminaToastBanner { theme: lumina; bottomOffset: 54 }
-        MouseArea { z: 200; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 16; height: 16; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
+        WindowResizeEdges { visible: !webcamState.cleanFeedMode; targetWindow: win }
     }
 }

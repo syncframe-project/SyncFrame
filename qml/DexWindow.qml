@@ -10,7 +10,7 @@ Window {
     visible: true
     color: "#000000"
     title: "SyncFrame 2.0 — DeX Workspace"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint
+    flags: Qt.Window | Qt.FramelessWindowHint
     transientParent: null
 
     property string openSheet: "" // "" | "apps" | "widgets" | "wallpaper" | "settings" | "quick" | "notifs" | "calendar"
@@ -19,6 +19,7 @@ Window {
     signal toggleSettingsRequested(int tabIdx, int screenX, int screenY)
     signal openMirrorRequested()
     signal openSyncHubRequested()
+    signal openAudioStudioRequested()
 
     function toggleDexSheet(name) {
         openSheet = (openSheet === name) ? "" : name;
@@ -105,6 +106,7 @@ Window {
             anchors.fill: parent
             onClicked: {
                 win.openSheet = "";
+                dexWidgetsLayer.clearSelection();
                 dexFocusHost.forceActiveFocus();
             }
         }
@@ -187,6 +189,7 @@ Window {
 
         // DRAGGABLE LUMINA & PHONE WIDGETS LAYER (Includes Signature Neon Digital Clock!)
         DexWidgetsLayer {
+            id: dexWidgetsLayer
             anchors.fill: parent
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
         }
@@ -256,6 +259,16 @@ Window {
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "calendar"
             onCloseRequested: win.openSheet = ""
+        }
+
+        DexDynamicHubSheet {
+            z: 42; anchorMode: "bottom"
+            x: (rootLayout.width - width) * 0.5; y: Math.max(20, rootLayout.height - height - 80)
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            open: win.openSheet === "dynamicHub"
+            onCloseRequested: win.openSheet = ""
+            onOpenAudioStudioRequested: win.openAudioStudioRequested()
+            onOpenFilesRequested: dexFileExplorer.openExplorer()
         }
 
         // Missing Companion App Frosted Popup
@@ -344,21 +357,31 @@ Window {
                     LuminaButton {
                         theme: lumina; motion: luminaMotion; compact: true; iconOnly: true
                         iconName: "audio"
-                        tipText: appState.isRtl ? "حالت صوتی (Audio Studio — فاز ۶)" : "Audio Studio (Phase 6)"
-                        onClicked: appState.showToast(appState.isRtl ? "استودیوی صوتی WASAPI Exclusive در فاز ۶ فعال می‌شود." : "WASAPI Audio Studio arrives in Phase 6.")
+                        tipText: appState.isRtl ? "استودیوی صوتی Bit-Perfect (فاز ۶)" : "Bit-Perfect Audio Studio"
+                        onClicked: win.openAudioStudioRequested()
                     }
                 }
             }
 
-            // 2. CENTER CAPSULE: DYNAMIC ISLAND BAR (Media Capsule + Running Apps + Telemetry!)
             LuminaSurface {
                 anchors.centerIn: parent
-                width: Math.min(parent.width - 540, centerBarRow.implicitWidth + 24); height: 48
+                width: Math.min(parent.width - 540, centerBarRow.implicitWidth + 28); height: 48
                 radius: lumina.isLiquidGlass ? 24 : 20
                 backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
 
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: win.toggleDexSheet("dynamicHub")
+                }
+
                 Row {
                     id: centerBarRow; anchors.centerIn: parent; spacing: 8
+                    LuminaButton {
+                        theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: win.openSheet === "dynamicHub"
+                        iconName: "magic"; tipText: appState.isRtl ? "منوی مرکز فرمان (Dynamic Bar)" : "Open Dynamic Bar Hub"
+                        onClicked: win.toggleDexSheet("dynamicHub")
+                    }
 
                     // Live Status Dot + Device Battery
                     Row {
@@ -455,7 +478,7 @@ Window {
                         Column {
                             id: clkCol; anchors.centerIn: parent; spacing: 0
                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: dexState.clockTimeText; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: appState.isRtl ? dexState.jalaliShortDate : dexState.gregorianDate; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 9 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: appState.isJalaliCalendar ? dexState.jalaliShortDate : dexState.gregorianDate; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 9 }
                         }
                         LuminaToolTip { theme: lumina; visible: clkMa.containsMouse; text: dexState.jalaliFullDate + "  •  " + dexState.gregorianDate }
                         MouseArea { id: clkMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.toggleDexSheet("calendar") }

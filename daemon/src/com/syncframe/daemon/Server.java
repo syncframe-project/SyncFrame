@@ -17,7 +17,7 @@ import java.util.concurrent.Executors;
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.1.0-phase5";
+    public static final String DAEMON_VERSION = "2.2.0-phase6";
 
     private static volatile boolean running = true;
     private static final Object INPUT_LOCK = new Object();
@@ -174,6 +174,24 @@ public final class Server {
                 } else if ("STAY_AWAKE_PULSE".equals(cmd)) {
                     powerService.pulseUserActivity();
                     reply = "{\"ok\":true}";
+                } else if (cmd.startsWith("DEX_DISPLAY_RESIZE ")) {
+                    String[] parts = cmd.substring(19).trim().split("\\s+");
+                    boolean ok = false;
+                    if (parts.length >= 3) {
+                        int dw = Integer.parseInt(parts[0]);
+                        int dh = Integer.parseInt(parts[1]);
+                        int ddpi = Integer.parseInt(parts[2]);
+                        streamer.setDexWindowProfile(dw, dh, ddpi);
+                        runSimpleCmd("wm", "size", dw + "x" + dh);
+                        runSimpleCmd("wm", "density", String.valueOf(ddpi));
+                        ok = true;
+                    }
+                    reply = "{\"ok\":" + ok + "}";
+                } else if ("DEX_DISPLAY_CLEAR".equals(cmd)) {
+                    streamer.clearDexWindowProfile();
+                    runSimpleCmd("wm", "size", "reset");
+                    runSimpleCmd("wm", "density", "reset");
+                    reply = "{\"ok\":true}";
                 } else if (cmd.startsWith("LAUNCH_APP ")) {
                     String pkg = cmd.substring(11).trim();
                     boolean ok = runSimpleCmd("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1");
@@ -208,6 +226,8 @@ public final class Server {
         final PersianInputInjector inputInjector = new PersianInputInjector();
         final VirtualDisplayManager vdm = new VirtualDisplayManager();
         final ScreenStreamer streamer = new ScreenStreamer();
+        final UhidKeyboard uhidKb = new UhidKeyboard();
+        uhidKb.open();
         final EncoderProfiles.CodecCaps caps = EncoderProfiles.probeHardwareEncoders();
         final ExecutorService clientPool = Executors.newCachedThreadPool();
 
@@ -216,6 +236,7 @@ public final class Server {
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             running = false;
+            uhidKb.close();
             streamer.stopServer();
             clientPool.shutdownNow();
             vdm.destroy();
@@ -242,6 +263,7 @@ public final class Server {
             System.err.println("SYNCFRAME_DAEMON_FATAL: " + fatal.getMessage());
         } finally {
             running = false;
+            uhidKb.close();
             streamer.stopServer();
             clientPool.shutdownNow();
             vdm.destroy();

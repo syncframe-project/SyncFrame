@@ -48,12 +48,15 @@ int64_t memSeek(void* opaque, int64_t offset, int whence) {
     auto* st = static_cast<MemIoState*>(opaque);
     if (!st || !st->prog) return -1;
     int64_t total = st->prog->knownSize();
-    if (whence == AVSEEK_SIZE) return total;
+    if (whence == AVSEEK_SIZE) return total > 0 ? total : -1;
+    // Prevent FFmpeg probing ID3v1/EOF tags from stalling on progressive streams before download finishes!
+    if (whence == SEEK_END && !st->prog->isFinished()) return -1;
     int64_t target = st->pos;
     if (whence == SEEK_SET) target = offset;
     else if (whence == SEEK_CUR) target = st->pos + offset;
     else if (whence == SEEK_END) target = total + offset;
     if (target < 0) return -1;
+    if (!st->prog->isFinished() && target > static_cast<int64_t>(st->prog->bufferedBytes()) + 262144) return -1;
     if (total > 0 && target > total) return -1;
     st->pos = target;
     return st->pos;
@@ -270,6 +273,7 @@ bool WasapiAudioEngine::startFromProgressiveBuffer(std::shared_ptr<ProgressiveAu
         IAudioRenderClient* renderClient = nullptr;
 
         do {
+            if (!progBuf->waitForInitialBytes(32768, 4500)) { errOut = QStringLiteral("Timed out waiting for phone audio stream"); break; }
             if (avformat_open_input(&fmtCtx, nullptr, nullptr, nullptr) < 0) { errOut = QStringLiteral("Cannot parse audio stream"); break; }
             if (avformat_find_stream_info(fmtCtx, nullptr) < 0) { errOut = QStringLiteral("Cannot read audio stream metadata"); break; }
 

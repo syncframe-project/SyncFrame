@@ -5,12 +5,12 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: 438; height: 590
-    minimumWidth: 420; minimumHeight: 560
-    maximumWidth: 480; maximumHeight: 640
+    width: 446; height: 660
+    minimumWidth: 420; minimumHeight: 620
+    maximumWidth: 490; maximumHeight: 720
     visible: true
     color: "transparent"
-    title: "SyncFrame 2.0"
+    title: "SyncFrame 1.0"
     flags: Qt.Window | Qt.FramelessWindowHint
 
     property bool uiReady: false
@@ -19,6 +19,7 @@ Window {
     property var activeSyncWin: null
     property var activeWebcamWin: null
     property var activeAudioWin: null
+    property var activeMagicWin: null
 
     Component.onCompleted: {
         if (appState.lastDeviceIp.length > 0) {
@@ -68,7 +69,7 @@ Window {
                 if (w) Qt.callLater(w.destroy);
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
-            activeMirrorWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(2, sx, sy); });
+            activeMirrorWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(3, sx, sy); });
         }
         activeMirrorWin.show();
         activeMirrorWin.raise();
@@ -84,7 +85,7 @@ Window {
                 if (w) Qt.callLater(w.destroy);
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
-            activeSyncWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(2, sx, sy); });
+            activeSyncWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(3, sx, sy); });
         }
         activeSyncWin.show();
         activeSyncWin.raise();
@@ -105,6 +106,14 @@ Window {
         activeWebcamWin.raise();
         activeWebcamWin.requestActivate();
         win.hide();
+    }
+
+    function launchMagicWindow(hideMain) {
+        if (activeMagicWin) { activeMagicWin.showNormal(); activeMagicWin.raise(); activeMagicWin.requestActivate(); if (hideMain) win.hide(); return; }
+        activeMagicWin = magicComp.createObject(null);
+        activeMagicWin.closedRequested.connect(function() { activeMagicWin = null; win.showNormal(); win.raise(); win.requestActivate(); });
+        activeMagicWin.show();
+        if (hideMain) win.hide();
     }
 
     function launchAudioWindow(hideLauncher) {
@@ -233,7 +242,7 @@ Window {
                                 id: guideBtn; theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 48
                                 text: appState.isRtl ? "راهنما" : "Guide"
                                 tipText: appState.isRtl ? "راهنمای اتصال و نصب اپ" : "Connection & App setup"
-                                onClicked: win.toggleSettingsFromItem(2, guideBtn)
+                                onClicked: win.toggleSettingsFromItem(3, guideBtn)
                             }
                         }
 
@@ -264,11 +273,11 @@ Window {
                                     if (!netState.isConnected) {
                                         if (quickIp.text.trim().length > 0) { var p = parseInt(quickPort.text); netState.connectWireless(quickIp.text, isNaN(p) ? 5555 : p); }
                                         else if (netState.usbDevices.length > 0) netState.connectUsb("");
-                                        else win.toggleSettingsFromItem(2, connBtn);
+                                        else win.toggleSettingsFromItem(3, connBtn);
                                     } else if (!netState.daemonRunning) {
                                         netState.deployAndStartDaemon();
                                     } else {
-                                        win.toggleSettingsFromItem(2, connBtn);
+                                        win.toggleSettingsFromItem(3, connBtn);
                                     }
                                 }
                             }
@@ -354,6 +363,19 @@ Window {
                 }
             }
 
+            StaggeredReveal {
+                motion: luminaMotion; active: win.uiReady; orderIndex: 7
+                Layout.fillWidth: true; Layout.preferredHeight: 66
+                LuminaCardButton {
+                    anchors.fill: parent; theme: lumina; motion: luminaMotion
+                    iconName: "magic"; ready: true; featured: false
+                    titleText: appState.isRtl ? "مجیک موس و ارائه (Magic Mouse)" : "Magic Mouse & Presenter"
+                    subText: appState.isRtl ? "تاچ‌پد، ایرماوس ژیروسکوپ، لیزر و اسلاید (UDP 53555)" : "Trackpad, Gyro Air Mouse, Laser & Slides (UDP 53555)"
+                    badgeText: appState.magicInputEnabled ? "ON" : "OFF"
+                    onClicked: win.launchMagicWindow(true)
+                }
+            }
+
             Item { Layout.fillHeight: true }
 
             RowLayout {
@@ -369,7 +391,7 @@ Window {
                     id: dbgBtn; theme: lumina; motion: luminaMotion; compact: true; iconName: "debug"
                     text: appState.isRtl ? "دیباگ" : "Debug"
                     tipText: appState.isRtl ? "کنسول دیباگ و گزارش خطاها" : "Diagnostics & ADB Shell Console"
-                    onClicked: win.toggleSettingsFromItem(3, dbgBtn)
+                    onClicked: win.toggleSettingsFromItem(4, dbgBtn)
                 }
             }
         }
@@ -389,4 +411,5 @@ Window {
     Component { id: syncComp;   SyncHubWindow {} }
     Component { id: webcamComp; WebcamWindow {} }
     Component { id: audioComp;  AudioStudioWindow {} }
+    Component { id: magicComp;  MagicMouseWindow {} }
 }

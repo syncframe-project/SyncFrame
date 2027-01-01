@@ -74,6 +74,7 @@ set(SYNCFRAME_QML_FILES
     qml/OnboardingSheet.qml
     qml/AcrylicShell.qml
     qml/SettingsWindow.qml
+    qml/MagicMouseWindow.qml
     qml/MirrorWindow.qml
     qml/SyncHubWindow.qml
     qml/FileExplorerWindow.qml

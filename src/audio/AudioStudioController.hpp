@@ -208,7 +208,7 @@ private:
     QString m_playlistsPath;
     QHash<QString, QStringList> m_playlists;
     QString m_selectedPlaylist;
-    std::atomic<bool> m_streamAbortFlag{false};
+    std::shared_ptr<std::atomic<bool>> m_streamAbortToken;
     void loadPlaylists();
     void savePlaylists();
 };

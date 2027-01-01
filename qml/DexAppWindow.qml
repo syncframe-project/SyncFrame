@@ -21,27 +21,36 @@ Item {
     visible: appPkg.length > 0 && !isMinimized
     z: isFocusedWindow ? 28 : 24
 
-    property real normW: 640
-    property real normH: 480
-    property real normX: 140 + (slotIndex * 60)
-    property real normY: 42 + (slotIndex * 34)
+    property real normW: Math.min(980, Math.max(760, (parent ? parent.width : 1280) * 0.68))
+    property real normH: Math.min(640, Math.max(500, (parent ? parent.height : 800) * 0.72))
+    property real normX: 140 + (slotIndex * 48)
+    property real normY: 34 + (slotIndex * 28)
 
-    x: maximized ? 16 : Math.max(12, Math.min((parent ? parent.width : 1280) - width - 12, normX))
-    y: maximized ? 16 : Math.max(12, Math.min((parent ? parent.height : 800) - height - 80, normY))
-    width: maximized ? Math.max(460, (parent ? parent.width : 1280) - 32) : normW
+    x: maximized ? 14 : normX
+    y: maximized ? 14 : normY
+    width: maximized ? Math.max(480, (parent ? parent.width : 1280) - 28) : normW
     height: maximized ? Math.max(360, (parent ? parent.height : 800) - 96) : normH
+
+    function clampNormBounds() {
+        if (!parent) return;
+        var maxX = Math.max(12, parent.width - normW - 12);
+        var maxY = Math.max(12, parent.height - normH - 84);
+        normX = Math.max(12, Math.min(maxX, normX));
+        normY = Math.max(12, Math.min(maxY, normY));
+    }
 
     function snapHalf(leftSide) {
         if (!parent) return;
         maximized = false;
-        var halfW = Math.max(420, Math.floor((parent.width - 36) * 0.5));
-        var fullH = Math.max(360, parent.height - 96);
+        var halfW = Math.max(460, Math.floor((parent.width - 36) * 0.5));
+        var fullH = Math.max(400, parent.height - 96);
         normW = halfW; normH = fullH;
         normX = leftSide ? 14 : (halfW + 22);
         normY = 14;
-        resizeSyncTimer.restart();
+        clampNormBounds();
     }
 
+    Component.onCompleted: clampNormBounds()
     onXChanged: shellSurf.syncBackdropRect()
     onYChanged: shellSurf.syncBackdropRect()
     onWidthChanged: { shellSurf.syncBackdropRect(); if (visible) resizeSyncTimer.restart(); }
@@ -49,9 +58,9 @@ Item {
 
     Timer {
         id: resizeSyncTimer
-        interval: 260; repeat: false
+        interval: 420; repeat: false
         onTriggered: {
-            if (root.visible && videoArea.width > 120 && videoArea.height > 120) {
+            if (root.visible && videoArea.width > 200 && videoArea.height > 200) {
                 dexState.resizeDexSlotDisplay(root.slotIndex, Math.round(videoArea.width), Math.round(videoArea.height));
             }
         }
@@ -69,22 +78,42 @@ Item {
             anchors.fill: parent; spacing: 0
 
             Item {
+                id: titleBar
                 Layout.fillWidth: true; Layout.preferredHeight: 36
 
                 MouseArea {
                     anchors.fill: parent
-                    property real startX: 0; property real startY: 0
+                    property real pressGlobalX: 0
+                    property real pressGlobalY: 0
+                    property real origNormX: 0
+                    property real origNormY: 0
                     onPressed: function(m) {
                         dexState.focusDexWindow(root.appPkg);
-                        startX = m.x; startY = m.y;
+                        var pt = titleBar.mapToItem(root.parent, m.x, m.y);
+                        pressGlobalX = pt.x; pressGlobalY = pt.y;
+                        origNormX = root.normX; origNormY = root.normY;
                     }
                     onPositionChanged: function(m) {
-                        if (pressed && !root.maximized) {
-                            root.normX += (m.x - startX);
-                            root.normY += (m.y - startY);
+                        if (!pressed || !root.parent) return;
+                        var pt = titleBar.mapToItem(root.parent, m.x, m.y);
+                        var dx = pt.x - pressGlobalX;
+                        var dy = pt.y - pressGlobalY;
+                        if (root.maximized && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+                            root.maximized = false;
+                            root.normX = pt.x - root.normW * 0.5;
+                            root.normY = Math.max(12, pt.y - 18);
+                            origNormX = root.normX; origNormY = root.normY;
+                            pressGlobalX = pt.x; pressGlobalY = pt.y;
+                            root.clampNormBounds();
+                            return;
+                        }
+                        if (!root.maximized) {
+                            root.normX = origNormX + dx;
+                            root.normY = origNormY + dy;
+                            root.clampNormBounds();
                         }
                     }
-                    onDoubleClicked: root.maximized = !root.maximized
+                    onDoubleClicked: { root.maximized = !root.maximized; root.clampNormBounds(); }
                 }
 
                 RowLayout {
@@ -97,7 +126,7 @@ Item {
                     LuminaButton { theme: root.theme; motion: root.motion; compact: true; minWidthOverride: 34; text: "◨"; tipText: appState.isRtl ? "چسباندن نیمه راست (۵۰/۵۰)" : "Snap Right 50%"; onClicked: root.snapHalf(false) }
                     LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "back"; tipText: appState.isRtl ? "بازگشت اندروید" : "Android Back"; onClicked: mirrorState.sendKey(4) }
                     LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "minimize"; tipText: appState.isRtl ? "مینیمایز" : "Minimize"; onClicked: dexState.minimizeDexWindow(root.appPkg) }
-                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "maximize"; tipText: appState.isRtl ? "تمام‌صفحه" : "Maximize"; onClicked: root.maximized = !root.maximized }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "maximize"; tipText: appState.isRtl ? "تمام‌صفحه" : "Maximize"; onClicked: { root.maximized = !root.maximized; root.clampNormBounds(); } }
                     LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "close"; danger: true; tipText: appState.isRtl ? "بستن برنامه" : "Close App"; onClicked: dexState.closeDexWindow(root.appPkg) }
                 }
             }
@@ -147,18 +176,23 @@ Item {
         }
 
         Rectangle {
+            id: resizeGrip
             visible: !root.maximized
             anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 4
-            width: 16; height: 16; radius: 6; color: Qt.rgba(root.theme.primary.r, root.theme.primary.g, root.theme.primary.b, 0.35)
+            width: 16; height: 16; radius: 6; color: Qt.rgba(root.theme.primary.r, root.theme.primary.g, root.theme.primary.b, 0.42)
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
-                property real sx: 0; property real sy: 0; property real sw: 0; property real sh: 0
-                onPressed: function(m) { sx = m.x; sy = m.y; sw = root.normW; sh = root.normH; }
+                property real gx: 0; property real gy: 0; property real sw: 0; property real sh: 0
+                onPressed: function(m) {
+                    var pt = resizeGrip.mapToItem(root.parent, m.x, m.y);
+                    gx = pt.x; gy = pt.y; sw = root.normW; sh = root.normH;
+                }
                 onPositionChanged: function(m) {
-                    if (pressed) {
-                        root.normW = Math.max(420, Math.min(1440, sw + (m.x - sx)));
-                        root.normH = Math.max(320, Math.min(960,  sh + (m.y - sy)));
-                    }
+                    if (!pressed || !root.parent) return;
+                    var pt = resizeGrip.mapToItem(root.parent, m.x, m.y);
+                    root.normW = Math.max(460, Math.min(root.parent.width - 28, sw + (pt.x - gx)));
+                    root.normH = Math.max(340, Math.min(root.parent.height - 96, sh + (pt.y - gy)));
+                    root.clampNormBounds();
                 }
             }
         }

@@ -52,9 +52,9 @@ public final class VirtualDisplayManager {
     public synchronized boolean createForSurface(int slot, int width, int height, int dpi, Surface outputSurface, boolean mtkSafe) {
         int s = Math.max(0, Math.min(MAX_SLOTS - 1, slot));
         destroySlot(s);
-        int w = EncoderProfiles.alignDimension(Math.max(480, Math.min(1920, width)), mtkSafe);
-        int h = EncoderProfiles.alignDimension(Math.max(360, Math.min(1440, height)), mtkSafe);
-        int d = Math.max(120, Math.min(320, dpi));
+        int w = EncoderProfiles.alignDimension(Math.max(960, Math.min(1920, width)), mtkSafe);
+        int h = EncoderProfiles.alignDimension(Math.max(600, Math.min(1200, height)), mtkSafe);
+        int d = Math.max(130, Math.min(180, dpi));
         StringBuilder errs = new StringBuilder();
 
         try {
@@ -111,9 +111,9 @@ public final class VirtualDisplayManager {
     public synchronized boolean resize(int slot, int width, int height, int dpi, boolean mtkSafe) {
         SlotState st = slots.get(slot);
         if (st == null || st.virtualDisplay == null) return false;
-        int w = EncoderProfiles.alignDimension(Math.max(480, Math.min(1920, width)), mtkSafe);
-        int h = EncoderProfiles.alignDimension(Math.max(360, Math.min(1440, height)), mtkSafe);
-        int d = Math.max(120, Math.min(320, dpi));
+        int w = EncoderProfiles.alignDimension(Math.max(960, Math.min(1920, width)), mtkSafe);
+        int h = EncoderProfiles.alignDimension(Math.max(600, Math.min(1200, height)), mtkSafe);
+        int d = Math.max(130, Math.min(180, dpi));
         try {
             st.virtualDisplay.getClass().getMethod("resize", int.class, int.class, int.class).invoke(st.virtualDisplay, w, h, d);
             st.width = w; st.height = h; st.dpi = d;

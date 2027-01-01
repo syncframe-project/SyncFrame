@@ -32,9 +32,9 @@ public final class ScreenStreamer {
     private int screenWidth = 1080;
     private int screenHeight = 2400;
     private volatile int currentRotation = 0;
-    private final int[] dexReqW = new int[]{ 1280, 1024, 1024 };
-    private final int[] dexReqH = new int[]{ 720, 640, 640 };
-    private final int[] dexReqDpi = new int[]{ 160, 170, 170 };
+    private final int[] dexReqW = new int[]{ 1280, 1280, 1280 };
+    private final int[] dexReqH = new int[]{ 768, 768, 768 };
+    private final int[] dexReqDpi = new int[]{ 150, 150, 150 };
     private final int[] dexProfileRev = new int[]{ 0, 0, 0 };
     private volatile String activeCapturePath = "idle";
     private volatile String activeCodecLabel = "HEVC";
@@ -48,10 +48,9 @@ public final class ScreenStreamer {
     public synchronized void setDexWindowProfile(int w, int h, int dpi) { setDexWindowProfile(0, w, h, dpi); }
     public synchronized void setDexWindowProfile(int slot, int w, int h, int dpi) {
         int s = Math.max(0, Math.min(VirtualDisplayManager.MAX_SLOTS - 1, slot));
-        dexReqW[s] = Math.max(480, Math.min(1920, (w / 16) * 16));
-        dexReqH[s] = Math.max(360, Math.min(1440, (h / 16) * 16));
-        dexReqDpi[s] = Math.max(120, Math.min(320, dpi));
-        ++dexProfileRev[s];
+        dexReqW[s] = Math.max(960, Math.min(1920, (w / 16) * 16));
+        dexReqH[s] = Math.max(600, Math.min(1200, (h / 16) * 16));
+        dexReqDpi[s] = Math.max(130, Math.min(180, dpi));
     }
     public synchronized void clearDexWindowProfile() {
         for (int s = 0; s < VirtualDisplayManager.MAX_SLOTS; ++s) ++dexProfileRev[s];
@@ -167,8 +166,7 @@ public final class ScreenStreamer {
 
             String mime = "video/avc";
             int codecId = CODEC_H264;
-            if (caps.hasAv1) { mime = "video/av01"; codecId = CODEC_AV1; activeCodecLabel = "AV1"; }
-            else if (caps.hasHevc) { mime = "video/hevc"; codecId = CODEC_HEVC; activeCodecLabel = "H.265/HEVC"; }
+            if (caps.hasHevc) { mime = "video/hevc"; codecId = CODEC_HEVC; activeCodecLabel = "H.265/HEVC"; }
             else { activeCodecLabel = "H.264"; }
 
             int res = tryMediaCodecSurfaceStream(dos, mime, codecId, rot, startDexRev, srcW, srcH, encW, encH, bitrateBps, fps);
@@ -381,14 +379,16 @@ public final class ScreenStreamer {
     private void streamIsolatedDexToClient(int slot, LocalSocket client, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
         if (dexVdm == null) return;
         try {
+            client.setSoTimeout(500);
             DataOutputStream dos = new DataOutputStream(client.getOutputStream());
             String mime = caps.hasHevc ? "video/hevc" : "video/avc";
             int codecId = caps.hasHevc ? CODEC_HEVC : CODEC_H264;
+            boolean triedH264Fallback = false;
             while (streaming) {
                 int startRev = dexProfileRev[slot];
-                int w = EncoderProfiles.alignDimension(dexReqW[slot] > 0 ? dexReqW[slot] : 1280, caps.isMediaTek);
-                int h = EncoderProfiles.alignDimension(dexReqH[slot] > 0 ? dexReqH[slot] : 720, caps.isMediaTek);
-                int dpi = dexReqDpi[slot] > 0 ? dexReqDpi[slot] : 160;
+                int w = EncoderProfiles.alignDimension(dexReqW[slot] >= 960 ? dexReqW[slot] : 1280, caps.isMediaTek);
+                int h = EncoderProfiles.alignDimension(dexReqH[slot] >= 600 ? dexReqH[slot] : 768, caps.isMediaTek);
+                int dpi = (dexReqDpi[slot] >= 130 && dexReqDpi[slot] <= 180) ? dexReqDpi[slot] : 150;
                 MediaCodec codec = null; Surface surf = null;
                 try {
                     codec = MediaCodec.createEncoderByType(mime);
@@ -421,7 +421,15 @@ public final class ScreenStreamer {
                             } finally { codec.releaseOutputBuffer(outIdx, false); }
                         }
                     }
-                } catch (Exception io) {
+                } catch (java.io.IOException io) {
+                    // Client closed socket cleanly — exit immediately so slot is ready for next DeX app!
+                    return;
+                } catch (Exception ex) {
+                    if (!triedH264Fallback && codecId == CODEC_HEVC && streaming && dexProfileRev[slot] == startRev) {
+                        triedH264Fallback = true;
+                        mime = "video/avc"; codecId = CODEC_H264;
+                        continue;
+                    }
                     if (dexProfileRev[slot] == startRev) return;
                 } finally {
                     dexVdm.destroySlot(slot);

@@ -148,7 +148,7 @@ void AdbTransport::startMuxReader() {
     m_muxRunning = true;
 #ifdef _WIN32
     if (m_impl->winUsb) {
-        ULONG fastTmo = 30;
+        ULONG fastTmo = 100;
         WinUsb_SetPipePolicy(m_impl->winUsb, m_impl->bulkInPipe, PIPE_TRANSFER_TIMEOUT, sizeof(fastTmo), &fastTmo);
     }
 #endif
@@ -293,12 +293,16 @@ bool AdbTransport::readExact(uint8_t* dst, size_t len) {
 #ifdef _WIN32
     if (m_impl->winUsb) {
         size_t got = 0;
+        int midRetries = 0;
         while (got < len) {
             ULONG chunk = static_cast<ULONG>(std::min<size_t>(65536, len - got));
             ULONG nRead = 0;
             if (!WinUsb_ReadPipe(m_impl->winUsb, m_impl->bulkInPipe, dst + got, chunk, &nRead, nullptr)) {
+                DWORD err = GetLastError();
+                if (got > 0 && err == ERROR_SEM_TIMEOUT && ++midRetries < 30 && m_connected.load()) continue;
                 return false;
             }
+            midRetries = 0;
             got += nRead;
         }
         return true;
@@ -545,7 +549,7 @@ bool AdbTransport::connectTcpOrTls(const std::string& host, uint16_t port, const
     if (soErr != 0) { closesocket(s); outError = "Connection refused (" + host + ":" + ps + ")"; return false; }
 
     nb = 0; ioctlsocket(s, FIONBIO, &nb);
-    DWORD ioT = static_cast<DWORD>(std::max(4000, timeoutMs));
+    DWORD ioT = static_cast<DWORD>(std::max(12000, timeoutMs));
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ioT), sizeof(ioT));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&ioT), sizeof(ioT));
     int nd = 1; setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nd), sizeof(nd));

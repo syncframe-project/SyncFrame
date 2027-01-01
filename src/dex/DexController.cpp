@@ -463,11 +463,14 @@ void DexController::focusDexWindow(const QString& pkg) {
     for (int i = 0; i < m_runningWindows.size(); ++i) {
         auto m = m_runningWindows[i].toMap();
         if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+            bool wasMin = m.value(QStringLiteral("minimized")).toBool();
+            if (!wasMin && m_activeWinPkg == pkg) return; // Already focused — do NOT relaunch!
             m.insert(QStringLiteral("minimized"), false);
             m_runningWindows[i] = m;
             m_activeWinPkg = pkg;
-            if (m_netCtrl && m_netCtrl->daemonRunning()) {
-                m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP ") + pkg);
+            if (wasMin && m_netCtrl && m_netCtrl->daemonRunning()) {
+                int slot = m.value(QStringLiteral("slot"), 0).toInt();
+                m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP %1 %2").arg(pkg).arg(slot));
             }
             emit windowsChanged();
             return;

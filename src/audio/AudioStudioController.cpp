@@ -37,7 +37,7 @@ AudioStudioController::AudioStudioController(syncframe::transport::ConnectivityC
     refreshOutputDevices();
 }
 
-AudioStudioController::~AudioStudioController() { m_streamAbortFlag = true; m_engine.stop(); }
+AudioStudioController::~AudioStudioController() { if (m_streamAbortToken) m_streamAbortToken->store(true); m_engine.stop(); }
 
 QString AudioStudioController::formatMmSs(double sec) {
     int s = std::max(0, static_cast<int>(std::floor(sec)));
@@ -214,8 +214,9 @@ void AudioStudioController::playTrackAtPath(const QString& remotePath) {
     QString devId = (m_selectedDevIdx >= 0 && m_selectedDevIdx < m_devices.size()) ? m_devices[m_selectedDevIdx].id : QString();
     bool wantExcl = m_preferExclusive;
 
-    m_streamAbortFlag = true;
-    m_streamAbortFlag = false;
+    if (m_streamAbortToken) m_streamAbortToken->store(true);
+    auto abortTok = std::make_shared<std::atomic<bool>>(false);
+    m_streamAbortToken = abortTok;
     auto progBuf = std::make_shared<ProgressiveAudioBuffer>();
 
     if (isLocalFile) {
@@ -228,10 +229,10 @@ void AudioStudioController::playTrackAtPath(const QString& remotePath) {
         progBuf->append(reinterpret_cast<const uint8_t*>(all.constData()), static_cast<size_t>(all.size()));
         progBuf->markFinished(false);
     } else {
-        std::thread([this, ip, remotePath, progBuf]() {
+        std::thread([ip, remotePath, progBuf, abortTok]() {
             QString sErr;
             bool ok = syncframe::transport::CompanionClient::streamBinaryProgressive(
-                ip, QStringLiteral("AUDIO_STREAM 0 ") + remotePath, m_streamAbortFlag,
+                ip, QStringLiteral("AUDIO_STREAM 0 ") + remotePath, *abortTok,
                 [progBuf](int64_t totalSz) { progBuf->setExpectedTotalSize(totalSz); },
                 [progBuf](const uint8_t* bytes, size_t len) { progBuf->append(bytes, len); },
                 sErr);
@@ -240,6 +241,7 @@ void AudioStudioController::playTrackAtPath(const QString& remotePath) {
     }
 
     m_buffering = false;
+    m_playOnPc = true;
     m_engine.startFromProgressiveBuffer(
         progBuf, devId, wantExcl,
                 [this](const AudioStreamFormatInfo& info) {

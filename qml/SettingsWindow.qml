@@ -9,7 +9,7 @@ Window {
     minimumWidth: 480; minimumHeight: 520
     visible: false
     color: "transparent"
-    title: "SyncFrame 2.0 — Settings"
+    title: "SyncFrame 1.0 — Settings"
     flags: Qt.Window | Qt.FramelessWindowHint
 
     property int currentTab: 0
@@ -28,7 +28,7 @@ Window {
     }
 
     function toggleAtTab(tabIdx, anchorScreenX, anchorScreenY) {
-        var idx = Math.max(0, Math.min(3, tabIdx));
+        var idx = Math.max(0, Math.min(4, tabIdx));
         if (win.visible && win.animatedOpen && win.currentTab === idx) {
             closeAnimated();
             return;
@@ -38,7 +38,7 @@ Window {
 
     function openAtTab(tabIdx, anchorScreenX, anchorScreenY) {
         hideAfterAnimTimer.stop();
-        var idx = Math.max(0, Math.min(3, tabIdx));
+        var idx = Math.max(0, Math.min(4, tabIdx));
         currentTab = idx;
         settingsPager.setCurrentIndex(idx);
         if (anchorScreenX !== undefined && anchorScreenY !== undefined && anchorScreenX > 0) {
@@ -53,13 +53,13 @@ Window {
         win.requestActivate();
         appState.registerGlassWindow(win, true, false);
         Qt.callLater(function() { win.animatedOpen = true; });
-        if (idx === 2) netState.startDiscovery();
+        if (idx === 3) netState.startDiscovery();
     }
 
     onVisibleChanged: {
         if (visible) {
             appState.registerGlassWindow(win, true, false);
-            if (currentTab === 2) netState.startDiscovery();
+            if (currentTab === 3) netState.startDiscovery();
         }
     }
 
@@ -101,7 +101,7 @@ Window {
                     anchors.fill: parent; spacing: 8
                     Image { Layout.preferredWidth: 24; Layout.preferredHeight: 24; source: "qrc:/icons/logo.png"; fillMode: Image.PreserveAspectFit; smooth: true }
                     Text {
-                        text: appState.isRtl ? "تنظیمات یکپارچه SyncFrame 2.0" : "SyncFrame 2.0 Settings"
+                        text: appState.isRtl ? "تنظیمات یکپارچه SyncFrame 1.0" : "SyncFrame 1.0 Settings"
                         color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 14; font.weight: Font.Bold
                         Layout.fillWidth: true
                     }
@@ -114,8 +114,8 @@ Window {
                 Layout.fillWidth: true
                 theme: lumina; motion: luminaMotion
                 options: appState.isRtl
-                    ? ["ظاهر و زبان", "گرافیک", "اتصال و دیمن", "دیباگ"]
-                    : ["Appearance", "Graphics", "Connect & Daemon", "Debug"]
+                    ? ["ظاهر", "گرافیک", "مجیک موس و ورودی", "اتصال", "دیباگ"]
+                    : ["Theme", "Graphics", "Magic & Input", "Connect", "Debug"]
                 selectedIndex: win.currentTab
                 onSelected: function(idx) {
                     win.currentTab = idx;
@@ -128,11 +128,11 @@ Window {
             SwipeView {
                 id: settingsPager
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
-                interactive: !lightSliderInSettings.dragging && !blurSliderInSettings.dragging
+                interactive: !lightSliderInSettings.dragging && !blurSliderInSettings.dragging && !magicSensSlider.dragging && !dexDpiSlider.dragging
                 onCurrentIndexChanged: {
                     if (win.currentTab !== currentIndex) {
                         win.currentTab = currentIndex;
-                        if (currentIndex === 2) netState.startDiscovery();
+                        if (currentIndex === 3) netState.startDiscovery();
                     }
                 }
 
@@ -143,7 +143,7 @@ Window {
                         id: t0Col; width: parent.width; spacing: 14
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
-                            Text { text: appState.isRtl ? "زبان طراحی (Lumina Frame 2.0)" : "Design Language"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12 }
+                            Text { text: appState.isRtl ? "زبان طراحی (Lumina Frame 1.0)" : "Design Language"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12 }
                             SlidingPillToggle {
                                 Layout.fillWidth: true; theme: lumina; motion: luminaMotion
                                 options: [ appState.isRtl ? "فراستی گلس (Frosty Glass)" : "Frosty Glass", "Material 3 Expressive" ]
@@ -228,17 +228,10 @@ Window {
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.lightMotion; text: appState.isRtl ? "چرخش ۳۶۰° نور DeX" : "DeX 360° Light Orbit"; onClicked: appState.lightMotion = !appState.lightMotion }
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.floorReflection; text: appState.isRtl ? "انعکاس آینه‌ای کف" : "Mirrored Floor"; onClicked: appState.floorReflection = !appState.floorReflection }
                         }
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoScreenOffOnMirror; text: appState.isRtl ? "خاموشی خودکار صفحه در آینه" : "Auto Screen-Off (Mirror)"; onClicked: appState.autoScreenOffOnMirror = !appState.autoScreenOffOnMirror }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoSyncClipboard; text: appState.isRtl ? "سینک خودکار کلیپ‌بورد" : "Auto Clipboard Sync"; onClicked: appState.autoSyncClipboard = !appState.autoSyncClipboard }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.forwardNotifsToWindows; text: appState.isRtl ? "ارسال اعلان گوشی به ویندوز" : "Forward Notifs to Windows"; onClicked: appState.forwardNotifsToWindows = !appState.forwardNotifsToWindows }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.sensitiveClipboardGuard; text: appState.isRtl ? "محافظ کلیپ‌بورد حساس + پاک‌سازی OTP (۶۰s)" : "Sensitive Clip + 60s OTP Clear"; onClicked: { appState.sensitiveClipboardGuard = !appState.sensitiveClipboardGuard; appState.otpAutoClear60s = appState.sensitiveClipboardGuard; } }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.preferH265; text: appState.preferH265 ? (appState.isRtl ? "کدک سخت‌افزاری: H.265" : "Codec: H.265 HEVC") : "Codec: H.264 AVC"; onClicked: appState.preferH265 = !appState.preferH265 }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.magicInputEnabled; text: appState.isRtl ? "مجیک موس و اسلاید (UDP 53555)" : "Magic Mouse & Slides (UDP)"; onClicked: appState.magicInputEnabled = !appState.magicInputEnabled }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.mediaHotkeysEnabled; text: appState.isRtl ? "میان‌برهای سراسری مدیا (ویندوز)" : "Global Windows Media Hotkeys"; onClicked: appState.mediaHotkeysEnabled = !appState.mediaHotkeysEnabled }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "باز کردن مجدد راهنمای شروع" : "Reopen Onboarding Wizard"; onClicked: appState.onboardingCompleted = false }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.isJalaliCalendar; text: appState.isJalaliCalendar ? (appState.isRtl ? "تقویم تسکبار: شمسی" : "Taskbar: Jalali") : (appState.isRtl ? "تقویم تسکبار: میلادی" : "Taskbar: Gregorian"); onClicked: appState.dexCalendarMode = appState.isJalaliCalendar ? "Gregorian" : "Jalali" }
+                        GridLayout {
+                            Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 8
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.preferH265; text: appState.preferH265 ? (appState.isRtl ? "کدک ویدیو: H.265" : "Codec: H.265 HEVC") : "Codec: H.264 AVC"; onClicked: appState.preferH265 = !appState.preferH265 }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.isJalaliCalendar; text: appState.isJalaliCalendar ? (appState.isRtl ? "تقویم DeX: شمسی" : "DeX Cal: Jalali") : (appState.isRtl ? "تقویم DeX: میلادی" : "DeX Cal: Gregorian"); onClicked: appState.dexCalendarMode = appState.isJalaliCalendar ? "Gregorian" : "Jalali" }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
@@ -248,6 +241,48 @@ Window {
                                 Text { LayoutMirroring.enabled: false; text: Math.round(appState.lightIntensity * 100) + "%"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold }
                             }
                             LuminaSlider { id: lightSliderInSettings; Layout.fillWidth: true; theme: lumina; motion: luminaMotion; from: 0.0; to: 1.5; value: appState.lightIntensity; onMoved: function(v) { appState.lightIntensity = v; } }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: appState.isRtl ? "مقیاس DPI پیش‌فرض اپ‌های DeX" : "Default DeX App DPI"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12; Layout.fillWidth: true }
+                                Text { LayoutMirroring.enabled: false; text: appState.dexAppDpi + " dpi"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold }
+                            }
+                            LuminaSlider { id: dexDpiSlider; Layout.fillWidth: true; theme: lumina; motion: luminaMotion; from: 130; to: 180; value: appState.dexAppDpi; onMoved: function(v) { appState.dexAppDpi = Math.round(v); } }
+                        }
+                    }
+                }
+
+                // TAB 2: MAGIC MOUSE, INPUT & CONTINUITY (Clean 2-Column Organized Grid!)
+                Flickable {
+                    contentHeight: tMagicCol.implicitHeight + 12; clip: true
+                    ColumnLayout {
+                        id: tMagicCol; width: parent.width; spacing: 12
+                        Text { text: appState.isRtl ? "تنظیمات مجیک موس و ارائه (Magic Mouse)" : "Magic Mouse & Presenter"; color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 12; font.weight: Font.Bold }
+                        GridLayout {
+                            Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 8
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.magicInputEnabled; text: appState.isRtl ? "فعال‌سازی مجیک موس" : "Enable Magic Mouse"; onClicked: appState.magicInputEnabled = !appState.magicInputEnabled }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.magicVolSlides; text: appState.isRtl ? "اسلاید با کلید ولوم" : "Volume-Key Slides"; onClicked: appState.magicVolSlides = !appState.magicVolSlides }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: appState.isRtl ? "حساسیت موس و ایرماوس" : "Magic Mouse Sensitivity"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11; Layout.fillWidth: true }
+                                Text { LayoutMirroring.enabled: false; text: appState.magicSensitivity.toFixed(2) + "x"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                            }
+                            LuminaSlider { id: magicSensSlider; Layout.fillWidth: true; theme: lumina; motion: luminaMotion; from: 0.3; to: 3.0; value: appState.magicSensitivity; onMoved: function(v) { appState.magicSensitivity = v; } }
+                        }
+                        Text { text: appState.isRtl ? "رفتار آینه، کلیپ‌بورد و اعلان‌ها" : "Mirror, Clipboard & Notifications"; color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 12; font.weight: Font.Bold }
+                        GridLayout {
+                            Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 8
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoScreenOffOnMirror; text: appState.isRtl ? "خاموشی خودکار صفحه (آینه)" : "Auto Screen-Off (Mirror)"; onClicked: appState.autoScreenOffOnMirror = !appState.autoScreenOffOnMirror }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoSyncClipboard; text: appState.isRtl ? "سینک خودکار کلیپ‌بورد" : "Auto Clipboard Sync"; onClicked: appState.autoSyncClipboard = !appState.autoSyncClipboard }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.forwardNotifsToWindows; text: appState.isRtl ? "اعلان گوشی در ویندوز" : "Windows Notif Center"; onClicked: appState.forwardNotifsToWindows = !appState.forwardNotifsToWindows }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.sensitiveClipboardGuard; text: appState.isRtl ? "حذف خودکار OTP (۶۰s)" : "OTP 60s Auto-Clear"; onClicked: { appState.sensitiveClipboardGuard = !appState.sensitiveClipboardGuard; appState.otpAutoClear60s = appState.sensitiveClipboardGuard; } }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.mediaHotkeysEnabled; text: appState.isRtl ? "میان‌برهای سراسری مدیا" : "Global Media Hotkeys"; onClicked: appState.mediaHotkeysEnabled = !appState.mediaHotkeysEnabled }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "راهنمای شروع اولیه" : "Onboarding Wizard"; onClicked: appState.onboardingCompleted = false }
                         }
                     }
                 }

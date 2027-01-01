@@ -132,6 +132,8 @@ public:
     Q_INVOKABLE QString copyMaskedDiagnostics();
     Q_INVOKABLE void probeCompanionApp();
     Q_INVOKABLE void wakeCompanionService();
+    Q_INVOKABLE void launchMagicMouseOnPhone();
+    Q_INVOKABLE void findMyPhoneRing();
     Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language, double blurLevel);
     Q_INVOKABLE void notifyCompanionShutdown();
     Q_INVOKABLE void tryAutoConnectLastDevice();
@@ -207,6 +209,7 @@ private:
     QString m_lastHost;
     int m_lastPort = 0;
     bool m_userDisconnected = false;
+    std::atomic<bool> m_connectInProgress{false};
 
     QString m_statusMessage = QStringLiteral("Ready (Zero adb.exe Native Core)");
     QString m_detectedWifiIp;

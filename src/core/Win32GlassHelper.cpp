@@ -13,6 +13,7 @@
 #include <dwmapi.h>
 #include <psapi.h>
 #include <commdlg.h>
+#include <shobjidl.h>
 #include <shellapi.h>
 #include <commctrl.h>
 #endif
@@ -36,21 +37,30 @@ void applyDarkClearAcrylic(HWND hwnd, bool enableGlass, double blurLevel) {
     auto setWca = reinterpret_cast<SetWcaFn>(GetProcAddress(hUser, "SetWindowCompositionAttribute"));
     if (!setWca) return;
 
-    DWORD noneBackdrop = 0;
-    DwmSetWindowAttribute(hwnd, 38, &noneBackdrop, sizeof(noneBackdrop));
+    BOOL darkMode = TRUE;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
 
-    AccentPolicy acc{};
     if (!enableGlass) {
-        acc.accentState = 0;
-    } else {
-        double bl = std::clamp(blurLevel, 0.0, 1.0);
-        int alpha = std::clamp(static_cast<int>(std::lround(14.0 + bl * 38.0)), 12, 56);
-        int r = 4, g = 6, b = 10;
-        int abgr = (alpha << 24) | (b << 16) | (g << 8) | r;
-        acc.accentState = (bl <= 0.03) ? 2 : 4;
-        acc.accentFlags = 2;
-        acc.gradientColor = abgr;
+        DWORD noneBackdrop = 1; // DWMSBT_NONE
+        DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &noneBackdrop, sizeof(noneBackdrop));
+        AccentPolicy acc{}; acc.accentState = 0;
+        WindowCompositionAttributeData data{19, &acc, sizeof(acc)};
+        setWca(hwnd, &data);
+        return;
     }
+
+    // Explicitly keep DWM system backdrop OFF (0) on borderless WS_POPUP so Windows 11 never draws a grey veil,
+    // and drive real dynamic Acrylic opacity directly from the user's `blurLevel` slider!
+    DWORD noneBackdrop = 0;
+    DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &noneBackdrop, sizeof(noneBackdrop));
+
+    double bl = std::clamp(blurLevel, 0.0, 1.0);
+    int alpha = std::clamp(static_cast<int>(std::lround(14.0 + bl * 42.0)), 12, 60);
+    int abgr = (alpha << 24) | (12 << 16) | (7 << 8) | 5;
+    AccentPolicy acc{};
+    acc.accentState = (bl <= 0.03) ? 2 : 4; // 4 = ACCENT_ENABLE_ACRYLICBLURBEHIND
+    acc.accentFlags = 2;
+    acc.gradientColor = abgr;
     WindowCompositionAttributeData data{19, &acc, sizeof(acc)};
     setWca(hwnd, &data);
 }
@@ -138,7 +148,7 @@ void Win32GlassHelper::showWindowsNotification(QWindow* anchorWindow, const QStr
         nid.uFlags = NIF_ICON | NIF_TIP;
         nid.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
         if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-        wcsncpy_s(nid.szTip, L"SyncFrame 2.0", _TRUNCATE);
+        wcsncpy_s(nid.szTip, L"SyncFrame 1.0", _TRUNCATE);
         Shell_NotifyIconW(NIM_ADD, &nid);
         gTrayAdded = true;
     }

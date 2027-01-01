@@ -75,23 +75,34 @@ Window {
             }
         }
 
-        // 4K Optical Crystal GPU Wallpaper
-        CrystalWallpaperCanvas { id: wallpaperCanvas; anchors.fill: parent }
-
-        // SINGLE Shared Dual-Pass Gaussian Blur Pipeline (The user-loved Frosty Glass masterpiece!)
+        // 2-TIER REAL LAYERED BLUR PIPELINE:
+        // Tier 1 (`sharedGlassBackdrop`): blurs wallpaperCanvas for widgets & app window frames
+        // Tier 2 (`sheetGlassBackdrop`): blurs `desktopSceneLayer` (wallpaper + icons + widgets + open app windows!) for Dynamic Bar, Taskbar & ALL popup sheets!
         readonly property int blurW: Math.max(64, Math.round(rootLayout.width * 0.25))
         readonly property int blurH: Math.max(36, Math.round(rootLayout.height * 0.25))
         function refreshFrostedBackdrop() {
             if (!appState.isLiquidGlass) return;
             rawGlassBackdrop.scheduleUpdate();
-            Qt.callLater(function() { blurHSrc.scheduleUpdate(); Qt.callLater(function() { sharedGlassBackdrop.scheduleUpdate(); }); });
+            rawSceneBackdrop.scheduleUpdate();
+            Qt.callLater(function() {
+                blurHSrc.scheduleUpdate(); sceneBlurHSrc.scheduleUpdate();
+                Qt.callLater(function() { sharedGlassBackdrop.scheduleUpdate(); sheetGlassBackdrop.scheduleUpdate(); });
+            });
         }
+
         ShaderEffectSource { id: rawGlassBackdrop; sourceItem: wallpaperCanvas; hideSource: false; visible: false; smooth: true; live: appState.isLiquidGlass && appState.graphicsMode === "High"; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
         ShaderEffect { id: blurPassH; width: rootLayout.blurW; height: rootLayout.blurH; property var srcTex: rawGlassBackdrop; property real uPad0: 0.0; property vector2d uTexelStep: Qt.vector2d((0.65 + appState.glassBlurLevel * 2.4) / Math.max(64, rootLayout.blurW), 0.0); fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb" }
         ShaderEffectSource { id: blurHSrc; sourceItem: blurPassH; hideSource: true; visible: false; smooth: true; live: appState.isLiquidGlass && appState.graphicsMode === "High"; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
         ShaderEffect { id: blurPassV; width: rootLayout.blurW; height: rootLayout.blurH; property var srcTex: blurHSrc; property real uPad0: 0.0; property vector2d uTexelStep: Qt.vector2d(0.0, (0.65 + appState.glassBlurLevel * 2.4) / Math.max(36, rootLayout.blurH)); fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb" }
         ShaderEffectSource { id: sharedGlassBackdrop; sourceItem: blurPassV; hideSource: true; visible: false; smooth: true; live: appState.isLiquidGlass && appState.graphicsMode === "High"; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
-        Timer { interval: 48; repeat: true; running: appState.isLiquidGlass && appState.graphicsMode === "Balanced"; onTriggered: rootLayout.refreshFrostedBackdrop() }
+
+        ShaderEffectSource { id: rawSceneBackdrop; sourceItem: desktopSceneLayer; hideSource: false; visible: false; smooth: true; live: appState.isLiquidGlass && win.openSheet.length > 0; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
+        ShaderEffect { id: sceneBlurPassH; width: rootLayout.blurW; height: rootLayout.blurH; property var srcTex: rawSceneBackdrop; property real uPad0: 0.0; property vector2d uTexelStep: Qt.vector2d((0.85 + appState.glassBlurLevel * 2.6) / Math.max(64, rootLayout.blurW), 0.0); fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb" }
+        ShaderEffectSource { id: sceneBlurHSrc; sourceItem: sceneBlurPassH; hideSource: true; visible: false; smooth: true; live: appState.isLiquidGlass && win.openSheet.length > 0; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
+        ShaderEffect { id: sceneBlurPassV; width: rootLayout.blurW; height: rootLayout.blurH; property var srcTex: sceneBlurHSrc; property real uPad0: 0.0; property vector2d uTexelStep: Qt.vector2d(0.0, (0.85 + appState.glassBlurLevel * 2.6) / Math.max(36, rootLayout.blurH)); fragmentShader: "qrc:/shaders/backdrop_blur.frag.qsb" }
+        ShaderEffectSource { id: sheetGlassBackdrop; sourceItem: sceneBlurPassV; hideSource: true; visible: false; smooth: true; live: appState.isLiquidGlass && win.openSheet.length > 0; textureSize: Qt.size(rootLayout.blurW, rootLayout.blurH) }
+
+        Timer { interval: 90; repeat: true; running: appState.isLiquidGlass && (appState.graphicsMode === "Balanced" || dexState.runningWindows.length > 0); onTriggered: rootLayout.refreshFrostedBackdrop() }
         Connections {
             target: appState
             function onWallpaperChanged() { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
@@ -100,6 +111,12 @@ Window {
             function onControlsChanged()  { Qt.callLater(rootLayout.refreshFrostedBackdrop); }
         }
         Component.onCompleted: Qt.callLater(rootLayout.refreshFrostedBackdrop)
+
+        Item {
+            id: desktopSceneLayer
+            anchors.fill: parent
+
+            CrystalWallpaperCanvas { id: wallpaperCanvas; anchors.fill: parent }
 
         // Click empty desktop to close open sheet & focus Spacebar shortcut
         MouseArea {
@@ -209,13 +226,15 @@ Window {
             }
         }
 
+        } // end desktopSceneLayer
+
         // =====================================================================
-        // ANCHOR-MORPHED DeX SHEETS (100% Unified Dual-Pass Frosty Glass Blur!)
+        // ANCHOR-MORPHED DeX SHEETS (Real Tier-2 Blur over Wallpaper + Widgets + Apps!)
         // =====================================================================
         DexAppDrawerSheet {
             z: 40; anchorMode: "bottom"
             x: 18; y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "apps"
             onCloseRequested: win.openSheet = ""
         }
@@ -223,7 +242,7 @@ Window {
         DexWidgetGallerySheet {
             z: 40; anchorMode: "bottom"
             x: 72; y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "widgets"
             onCloseRequested: win.openSheet = ""
         }
@@ -231,7 +250,7 @@ Window {
         WallpaperStudioSheet {
             z: 40; anchorMode: "bottom"
             x: 132; y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "wallpaper"
             onCloseRequested: win.openSheet = ""
         }
@@ -240,7 +259,7 @@ Window {
             id: dexSettingsSheet
             z: 40; anchorMode: "bottom"
             x: (rootLayout.width - width) * 0.5; y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "settings"
             onCloseRequested: win.openSheet = ""
         }
@@ -248,7 +267,7 @@ Window {
         DexQuickSettingsSheet {
             z: 40; anchorMode: "bottom"
             x: Math.max(18, rootLayout.width - width - 18); y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "quick"
             onCloseRequested: win.openSheet = ""
             onOpenFullSettingsRequested: { dexSettingsSheet.selectTab(0); win.openSheet = "settings"; }
@@ -257,7 +276,7 @@ Window {
         DexNotificationsSheet {
             z: 40; anchorMode: "bottom"
             x: Math.max(18, rootLayout.width - width - 18); y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "notifs"
             onCloseRequested: win.openSheet = ""
         }
@@ -265,7 +284,7 @@ Window {
         DexCalendarSheet {
             z: 40; anchorMode: "bottom"
             x: Math.max(18, rootLayout.width - width - 18); y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "calendar"
             onCloseRequested: win.openSheet = ""
         }
@@ -273,7 +292,7 @@ Window {
         DexDynamicHubSheet {
             z: 42; anchorMode: "bottom"
             x: (rootLayout.width - width) * 0.5; y: Math.max(20, rootLayout.height - height - 80)
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "dynamicHub"
             onCloseRequested: win.openSheet = ""
             onOpenAudioStudioRequested: win.openAudioStudioRequested()
@@ -292,7 +311,7 @@ Window {
                 property real popScale: win.showCompanionPrompt ? 1.0 : 0.86
                 Behavior on popScale { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping; mass: 0.65 } }
                 transform: Scale { origin.x: compPopupCard.width * 0.5; origin.y: compPopupCard.height * 0.5; xScale: compPopupCard.popScale; yScale: compPopupCard.popScale }
-                LuminaSurface { anchors.fill: parent; backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; radius: 22; accentColor: lumina.primary }
+                LuminaSurface { anchors.fill: parent; backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina; radius: 22; accentColor: lumina.primary }
                 ColumnLayout {
                     id: compPopCol; anchors.fill: parent; anchors.margins: 20; spacing: 14
                     RowLayout {
@@ -335,7 +354,7 @@ Window {
                 anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                 width: leftCapRow.implicitWidth + 18; height: 48
                 radius: lumina.isLiquidGlass ? 24 : 20
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
+                backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina
 
                 Row {
                     id: leftCapRow; anchors.centerIn: parent; spacing: 6
@@ -376,7 +395,7 @@ Window {
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 540, centerBarRow.implicitWidth + 28); height: 48
                 radius: lumina.isLiquidGlass ? 24 : 20
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
+                backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina
 
                 MouseArea {
                     anchors.fill: parent
@@ -406,9 +425,9 @@ Window {
                     Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: Qt.rgba(1, 1, 1, 0.16) }
 
                     // Dynamic Media Controls
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; tipText: "Previous"; onClicked: syncState.sendMediaAction("PREV") }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: syncState.mediaPlaying; iconName: syncState.mediaPlaying ? "pause" : "play"; tipText: "Play / Pause"; onClicked: syncState.sendMediaAction("PLAY_PAUSE") }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; tipText: "Next"; onClicked: syncState.sendMediaAction("NEXT") }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; tipText: "Previous"; onClicked: { if (audioState.isPlaying || audioState.isPaused || audioState.totalTrackCount > 0) audioState.playPrev(); else syncState.sendMediaAction("PREV"); } }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: audioState.isPlaying || syncState.mediaPlaying; iconName: (audioState.isPlaying || syncState.mediaPlaying) ? "pause" : "play"; tipText: "Play / Pause"; onClicked: { if (audioState.isPlaying || audioState.isPaused || audioState.totalTrackCount > 0) audioState.togglePlayPause(); else syncState.sendMediaAction("PLAY_PAUSE"); } }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; tipText: "Next"; onClicked: { if (audioState.isPlaying || audioState.isPaused || audioState.totalTrackCount > 0) audioState.playNext(); else syncState.sendMediaAction("NEXT"); } }
 
                     Text {
                         visible: syncState.mediaTitle.length > 0 && dexState.runningWindows.length === 0
@@ -447,7 +466,7 @@ Window {
                 width: hovered ? Math.max(48, bubbleRow.implicitWidth + 20) : 48
                 height: 48
                 radius: 24
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
+                backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina
                 Behavior on width { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
                 onWidthChanged: openAppsBubble.syncBackdropRect()
 
@@ -493,7 +512,7 @@ Window {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 width: rightCapRow.implicitWidth + 18; height: 48
                 radius: lumina.isLiquidGlass ? 24 : 20
-                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
+                backdropTarget: wallpaperCanvas; sharedBackdrop: sheetGlassBackdrop; theme: lumina
 
                 Row {
                     id: rightCapRow; anchors.centerIn: parent; spacing: 6

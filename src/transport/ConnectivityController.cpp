@@ -74,6 +74,12 @@ ConnectivityController::ConnectivityController(syncframe::core::WallpaperImagePr
         if (!replaced) m_discoveredDevices.append(item);
         appendLog(QStringLiteral("mDNS %1 %2 at %3:%4").arg(replaced ? "updated" : "found", shortName, ip).arg(port));
         emit devicesChanged();
+        if (!isPairing && !isConnected() && !m_connectInProgress.load() && !m_userDisconnected && m_appState && m_appState->autoConnectLastDevice()) {
+            if (m_lastHost.isEmpty() || m_lastHost == ip) {
+                m_lastHost = ip; m_lastPort = port;
+                connectWireless(ip, port);
+            }
+        }
     });
 
     m_usbTimer.setInterval(3000);
@@ -412,17 +418,46 @@ void ConnectivityController::connectWireless(const QString& host, int port) {
         emit toastRequested(QStringLiteral("Invalid IP or Port"));
         return;
     }
+    if (m_connectInProgress.exchange(true)) return;
+
+    // Build ordered candidate ports: live mDNS discovered connect ports FIRST, then requested port, then 5555!
+    QList<int> tryPorts;
+    for (const QVariant& dv : m_discoveredDevices) {
+        auto m = dv.toMap();
+        if (m.value(QStringLiteral("ip")).toString() == ch && !m.value(QStringLiteral("isPairing")).toBool()) {
+            int p = m.value(QStringLiteral("port")).toInt();
+            if (p > 0 && !tryPorts.contains(p)) tryPorts.append(p);
+        }
+    }
+    if (!tryPorts.contains(port)) tryPorts.append(port);
+    if (!tryPorts.contains(5555)) tryPorts.append(5555);
+
     m_userDisconnected = false;
     m_lastHost = ch;
-    m_lastPort = port;
+    m_lastPort = tryPorts.first();
     m_fsm.transitionTo(SessionState::Connecting, ch.toStdString());
-    m_statusMessage = QStringLiteral("Connecting native ADB to %1:%2...").arg(ch).arg(port);
+    m_statusMessage = QStringLiteral("Connecting native ADB to %1:%2...").arg(ch).arg(m_lastPort);
     emit stateChanged();
 
-    std::thread([this, ch, port]() {
+    std::thread([this, ch, tryPorts]() {
         std::string banner, err;
-        bool ok = m_transport.connectTcpOrTls(ch.toStdString(), static_cast<uint16_t>(port), m_crypto, 5500, banner, err);
+        int usedPort = tryPorts.first();
+        bool ok = false;
+        for (int idx = 0; idx < tryPorts.size(); ++idx) {
+            int candPort = tryPorts[idx];
+            std::string stepErr;
+            int tmo = (idx == 0) ? 3000 : 2200;
+            if (m_transport.connectTcpOrTls(ch.toStdString(), static_cast<uint16_t>(candPort), m_crypto, tmo, banner, stepErr)) {
+                ok = true; usedPort = candPort; break;
+            }
+            if (idx == 0) err = stepErr;
+        }
+        m_connectInProgress.store(false);
         if (ok) {
+            QMetaObject::invokeMethod(this, [this, usedPort]() {
+                m_lastPort = usedPort;
+                if (m_appState) m_appState->rememberLastDevice(m_lastHost, usedPort);
+            }, Qt::QueuedConnection);
             finalizeConnectedDeviceOnWorker(banner, false);
         } else {
             QMetaObject::invokeMethod(this, [this, err]() {
@@ -795,6 +830,24 @@ void ConnectivityController::logMessage(const QString& line) {
 void ConnectivityController::clearDiagLog() {
     m_diagLog.clear();
     appendLog(QStringLiteral("Diagnostic log cleared."));
+}
+
+void ConnectivityController::launchMagicMouseOnPhone() {
+    if (!isConnected()) { emit toastRequested(QStringLiteral("Connect phone first (USB or Wi-Fi)")); return; }
+    std::thread([this]() {
+        std::string o, e;
+        m_transport.runShellCommand("am start -n com.syncframe.link/.MagicInputActivity >/dev/null 2>&1", o, e);
+    }).detach();
+    emit toastRequested(QStringLiteral("Opened Magic Mouse & Presenter on phone!"));
+}
+
+void ConnectivityController::findMyPhoneRing() {
+    if (!isConnected()) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
+    std::thread([this]() {
+        std::string o, e;
+        m_transport.runShellCommand("media volume --stream 3 --set 15 >/dev/null 2>&1; cmd notification post -S messaging -t 'SyncFrame' 'find_tag' 'Find My Phone Alert!' >/dev/null 2>&1; input keyevent KEYCODE_WAKEUP", o, e);
+    }).detach();
+    emit toastRequested(QStringLiteral("Sent Find My Phone alert!"));
 }
 
 void ConnectivityController::wakeCompanionService() {

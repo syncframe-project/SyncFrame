@@ -8,11 +8,11 @@ LuminaMorphSheet {
     signal openFullSettingsRequested()
 
     property int qsTab: 0
-    targetWidth: 376
-    targetHeight: 372
+    targetWidth: 388
+    targetHeight: 416
 
     ColumnLayout {
-        anchors.fill: parent; spacing: 10
+        anchors.fill: parent; spacing: 9
 
         RowLayout {
             Layout.fillWidth: true; spacing: 8
@@ -40,17 +40,19 @@ LuminaMorphSheet {
             visible: root.qsTab === 0
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
             GridLayout {
-                Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 8
+                Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 7
                 LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: syncState.phoneWifiOn; iconName: "wifi"; text: "Wi-Fi"; onClicked: syncState.togglePhoneWifi() }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: syncState.phoneDndOn; iconName: "dnd"; text: appState.isRtl ? "حالت سکوت" : "Do Not Disturb"; onClicked: syncState.togglePhoneDnd() }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: netState.phonePanelOff; iconName: "power"; text: appState.isRtl ? "خاموش صفحه" : "Screen Off"; onClicked: dexState.togglePhoneScreenFromDex() }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: audioState.livePhoneAudioActive; iconName: "audio"; text: appState.isRtl ? "صدای زنده گوشی" : "Live Audio"; onClicked: audioState.toggleLivePhoneAudio() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: syncState.phoneDndOn; iconName: "dnd"; text: appState.isRtl ? "حالت سکوت (DND)" : "Do Not Disturb"; onClicked: syncState.togglePhoneDnd() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: netState.phonePanelOff; iconName: "power"; text: appState.isRtl ? "خاموش صفحه گوشی" : "Phone Screen Off"; onClicked: dexState.togglePhoneScreenFromDex() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: audioState.livePhoneAudioActive; iconName: "audio"; text: appState.isRtl ? "صدای زنده گوشی" : "Live Phone Audio"; onClicked: audioState.toggleLivePhoneAudio() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; iconName: "bell"; text: appState.isRtl ? "پیدا کردن گوشی" : "Find My Phone"; onClicked: netState.findMyPhoneRing() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; iconName: "screenshot"; text: appState.isRtl ? "اسکرین‌شات فوری" : "Instant Screenshot"; onClicked: syncState.pullLatestScreenshot() }
             }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 3
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: appState.isRtl ? "روشنایی گوشی" : "Phone Brightness"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true }
+                    Text { text: appState.isRtl ? "روشنایی صفحه گوشی" : "Phone Brightness"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true }
                     Text { text: Math.round(syncState.phoneBrightness / 2.55) + "%"; color: root.theme.primary; font.family: "Consolas"; font.pixelSize: 10 }
                 }
                 LuminaSlider { Layout.fillWidth: true; theme: root.theme; motion: root.motion; from: 15; to: 255; value: syncState.phoneBrightness; onMoved: function(v) { syncState.phoneBrightness = Math.round(v); } }
@@ -59,7 +61,7 @@ LuminaMorphSheet {
                 Layout.fillWidth: true; spacing: 6
                 LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; iconName: "volDown"; text: appState.isRtl ? "صدا -" : "Vol -"; onClicked: syncState.sendPhoneVolumeKey(25) }
                 LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; iconName: "volUp"; text: appState.isRtl ? "صدا +" : "Vol +"; onClicked: syncState.sendPhoneVolumeKey(24) }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; iconName: "screenshot"; text: appState.isRtl ? "اسکرین‌شات" : "Shot"; onClicked: syncState.pullLatestScreenshot() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: dexState.privacyShieldActive; text: appState.isRtl ? "سپر حریم" : "Privacy"; onClicked: dexState.privacyShieldActive = !dexState.privacyShieldActive }
             }
             Item { Layout.fillHeight: true }
         }
@@ -68,20 +70,22 @@ LuminaMorphSheet {
             visible: root.qsTab === 1
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 8
             GridLayout {
-                Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 8
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.designMode === "FrostyGlass"; text: appState.isRtl ? "فراستی گلس" : "Frosty Glass"; onClicked: appState.designMode = (appState.designMode === "FrostyGlass" ? "Material3" : "FrostyGlass") }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.isJalaliCalendar; text: appState.isJalaliCalendar ? (appState.isRtl ? "تقویم شمسی" : "Jalali Cal") : (appState.isRtl ? "تقویم میلادی" : "Gregorian"); onClicked: appState.dexCalendarMode = appState.isJalaliCalendar ? "Gregorian" : "Jalali" }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.forwardNotifsToWindows; text: appState.isRtl ? "اعلان ویندوز" : "Win Notifs"; onClicked: appState.forwardNotifsToWindows = !appState.forwardNotifsToWindows }
-                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.magicInputEnabled; text: appState.isRtl ? "مجیک موس" : "Magic Mouse"; onClicked: appState.magicInputEnabled = !appState.magicInputEnabled }
+                Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 7
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.designMode === "FrostyGlass"; iconName: "glass"; text: appState.isRtl ? "فراستی گلس" : "Frosty Glass"; onClicked: appState.designMode = (appState.designMode === "FrostyGlass" ? "Material3" : "FrostyGlass") }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.isJalaliCalendar; iconName: "calendar"; text: appState.isJalaliCalendar ? (appState.isRtl ? "تقویم شمسی" : "Jalali Cal") : (appState.isRtl ? "تقویم میلادی" : "Gregorian"); onClicked: appState.dexCalendarMode = appState.isJalaliCalendar ? "Gregorian" : "Jalali" }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.forwardNotifsToWindows; iconName: "bell"; text: appState.isRtl ? "اعلان ویندوز" : "Win Notifs"; onClicked: appState.forwardNotifsToWindows = !appState.forwardNotifsToWindows }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.magicInputEnabled; iconName: "magic"; text: appState.isRtl ? "مجیک موس" : "Magic Mouse"; onClicked: appState.magicInputEnabled = !appState.magicInputEnabled }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; iconName: "magic"; text: appState.isRtl ? "اجرا روی گوشی" : "Open Magic App"; onClicked: netState.launchMagicMouseOnPhone() }
+                LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: appState.lightMotion; text: appState.isRtl ? "نور ۳۶۰° دسکتاپ" : "360° Light"; onClicked: appState.lightMotion = !appState.lightMotion }
             }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 3
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: appState.isRtl ? "مقیاس DPI پنجره اپ‌ها" : "DeX App DPI"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true }
+                    Text { text: appState.isRtl ? "مقیاس DPI اپ‌های DeX" : "DeX App DPI"; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true }
                     Text { text: appState.dexAppDpi + " dpi"; color: root.theme.primary; font.family: "Consolas"; font.pixelSize: 10 }
                 }
-                LuminaSlider { Layout.fillWidth: true; theme: root.theme; motion: root.motion; from: 120; to: 260; value: appState.dexAppDpi; onMoved: function(v) { appState.dexAppDpi = Math.round(v); } }
+                LuminaSlider { Layout.fillWidth: true; theme: root.theme; motion: root.motion; from: 130; to: 180; value: appState.dexAppDpi; onMoved: function(v) { appState.dexAppDpi = Math.round(v); } }
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 6

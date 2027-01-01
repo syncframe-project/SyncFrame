@@ -545,11 +545,12 @@ void MirrorController::onMagicUdpPacket() {
             updateLaserPointer(p.x, p.y); if (!m_laserActive) setLaserActive(true);
         } else if (parts.size() >= 1 && parts[0] == QStringLiteral("LASER_ON")) setLaserActive(true);
         else if (parts.size() >= 1 && parts[0] == QStringLiteral("LASER_OFF")) setLaserActive(false);
-        else if (parts.size() >= 3 && parts[0] == QStringLiteral("MOVE")) syncframe::input::MagicInputInjector::moveMouseRelative(parts[1].toDouble(), parts[2].toDouble(), 1.35);
+        else if (m_appState && !m_appState->magicInputEnabled()) continue;
+        else if (parts.size() >= 3 && parts[0] == QStringLiteral("MOVE")) syncframe::input::MagicInputInjector::moveMouseRelative(parts[1].toDouble(), parts[2].toDouble(), m_appState ? m_appState->magicSensitivity() : 1.2);
         else if (parts.size() >= 2 && parts[0] == QStringLiteral("CLICK")) syncframe::input::MagicInputInjector::clickMouse(parts[1] == QStringLiteral("right"), false);
         else if (parts.size() >= 2 && parts[0] == QStringLiteral("DBLCLICK")) syncframe::input::MagicInputInjector::clickMouse(parts[1] == QStringLiteral("right"), true);
         else if (parts.size() >= 2 && parts[0] == QStringLiteral("SCROLL")) syncframe::input::MagicInputInjector::scrollWheel(parts[1].toInt());
-        else if (parts.size() >= 2 && parts[0] == QStringLiteral("SLIDE")) syncframe::input::MagicInputInjector::sendPresenterSlideKey(parts[1] == QStringLiteral("next"));
+        else if (parts.size() >= 2 && parts[0] == QStringLiteral("SLIDE")) { if (!m_appState || m_appState->magicVolSlides()) syncframe::input::MagicInputInjector::sendPresenterSlideKey(parts[1] == QStringLiteral("next")); }
     }
 }
 

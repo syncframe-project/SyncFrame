@@ -83,7 +83,17 @@ std::string ConfigSyncManifest::serializeJson(const SyncConfigData& c) {
         << "  \"autoInstallCompanion\": " << (c.autoInstallCompanion ? "true" : "false") << ",\n"
         << "  \"autoScreenOffOnMirror\": " << (c.autoScreenOffOnMirror ? "true" : "false") << ",\n"
         << "  \"autoSyncClipboard\": " << (c.autoSyncClipboard ? "true" : "false") << ",\n"
-        << "  \"dexCalendarMode\": \"" << esc(c.dexCalendarMode) << "\"\n"
+        << "  \"dexCalendarMode\": \"" << esc(c.dexCalendarMode) << "\",\n"
+        << "  \"preferH265\": " << (c.preferH265 ? "true" : "false") << ",\n"
+        << "  \"dexAppDpi\": " << c.dexAppDpi << ",\n"
+        << "  \"magicInputEnabled\": " << (c.magicInputEnabled ? "true" : "false") << ",\n"
+        << "  \"magicSensitivity\": " << c.magicSensitivity << ",\n"
+        << "  \"magicVolSlides\": " << (c.magicVolSlides ? "true" : "false") << ",\n"
+        << "  \"sensitiveClipboardGuard\": " << (c.sensitiveClipboardGuard ? "true" : "false") << ",\n"
+        << "  \"otpAutoClear60s\": " << (c.otpAutoClear60s ? "true" : "false") << ",\n"
+        << "  \"forwardNotifsToWindows\": " << (c.forwardNotifsToWindows ? "true" : "false") << ",\n"
+        << "  \"widgetRefreshSec\": " << c.widgetRefreshSec << ",\n"
+        << "  \"mediaHotkeysEnabled\": " << (c.mediaHotkeysEnabled ? "true" : "false") << "\n"
         << "}\n";
     return oss.str();
 }
@@ -109,6 +119,16 @@ SyncConfigData ConfigSyncManifest::deserializeJson(const std::string& j) {
     c.autoScreenOffOnMirror = gBool(j, "autoScreenOffOnMirror", true);
     c.autoSyncClipboard = gBool(j, "autoSyncClipboard", true);
     c.dexCalendarMode = gStr(j, "dexCalendarMode", "Jalali");
+    c.preferH265 = gBool(j, "preferH265", true);
+    c.dexAppDpi = static_cast<int>(gNum(j, "dexAppDpi", 160.0));
+    c.magicInputEnabled = gBool(j, "magicInputEnabled", true);
+    c.magicSensitivity = gNum(j, "magicSensitivity", 1.0);
+    c.magicVolSlides = gBool(j, "magicVolSlides", true);
+    c.sensitiveClipboardGuard = gBool(j, "sensitiveClipboardGuard", true);
+    c.otpAutoClear60s = gBool(j, "otpAutoClear60s", true);
+    c.forwardNotifsToWindows = gBool(j, "forwardNotifsToWindows", true);
+    c.widgetRefreshSec = static_cast<int>(gNum(j, "widgetRefreshSec", 10.0));
+    c.mediaHotkeysEnabled = gBool(j, "mediaHotkeysEnabled", true);
     return c;
 }
 

@@ -23,6 +23,16 @@ struct SyncConfigData {
     bool autoScreenOffOnMirror = true;
     bool autoSyncClipboard = true;
     std::string dexCalendarMode = "Jalali";
+    bool preferH265 = true;
+    int dexAppDpi = 160;
+    bool magicInputEnabled = true;
+    double magicSensitivity = 1.0;
+    bool magicVolSlides = true;
+    bool sensitiveClipboardGuard = true;
+    bool otpAutoClear60s = true;
+    bool forwardNotifsToWindows = true;
+    int widgetRefreshSec = 10;
+    bool mediaHotkeysEnabled = true;
 };
 
 class ConfigSyncManifest {

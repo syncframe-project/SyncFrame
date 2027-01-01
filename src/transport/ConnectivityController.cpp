@@ -94,6 +94,22 @@ ConnectivityController::ConnectivityController(syncframe::core::WallpaperImagePr
         std::thread([this, ip]() {
             QJsonObject obj; QString err;
             bool ok = CompanionClient::requestJson(ip, QStringLiteral("HEARTBEAT"), obj, err, 1400);
+            if (ok) {
+                QString shType = obj.value(QStringLiteral("sharedType")).toString();
+                QString shVal  = obj.value(QStringLiteral("sharedValue")).toString();
+                if (!shVal.isEmpty()) {
+                    QMetaObject::invokeMethod(this, [this, shType, shVal]() {
+                        if (shType == QStringLiteral("text")) {
+                            if (auto* cb = QGuiApplication::clipboard()) cb->setText(shVal);
+                            emit toastRequested(QStringLiteral("Received Share from Phone -> Copied to Clipboard!"));
+                            if (m_appState) m_appState->notifyDesktop(QStringLiteral("Shared from Phone"), shVal.left(120));
+                        } else if (shType == QStringLiteral("scan")) {
+                            emit toastRequested(QStringLiteral("Quick Document Scan received from Phone!"));
+                            if (m_appState) m_appState->notifyDesktop(QStringLiteral("Quick Scan Ready"), shVal);
+                        }
+                    }, Qt::QueuedConnection);
+                }
+            }
             if (ok != m_companionOnline) {
                 QMetaObject::invokeMethod(this, [this, ok]() {
                     m_companionOnline = ok;
@@ -639,6 +655,25 @@ bool ConnectivityController::runVideoMirrorLoop(const std::atomic<bool>& stopFla
         stopFlag, onVideoBytes, popControlCmd, outError);
 }
 
+bool ConnectivityController::runDexVideoLoop(const std::atomic<bool>& stopFlag,
+                                             const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                                             const std::function<bool(std::string&)>& popControlCmd,
+                                             std::string& outError) {
+    return m_transport.runMultiplexedVideoSession(
+        "syncframe_dex_v2",
+        syncframe::daemon::DaemonProtocol::kAbstractSocket,
+        stopFlag, onVideoBytes, popControlCmd, outError);
+}
+
+bool ConnectivityController::runLivePhoneAudioLoop(const std::atomic<bool>& stopFlag,
+                                                   const std::function<void(const uint8_t*, size_t)>& onAudioBytes,
+                                                   std::string& outError) {
+    return m_transport.runMultiplexedVideoSession(
+        "syncframe_audio_v2",
+        syncframe::daemon::DaemonProtocol::kAbstractSocket,
+        stopFlag, onAudioBytes, nullptr, outError);
+}
+
 void ConnectivityController::testPersianInjection(const QString& text) {
     if (!m_daemonRunning) { emit toastRequested(QStringLiteral("Start syncframe-daemon.jar first")); return; }
     QString payload = text.trimmed().isEmpty()
@@ -713,19 +748,29 @@ void ConnectivityController::probeCompanionApp() {
     std::thread([this, ip]() {
         QJsonObject obj; QString err;
         bool ok = CompanionClient::requestJson(ip, QStringLiteral("HELLO"), obj, err, 1500);
-        QMetaObject::invokeMethod(this, [this, ok, obj]() {
+        QString e2eSasOut;
+        if (ok && !m_e2eChannel.isEstablished()) {
+            QString e2eErr;
+            if (CompanionClient::establishE2E(ip, m_e2eChannel, e2eSasOut, e2eErr, 1800)) CompanionClient::registerGlobalE2EChannel(ip, &m_e2eChannel);
+        }
+        QMetaObject::invokeMethod(this, [this, ok, obj, e2eSasOut]() {
             m_companionOnline = ok;
             if (ok) {
                 int bat = obj.value(QStringLiteral("battery")).toInt(-1);
                 double tc = obj.value(QStringLiteral("tempC")).toDouble(0.0);
                 if (bat >= 0) { m_daemonBattery = bat; m_daemonTempC = tc; emit daemonChanged(); }
                 QString appVer = obj.value(QStringLiteral("version")).toString();
+                if (!e2eSasOut.isEmpty()) {
+                    m_e2eSasCode = e2eSasOut;
+                    emit securityChanged();
+                    appendLog(QStringLiteral("E2E Tunnel Established (ECDH-P256 + AES-256-GCM | SAS=%1)").arg(e2eSasOut));
+                }
                 if (m_appState) syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(), m_appState->secondaryHex(), m_appState->language(), m_appState->glassBlurLevel());
                 appendLog(QStringLiteral("SyncFrame Link 2.0 App ONLINE (v%1, notifs=%2)")
                               .arg(appVer)
                               .arg(obj.value(QStringLiteral("notifsReady")).toBool() ? "OK" : "NeedPerm"));
-                if (appVer != QStringLiteral("2.2.0") && m_autoInstallCompanion && companionApkPresent() && isConnected()) {
-                    appendLog(QStringLiteral("Phone Companion App v%1 is outdated — auto-updating to v2.2.0...").arg(appVer));
+                if (appVer != QStringLiteral("1.0.0") && m_autoInstallCompanion && companionApkPresent() && isConnected()) {
+                    appendLog(QStringLiteral("Phone Companion App v%1 is outdated — auto-updating to v1.0.0...").arg(appVer));
                     installCompanionApk();
                 }
             }
@@ -743,15 +788,30 @@ void ConnectivityController::clearDiagLog() {
     appendLog(QStringLiteral("Diagnostic log cleared."));
 }
 
+void ConnectivityController::wakeCompanionService() {
+    if (!isConnected()) return;
+    std::thread([this]() {
+        std::string out, err;
+        m_transport.runShellCommand("am start-foreground-service -n com.syncframe.link/.SyncFrameLinkService >/dev/null 2>&1 || am start -n com.syncframe.link/.MainActivity >/dev/null 2>&1", out, err);
+    }).detach();
+}
+
 void ConnectivityController::notifyCompanionShutdown() {
-    if (m_daemonRunning && isConnected()) {
-        std::string rep, err;
-        m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "RESTORE_STATE", rep, err);
-    }
     QString ip = activePhoneIp();
-    if (ip.isEmpty()) return;
-    QJsonObject dummy; QString err;
-    CompanionClient::requestJson(ip, QStringLiteral("PC_BYE"), dummy, err, 600);
+    bool wasDaemon = m_daemonRunning && isConnected();
+    if (wasDaemon) {
+        std::thread([this]() {
+            std::string rep, err;
+            m_transport.sendLocalAbstractRequest(syncframe::daemon::DaemonProtocol::kAbstractSocket, "RESTORE_STATE", rep, err);
+        }).detach();
+    }
+    if (!ip.isEmpty()) {
+        std::thread([ip]() {
+            QJsonObject dummy; QString err;
+            CompanionClient::requestJson(ip, QStringLiteral("PC_BYE"), dummy, err, 250);
+        }).detach();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
 }
 
 void ConnectivityController::syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language, double blurLevel) {
@@ -760,7 +820,10 @@ void ConnectivityController::syncThemeToCompanion(const QString& designMode, con
     QString cmd = QStringLiteral("SYNC_THEME %1 %2 %3 %4 %5").arg(designMode, primaryHex, secondaryHex, language).arg(blurLevel, 0, 'f', 2);
     std::thread([this, ip, cmd]() {
         QJsonObject obj; QString err;
-        if (CompanionClient::requestJson(ip, cmd, obj, err, 1500)) {
+        bool ok = m_e2eChannel.isEstablished()
+            ? CompanionClient::requestJsonE2E(ip, m_e2eChannel, cmd, obj, err, 1500)
+            : CompanionClient::requestJson(ip, cmd, obj, err, 1500);
+        if (ok) {
             QMetaObject::invokeMethod(this, [this, cmd]() {
                 appendLog(QStringLiteral("Synced theme to phone app -> %1").arg(cmd));
             }, Qt::QueuedConnection);
@@ -873,7 +936,7 @@ void ConnectivityController::installCompanionApk() {
 
 QString ConnectivityController::fullDiagnosticsText() const {
     QString raw = QStringLiteral(
-        "=== SyncFrame 2.2.0 Full Diagnostics ===\n"
+        "=== SyncFrame 1.0.0 Full Diagnostics ===\n"
         "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
         "Companion  : %5 (Port 53560)\n"
         "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"

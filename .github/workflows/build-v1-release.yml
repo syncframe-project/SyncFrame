@@ -1,8 +1,8 @@
-name: Build SyncFrame 2.0 (Phase 6 Windows + Android Companion APK)
+name: Build & Release SyncFrame v1.0.0 (Win64 + Companion APK + SHA256SUMS)
 
 on:
   push:
-    branches: [ "v2-phase0", "v2-phase1", "v2-phase2", "v2-phase3", "v2-phase4", "v2-phase6", "v2*" ]
+    branches: [ "v2-phase0", "v2-phase1", "v2-phase2", "v2-phase3", "v2-phase4", "v2-phase6", "v1-release", "v1*", "v2*" ]
   workflow_dispatch:
 
 jobs:
@@ -133,7 +133,7 @@ jobs:
             try { Invoke-WebRequest -Uri $pair.Url -OutFile $pair.Out -UseBasicParsing -TimeoutSec 20 } catch { Write-Host "[WARN] Optional font download skipped: $($pair.Out)" }
           }
 
-          $dist    = "dist\SyncFrame_v2_Phase6"
+          $dist    = "dist\SyncFrame_v1.0.0"
           $runtime = Join-Path $dist "runtime"
           New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 
@@ -181,13 +181,22 @@ jobs:
             throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
           }
           Remove-Item $logFile -Force -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v2_Phase6_Win64.zip" -Force
+          Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v1.0.0_Win64.zip" -Force
+          $hWin = (Get-FileHash "SyncFrame_v1.0.0_Win64.zip" -Algorithm SHA256).Hash.ToLower()
+          $hApk = (Get-FileHash "assets\apk\SyncFrameLink2.apk" -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$hWin  SyncFrame_v1.0.0_Win64.zip",
+            "$hApk  SyncFrameLink2.apk"
+          ) | Out-File -Encoding ascii "SHA256SUMS.txt"
+          Get-Content "SHA256SUMS.txt"
 
       - name: Upload Windows Portable Build (With Bundled Companion APK)
         uses: actions/upload-artifact@v7
         with:
-          name: SyncFrame_v2_Phase6_Win64
-          path: SyncFrame_v2_Phase6_Win64.zip
+          name: SyncFrame_v1.0.0_Win64
+          path: |
+            SyncFrame_v1.0.0_Win64.zip
+            SHA256SUMS.txt
 
       - name: Upload Standalone SyncFrameLink2.apk
         uses: actions/upload-artifact@v7

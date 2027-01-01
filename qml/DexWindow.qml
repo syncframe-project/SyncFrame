@@ -428,6 +428,57 @@ Window {
                 }
             }
 
+            LuminaSurface {
+                id: openAppsBubble
+                visible: dexState.runningWindows.length > 0
+                property bool hovered: openAppsMa.containsMouse
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.horizontalCenter
+                anchors.leftMargin: 196
+                width: hovered ? Math.max(48, bubbleRow.implicitWidth + 20) : 48
+                height: 48
+                radius: 24
+                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina
+                Behavior on width { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
+                onWidthChanged: openAppsBubble.syncBackdropRect()
+
+                MouseArea { id: openAppsMa; anchors.fill: parent; hoverEnabled: true }
+
+                Row {
+                    id: bubbleRow
+                    anchors.centerIn: parent; spacing: 6
+                    Repeater {
+                        model: dexState.runningWindows
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            visible: openAppsBubble.hovered || index === (dexState.runningWindows.length - 1)
+                            width: visible ? 34 : 0; height: 34; radius: 17
+                            color: dexState.activeWindowPkg === modelData.pkg ? lumina.primaryContainer : Qt.rgba(1, 1, 1, 0.12)
+                            border.width: dexState.activeWindowPkg === modelData.pkg ? 1 : 0; border.color: lumina.primary
+                            Image { visible: modelData.iconUrl.length > 0; anchors.fill: parent; anchors.margins: 4; source: modelData.iconUrl; fillMode: Image.PreserveAspectFit; smooth: true }
+                            LuminaIcon { visible: modelData.iconUrl.length === 0; anchors.centerIn: parent; name: "apps"; width: 16; height: 16; color: "#FFFFFF" }
+                            LuminaToolTip { theme: lumina; visible: bAppMa.containsMouse; text: modelData.label + (appState.isRtl ? " (کلیک راست = بستن)" : " (Right-Click = Close)") }
+                            MouseArea {
+                                id: bAppMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: function(m) {
+                                    if (m.button === Qt.RightButton) dexState.closeDexWindow(modelData.pkg);
+                                    else dexState.focusDexWindow(modelData.pkg);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: !openAppsBubble.hovered && dexState.runningWindows.length > 1
+                    anchors.top: parent.top; anchors.right: parent.right
+                    width: 16; height: 16; radius: 8; color: lumina.primary
+                    Text { anchors.centerIn: parent; text: String(dexState.runningWindows.length); color: "#FFFFFF"; font.pixelSize: 9; font.weight: Font.Bold }
+                }
+            }
+
             // 3. RIGHT CAPSULE: Screen Off/On (Space) | Quick Settings | Notifications | Clock & Date | Minimize | Exit
             LuminaSurface {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter

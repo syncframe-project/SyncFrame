@@ -49,6 +49,15 @@ class AudioStudioController : public QObject {
 
     Q_PROPERTY(QVariantList outputDevices READ outputDevices NOTIFY devicesChanged)
     Q_PROPERTY(int selectedDeviceIndex READ selectedDeviceIndex WRITE setSelectedDeviceIndex NOTIFY devicesChanged)
+    Q_PROPERTY(bool shuffleOn READ shuffleOn WRITE setShuffleOn NOTIFY settingsChanged)
+    Q_PROPERTY(bool repeatOne READ repeatOne WRITE setRepeatOne NOTIFY settingsChanged)
+    Q_PROPERTY(bool isCurrentFavorite READ isCurrentFavorite NOTIFY playbackChanged)
+    Q_PROPERTY(bool playOnPc READ playOnPc WRITE setPlayOnPc NOTIFY settingsChanged)
+    Q_PROPERTY(bool livePhoneAudioActive READ livePhoneAudioActive NOTIFY playbackChanged)
+    Q_PROPERTY(QString sourceScopeLabel READ sourceScopeLabel NOTIFY libraryChanged)
+    Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList phonePlayers READ phonePlayers NOTIFY libraryChanged)
+    Q_PROPERTY(QString preferredPhonePlayer READ preferredPhonePlayer WRITE setPreferredPhonePlayer NOTIFY settingsChanged)
 
 public:
     explicit AudioStudioController(syncframe::transport::ConnectivityController* netCtrl,
@@ -95,6 +104,20 @@ public:
     QVariantList outputDevices() const { return m_devicesList; }
     int selectedDeviceIndex() const { return m_selectedDevIdx; }
     void setSelectedDeviceIndex(int idx);
+    bool shuffleOn() const { return m_shuffleOn; }
+    void setShuffleOn(bool v) { if (m_shuffleOn != v) { m_shuffleOn = v; emit settingsChanged(); } }
+    bool repeatOne() const { return m_repeatOne; }
+    void setRepeatOne(bool v) { if (m_repeatOne != v) { m_repeatOne = v; emit settingsChanged(); } }
+    bool isCurrentFavorite() const { return m_favorites.contains(m_curPath); }
+    bool playOnPc() const { return m_playOnPc; }
+    void setPlayOnPc(bool v) { if (m_playOnPc != v) { m_playOnPc = v; emit settingsChanged(); } }
+    bool livePhoneAudioActive() const { return m_livePhoneAudio; }
+    QString sourceScopeLabel() const { return m_sourceScopeLabel; }
+    bool favoritesOnly() const { return m_favoritesOnly; }
+    void setFavoritesOnly(bool v) { if (m_favoritesOnly != v) { m_favoritesOnly = v; emit libraryChanged(); } }
+    QVariantList phonePlayers() const { return m_phonePlayers; }
+    QString preferredPhonePlayer() const { return m_prefPhonePlayer; }
+    void setPreferredPhonePlayer(const QString& pkg) { if (m_prefPhonePlayer != pkg) { m_prefPhonePlayer = pkg; emit settingsChanged(); } }
 
     void detachImageProvider() { m_imgProv = nullptr; }
 
@@ -106,6 +129,12 @@ public:
     Q_INVOKABLE void playNext();
     Q_INVOKABLE void playPrev();
     Q_INVOKABLE void seekTo(double seconds);
+    Q_INVOKABLE void openLocalAudioFile();
+    Q_INVOKABLE void toggleFavoriteCurrent();
+    Q_INVOKABLE void toggleLivePhoneAudio();
+    Q_INVOKABLE void adjustVolumeDelta(double delta);
+    Q_INVOKABLE void refreshPhonePlayers();
+    Q_INVOKABLE void launchPreferredPhonePlayer();
 
 signals:
     void libraryChanged();
@@ -156,6 +185,15 @@ private:
     QList<AudioOutputDeviceInfo> m_devices;
     QVariantList m_devicesList;
     int m_selectedDevIdx = 0;
+    bool m_shuffleOn = false;
+    bool m_repeatOne = false;
+    bool m_playOnPc = true;
+    bool m_livePhoneAudio = false;
+    QStringList m_favorites;
+    QString m_sourceScopeLabel = QStringLiteral("Phone Music (0 MB Cache)");
+    bool m_favoritesOnly = false;
+    QVariantList m_phonePlayers;
+    QString m_prefPhonePlayer;
 };
 
 } // namespace syncframe::audio

@@ -6,8 +6,23 @@
 #include <QTcpSocket>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 
 namespace syncframe::transport {
+namespace {
+std::mutex gE2eRegMutex; QString gE2eHost; syncframe::security::SecureChannel* gE2eChan = nullptr;
+bool isE2eSupportedCmd(const QString& cmd) {
+    return cmd == QStringLiteral("PING") || cmd == QStringLiteral("HELLO") || cmd == QStringLiteral("HEARTBEAT") ||
+           cmd == QStringLiteral("NOTIFS") || cmd == QStringLiteral("CLIP_GET_B64") ||
+           cmd.startsWith(QStringLiteral("CLIP_SET_B64 ")) || cmd.startsWith(QStringLiteral("SYNC_THEME ")) ||
+           cmd.startsWith(QStringLiteral("DND ")) || cmd.startsWith(QStringLiteral("DISMISS_NOTIF ")) ||
+           cmd.startsWith(QStringLiteral("REPLY_NOTIF ")) || cmd.startsWith(QStringLiteral("MKDIR ")) ||
+           cmd.startsWith(QStringLiteral("DELETE "));
+}
+} // namespace
+void CompanionClient::registerGlobalE2EChannel(const QString& host, syncframe::security::SecureChannel* channel) {
+    std::lock_guard<std::mutex> lk(gE2eRegMutex); gE2eHost = host; gE2eChan = channel;
+}
 
 namespace {
 
@@ -45,6 +60,11 @@ bool writeAllFlush(QTcpSocket& sock, const char* data, qint64 len, int timeoutMs
 
 bool CompanionClient::requestJson(const QString& host, const QString& commandLine,
                                   QJsonObject& outJson, QString& outError, int timeoutMs) {
+    if (!commandLine.startsWith(QStringLiteral("E2E_")) && isE2eSupportedCmd(commandLine)) {
+        syncframe::security::SecureChannel* ch = nullptr;
+        { std::lock_guard<std::mutex> lk(gE2eRegMutex); if (gE2eChan && gE2eChan->isEstablished() && gE2eHost == host) ch = gE2eChan; }
+        if (ch) return requestJsonE2E(host, *ch, commandLine, outJson, outError, timeoutMs);
+    }
     if (host.trimmed().isEmpty()) { outError = QStringLiteral("No phone IP"); return false; }
     QTcpSocket sock;
     sock.connectToHost(host.trimmed(), kDefaultPort);
@@ -208,8 +228,51 @@ bool CompanionClient::pushFileStream(const QString& host, const QString& localFi
     return QJsonDocument::fromJson(doneLine).object().value(QStringLiteral("ok")).toBool(false);
 }
 
+bool CompanionClient::establishE2E(const QString& host, syncframe::security::SecureChannel& channel,
+                                     QString& outSas, QString& outError, int timeoutMs) {
+    std::vector<uint8_t> pubBytes; std::string err;
+    if (!channel.generateKeyPair(pubBytes, err)) { outError = QString::fromStdString(err); return false; }
+    QString pubB64 = QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(pubBytes.data()), static_cast<int>(pubBytes.size())).toBase64());
+    QJsonObject obj;
+    if (!requestJson(host, QStringLiteral("E2E_HELLO ") + pubB64, obj, outError, timeoutMs)) return false;
+    QByteArray peerRaw = QByteArray::fromBase64(obj.value(QStringLiteral("pub")).toString().toLatin1());
+    std::vector<uint8_t> peerVec(peerRaw.begin(), peerRaw.end());
+    if (!channel.deriveSession(peerVec, err)) { outError = QString::fromStdString(err); return false; }
+    outSas = QString::fromStdString(channel.sasCode());
+    return true;
+}
+
+bool CompanionClient::requestJsonE2E(const QString& host, syncframe::security::SecureChannel& channel,
+                                     const QString& commandLine, QJsonObject& outJson, QString& outError, int timeoutMs) {
+    if (!channel.isEstablished()) return requestJson(host, commandLine, outJson, outError, timeoutMs);
+    QByteArray plain = commandLine.toUtf8();
+    std::vector<uint8_t> pVec(plain.begin(), plain.end());
+    const std::string aadStr = "sf2|ctrl";
+    std::vector<uint8_t> aad(aadStr.begin(), aadStr.end());
+    syncframe::security::EncryptedFrame ef; std::string err;
+    if (!channel.encrypt(pVec, aad, ef, err)) { outError = QString::fromStdString(err); return false; }
+    QString nB64 = QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(ef.nonce.data()), 12).toBase64());
+    QString tB64 = QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(ef.tag.data()), 16).toBase64());
+    QString cB64 = QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(ef.ciphertext.data()), static_cast<int>(ef.ciphertext.size())).toBase64());
+    QJsonObject wrap;
+    if (!requestJson(host, QStringLiteral("E2E_REQ %1 %2 %3").arg(nB64, tB64, cB64), wrap, outError, timeoutMs)) return false;
+    if (!wrap.value(QStringLiteral("e2e")).toBool(false)) { outJson = wrap; return true; }
+    QByteArray rn = QByteArray::fromBase64(wrap.value(QStringLiteral("n")).toString().toLatin1());
+    QByteArray rt = QByteArray::fromBase64(wrap.value(QStringLiteral("t")).toString().toLatin1());
+    QByteArray rc = QByteArray::fromBase64(wrap.value(QStringLiteral("c")).toString().toLatin1());
+    if (rn.size() != 12 || rt.size() != 16) { outError = QStringLiteral("Invalid E2E reply frame"); return false; }
+    syncframe::security::EncryptedFrame rf;
+    std::memcpy(rf.nonce.data(), rn.constData(), 12);
+    std::memcpy(rf.tag.data(), rt.constData(), 16);
+    rf.ciphertext.assign(rc.begin(), rc.end());
+    std::vector<uint8_t> dec;
+    if (!channel.decrypt(rf, aad, dec, err)) { outError = QString::fromStdString(err); return false; }
+    outJson = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(dec.data()), static_cast<int>(dec.size()))).object();
+    return outJson.value(QStringLiteral("ok")).toBool(true);
+}
+
 bool CompanionClient::streamWebcamSfv3(const QString& host,
-                                       bool frontLens, int width, int height, bool torch,
+                                       bool frontLens, int width, int height, int fps, bool torch,
                                        const std::atomic<bool>& stopFlag,
                                        const std::function<void(const uint8_t*, size_t)>& onBytes,
                                        QString& outError) {
@@ -222,9 +285,9 @@ bool CompanionClient::streamWebcamSfv3(const QString& host,
     }
     configureHighSpeedSocket(sock);
 
-    QString cmd = QStringLiteral("WEBCAM_START %1 %2 %3 %4\n")
+    QString cmd = QStringLiteral("WEBCAM_START %1 %2 %3 %4 %5\n")
                       .arg(frontLens ? QStringLiteral("front") : QStringLiteral("rear"))
-                      .arg(width).arg(height).arg(torch ? 1 : 0);
+                      .arg(width).arg(height).arg(fps).arg(torch ? 1 : 0);
     QByteArray cmdBytes = cmd.toUtf8();
     if (!writeAllFlush(sock, cmdBytes.constData(), cmdBytes.size(), 3000)) { outError = QStringLiteral("Failed to start Camera2 stream"); return false; }
 

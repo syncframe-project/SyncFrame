@@ -1,7 +1,17 @@
 #include "AudioStudioController.hpp"
 #include "../transport/CompanionClient.hpp"
 
+#include "../core/Win32GlassHelper.hpp"
 #include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRandomGenerator>
+#ifdef SYNCFRAME_HAS_FFMPEG
+extern "C" {
+#include <libavformat/avformat.h>
+}
+#endif
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -71,7 +81,8 @@ QVariantList AudioStudioController::filteredTracks() const {
     QVariantList out;
     for (const QVariant& v : m_allTracks) {
         auto m = v.toMap();
-        if (m_selectedFolder != QStringLiteral("All") && m.value(QStringLiteral("folder")).toString() != m_selectedFolder) continue;
+        if (m_favoritesOnly && !m_favorites.contains(m.value(QStringLiteral("path")).toString())) continue;
+        if (!m_favoritesOnly && m_selectedFolder != QStringLiteral("All") && m.value(QStringLiteral("folder")).toString() != m_selectedFolder) continue;
         if (!needle.isEmpty()) {
             bool hit = m.value(QStringLiteral("title")).toString().contains(needle, Qt::CaseInsensitive) ||
                        m.value(QStringLiteral("artist")).toString().contains(needle, Qt::CaseInsensitive) ||
@@ -84,6 +95,7 @@ QVariantList AudioStudioController::filteredTracks() const {
 }
 
 void AudioStudioController::scanPhoneLibrary() {
+    if (m_netCtrl && m_netCtrl->isConnected() && !m_netCtrl->companionOnline()) m_netCtrl->wakeCompanionService();
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     if (ip.isEmpty()) { emit toastRequested(QStringLiteral("Connect phone & open SyncFrame Link 2.0 to stream phone music")); return; }
     if (m_scanning) return;
@@ -133,8 +145,11 @@ void AudioStudioController::scanPhoneLibrary() {
 }
 
 void AudioStudioController::playTrackAtPath(const QString& remotePath) {
+    if (remotePath.isEmpty()) return;
+    m_livePhoneAudio = false;
+    bool isLocalFile = QFileInfo::exists(remotePath);
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
-    if (ip.isEmpty() || remotePath.isEmpty()) return;
+    if (!isLocalFile && ip.isEmpty()) { emit toastRequested(QStringLiteral("Connect phone & open SyncFrame Link 2.0 first")); return; }
 
     for (const QVariant& v : m_allTracks) {
         auto m = v.toMap();
@@ -151,15 +166,55 @@ void AudioStudioController::playTrackAtPath(const QString& remotePath) {
     m_engine.stop();
     emit playbackChanged(); emit positionChanged();
 
-    fetchCoverAndLyricsAsync(ip, remotePath);
+    if (!isLocalFile) { fetchCoverAndLyricsAsync(ip, remotePath); }
+    else {
+        m_hasCover = false; m_parsedLyrics.clear(); m_lyricList.clear(); m_activeLyricIdx = -1;
+#ifdef SYNCFRAME_HAS_FFMPEG
+        AVFormatContext* fc = nullptr;
+        if (avformat_open_input(&fc, remotePath.toUtf8().constData(), nullptr, nullptr) == 0 && fc) {
+            for (unsigned i = 0; i < fc->nb_streams; ++i) {
+                if ((fc->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC) && fc->streams[i]->attached_pic.size > 64) {
+                    QImage cov;
+                    if (cov.loadFromData(fc->streams[i]->attached_pic.data, fc->streams[i]->attached_pic.size) && m_imgProv) {
+                        QImage sc = cov.scaled(420, 420, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+                        m_imgProv->setAudioCoverImage(sc);
+                        m_hasCover = true; ++m_coverRev;
+                        if (m_coverMonetSync) applyMonetFromCoverImage(sc);
+                        break;
+                    }
+                }
+            }
+            avformat_close_input(&fc);
+        }
+#endif
+        emit coverChanged();
+        QFileInfo fi(remotePath);
+        QFile lf(fi.dir().filePath(fi.completeBaseName() + QStringLiteral(".lrc")));
+        if (lf.open(QIODevice::ReadOnly)) {
+            m_parsedLyrics = LrcParser::parseBilingualLrc(QString::fromUtf8(lf.readAll()).toStdString());
+            for (const auto& l : m_parsedLyrics) {
+                QVariantMap lm; lm.insert(QStringLiteral("timeSec"), l.timeSec);
+                lm.insert(QStringLiteral("primary"), QString::fromStdString(l.primaryText));
+                lm.insert(QStringLiteral("translation"), QString::fromStdString(l.translationText));
+                m_lyricList.append(lm);
+            }
+        }
+        emit lyricsChanged(); emit activeLyricChanged();
+    }
 
     QString devId = (m_selectedDevIdx >= 0 && m_selectedDevIdx < m_devices.size()) ? m_devices[m_selectedDevIdx].id : QString();
     bool wantExcl = m_preferExclusive;
 
-    std::thread([this, ip, remotePath, devId, wantExcl]() {
-        QByteArray rawBytes; QString err;
-        bool ok = syncframe::transport::CompanionClient::pullBinaryToBytes(
-            ip, QStringLiteral("AUDIO_STREAM 0 ") + remotePath, rawBytes, nullptr, err);
+    std::thread([this, ip, remotePath, isLocalFile, devId, wantExcl]() {
+        QByteArray rawBytes; QString err; bool ok = false;
+        if (isLocalFile) {
+            QFile f(remotePath);
+            if (f.open(QIODevice::ReadOnly)) { rawBytes = f.readAll(); ok = !rawBytes.isEmpty(); }
+            else err = QStringLiteral("Cannot open local audio file");
+        } else {
+            ok = syncframe::transport::CompanionClient::pullBinaryToBytes(
+                ip, QStringLiteral("AUDIO_STREAM 0 ") + remotePath, rawBytes, nullptr, err);
+        }
 
         QMetaObject::invokeMethod(this, [this, ok, rawBytes, devId, wantExcl, err, remotePath]() {
             if (m_curPath != remotePath) return;
@@ -278,10 +333,75 @@ void AudioStudioController::togglePlayPause() {
 void AudioStudioController::stopPlayback() { m_engine.stop(); m_posSec = 0.0; emit playbackChanged(); emit positionChanged(); }
 
 void AudioStudioController::playNext() {
+    if (m_repeatOne && !m_curPath.isEmpty()) { playTrackAtPath(m_curPath); return; }
     auto vis = filteredTracks(); if (vis.isEmpty()) return;
+    if (m_shuffleOn && vis.size() > 1) { playTrackAtPath(vis[QRandomGenerator::global()->bounded(vis.size())].toMap().value(QStringLiteral("path")).toString()); return; }
     int curIdx = -1;
     for (int i = 0; i < vis.size(); ++i) if (vis[i].toMap().value(QStringLiteral("path")).toString() == m_curPath) { curIdx = i; break; }
     playTrackAtPath(vis[(curIdx + 1) % vis.size()].toMap().value(QStringLiteral("path")).toString());
+}
+
+void AudioStudioController::openLocalAudioFile() {
+    QString fp = syncframe::core::Win32GlassHelper::openAnyFileDialog(nullptr);
+    if (fp.isEmpty()) return;
+    QFileInfo fi(fp);
+    QVariantMap m;
+    m.insert(QStringLiteral("path"), fp); m.insert(QStringLiteral("title"), fi.completeBaseName());
+    m.insert(QStringLiteral("artist"), QStringLiteral("Local PC File")); m.insert(QStringLiteral("album"), fi.dir().dirName());
+    m.insert(QStringLiteral("folder"), QStringLiteral("Local PC")); m.insert(QStringLiteral("ext"), fi.suffix().toUpper());
+    m.insert(QStringLiteral("durationSec"), 0.0); m.insert(QStringLiteral("durationText"), QStringLiteral("--:--"));
+    m_allTracks.prepend(m);
+    if (!m_folders.contains(QStringLiteral("Local PC"))) m_folders.append(QStringLiteral("Local PC"));
+    m_sourceScopeLabel = QStringLiteral("Local PC + Phone");
+    emit libraryChanged();
+    playTrackAtPath(fp);
+}
+
+void AudioStudioController::toggleFavoriteCurrent() {
+    if (m_curPath.isEmpty()) return;
+    if (m_favorites.contains(m_curPath)) m_favorites.removeAll(m_curPath); else m_favorites.append(m_curPath);
+    emit playbackChanged();
+}
+
+void AudioStudioController::toggleLivePhoneAudio() {
+    if (m_livePhoneAudio) { m_engine.stop(); m_livePhoneAudio = false; m_formatBadge = QStringLiteral("Bit-Perfect Ready"); emit playbackChanged(); return; }
+    if (!m_netCtrl || !m_netCtrl->isConnected() || !m_netCtrl->daemonRunning()) { emit toastRequested(QStringLiteral("Connect phone & start Daemon first")); return; }
+    QString devId = (m_selectedDevIdx >= 0 && m_selectedDevIdx < m_devices.size()) ? m_devices[m_selectedDevIdx].id : QString();
+    m_livePhoneAudio = true; m_curTitle = QStringLiteral("Live Phone System Audio"); m_curArtist = m_netCtrl->deviceModel();
+    m_formatBadge = QStringLiteral("48 kHz Stereo PCM • Live Phone -> WASAPI");
+    emit playbackChanged();
+    m_engine.startLivePcmLoop(
+        devId,
+        [this](const std::atomic<bool>& stopF, const std::function<void(const uint8_t*, size_t)>& cb) { std::string err; m_netCtrl->runLivePhoneAudioLoop(stopF, cb, err); },
+        [this](const QString& st) { QMetaObject::invokeMethod(this, [this, st]() { m_formatBadge = st; emit playbackChanged(); }, Qt::QueuedConnection); });
+}
+
+void AudioStudioController::adjustVolumeDelta(double delta) { setVolume(std::clamp(volume() + delta, 0.0, 1.0)); }
+void AudioStudioController::refreshPhonePlayers() {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty()) return;
+    std::thread([this, ip]() {
+        QJsonObject obj; QString err; QVariantList list;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("PLAYER_LIST"), obj, err, 2500)) {
+            for (const QJsonValue& v : obj.value(QStringLiteral("players")).toArray()) {
+                QJsonObject p = v.toObject(); QVariantMap m;
+                m.insert(QStringLiteral("pkg"), p.value(QStringLiteral("pkg")).toString());
+                m.insert(QStringLiteral("label"), p.value(QStringLiteral("label")).toString());
+                list.append(m);
+            }
+        }
+        QMetaObject::invokeMethod(this, [this, list]() {
+            m_phonePlayers = list;
+            if (m_prefPhonePlayer.isEmpty() && !list.isEmpty()) m_prefPhonePlayer = list.first().toMap().value(QStringLiteral("pkg")).toString();
+            emit libraryChanged(); emit settingsChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+void AudioStudioController::launchPreferredPhonePlayer() {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty() || m_prefPhonePlayer.isEmpty()) { emit toastRequested(QStringLiteral("Select a phone player first")); return; }
+    QString pkg = m_prefPhonePlayer;
+    std::thread([this, ip, pkg]() { QJsonObject o; QString e; syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("PLAYER_LAUNCH ") + pkg, o, e, 2000); }).detach();
 }
 
 void AudioStudioController::playPrev() {

@@ -48,6 +48,9 @@ public:
     bool isActive() const { return m_active.load(); }
 
     void seekToSeconds(double sec);
+    bool startLivePcmLoop(const QString& deviceId,
+                          const std::function<void(const std::atomic<bool>&, const std::function<void(const uint8_t*, size_t)>&)>& streamPump,
+                          std::function<void(const QString&)> onStatus);
     void setVolume(double linear01);
     double volume() const { return m_volume.load(); }
 

@@ -143,6 +143,74 @@ void WasapiAudioEngine::setPaused(bool paused) { m_paused.store(paused); }
 void WasapiAudioEngine::seekToSeconds(double sec) { m_pendingSeekSec.store(std::max(0.0, sec)); }
 void WasapiAudioEngine::setVolume(double linear01) { m_volume.store(std::clamp(linear01, 0.0, 1.0)); }
 
+bool WasapiAudioEngine::startLivePcmLoop(
+    const QString& deviceId,
+    const std::function<void(const std::atomic<bool>&, const std::function<void(const uint8_t*, size_t)>&)>& streamPump,
+    std::function<void(const QString&)> onStatus) {
+    joinWorker(); m_stopFlag = false; m_paused = false; m_active = true;
+    std::lock_guard<std::mutex> lk(m_workerMutex);
+    m_worker = std::thread([this, deviceId, streamPump = std::move(streamPump), onStatus = std::move(onStatus)]() {
+#ifdef _WIN32
+        HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IMMDeviceEnumerator* en = nullptr; IMMDevice* dev = nullptr; IAudioClient* ac = nullptr; IAudioRenderClient* rc = nullptr; WAVEFORMATEX* mixFmt = nullptr;
+        bool ready = false; UINT32 bufFrames = 0;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
+            if (!deviceId.isEmpty()) { std::wstring wid = deviceId.toStdWString(); if (FAILED(en->GetDevice(wid.c_str(), &dev)) || !dev) en->GetDefaultAudioEndpoint(eRender, eConsole, &dev); }
+            else { en->GetDefaultAudioEndpoint(eRender, eConsole, &dev); }
+            if (dev && SUCCEEDED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&ac))) && ac) {
+                if (SUCCEEDED(ac->GetMixFormat(&mixFmt)) && mixFmt) {
+                    if (SUCCEEDED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 600000, 0, mixFmt, nullptr))) {
+                        ac->GetBufferSize(&bufFrames);
+                        if (SUCCEEDED(ac->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&rc))) && rc) { ac->Start(); ready = true; }
+                    }
+                }
+            }
+        }
+        if (ready && onStatus) onStatus(QStringLiteral("Live Phone Audio -> WASAPI Active (48kHz Stereo)"));
+        bool hdrSkipped = false; int hdrRemain = 16;
+        if (ready && streamPump) {
+            streamPump(m_stopFlag, [&](const uint8_t* bytes, size_t len) {
+                if (m_stopFlag.load() || len == 0) return;
+                size_t off = 0;
+                if (!hdrSkipped) {
+                    if (len >= static_cast<size_t>(hdrRemain)) { off = static_cast<size_t>(hdrRemain); hdrRemain = 0; hdrSkipped = true; }
+                    else { hdrRemain -= static_cast<int>(len); return; }
+                }
+                const int16_t* s16 = reinterpret_cast<const int16_t*>(bytes + off);
+                size_t totalFrames = (len - off) / 4;
+                float gain = static_cast<float>(m_volume.load());
+                size_t pos = 0;
+                while (pos < totalFrames && !m_stopFlag.load()) {
+                    UINT32 pad = 0; if (FAILED(ac->GetCurrentPadding(&pad))) break;
+                    UINT32 avail = (bufFrames > pad) ? (bufFrames - pad) : 0;
+                    if (avail == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(3)); continue; }
+                    UINT32 n = std::min<UINT32>(avail, static_cast<UINT32>(totalFrames - pos));
+                    BYTE* dst = nullptr; if (FAILED(rc->GetBuffer(n, &dst)) || !dst) break;
+                    float* fDst = reinterpret_cast<float*>(dst);
+                    int outCh = mixFmt ? mixFmt->nChannels : 2;
+                    for (UINT32 i = 0; i < n; ++i) {
+                        float l = (s16[(pos + i) * 2] / 32768.0f) * gain;
+                        float r = (s16[(pos + i) * 2 + 1] / 32768.0f) * gain;
+                        if (outCh >= 2) { fDst[i * outCh] = l; fDst[i * outCh + 1] = r; }
+                        else { fDst[i] = (l + r) * 0.5f; }
+                    }
+                    rc->ReleaseBuffer(n, 0);
+                    pos += n;
+                }
+            });
+        }
+        if (ac) ac->Stop();
+        if (mixFmt) CoTaskMemFree(mixFmt);
+        if (rc) rc->Release(); if (ac) ac->Release(); if (dev) dev->Release(); if (en) en->Release();
+        if (SUCCEEDED(hrCo)) CoUninitialize();
+#else
+        (void)deviceId; (void)streamPump; (void)onStatus;
+#endif
+        m_active = false;
+    });
+    return true;
+}
+
 bool WasapiAudioEngine::startFromMemory(QByteArray rawAudioBytes,
                                         const QString& deviceId,
                                         bool preferExclusive,

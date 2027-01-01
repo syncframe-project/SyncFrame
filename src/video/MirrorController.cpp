@@ -1,9 +1,13 @@
 #include "MirrorController.hpp"
+#include "../input/MagicInputInjector.hpp"
 #include "MirrorVideoItem.hpp"
 
 #include <QDateTime>
 #include <QDir>
 #include <QHash>
+#include <QClipboard>
+#include <QFile>
+#include <QGuiApplication>
 #include <QStandardPaths>
 #include <Qt>
 #include <algorithm>
@@ -181,14 +185,14 @@ void MirrorController::startMirror(const QString& targetChannel) {
         auto fpsWinStart = std::chrono::steady_clock::now();
 
         std::string err;
-        m_netCtrl->runVideoMirrorLoop(
-            m_stopFlag,
-            [&](const uint8_t* bytes, size_t len) {
+        auto onVidBytes = [&](const uint8_t* bytes, size_t len) {
                 if (m_sessionId.load() != mySession) return;
                 assembler.feed(bytes, len);
                 VideoAccessUnit au;
                 while (assembler.popUnit(au)) {
                     if (m_sessionId.load() != mySession) return;
+                    m_lastCodec = au.codec;
+                    if (m_recording.load()) m_mp4Recorder.writeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), static_cast<int64_t>(au.ptsUs), (au.flags & 2) != 0, (au.flags & 1) != 0);
                     QImage rgba;
                     if (decoder.decodeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, rgba)) {
                         if (auto* item = MirrorVideoItem::instanceForChannel(chan)) item->presentFrameThreadSafe(rgba);
@@ -221,14 +225,18 @@ void MirrorController::startMirror(const QString& targetChannel) {
                         }
                     }
                 }
-            },
-            [&](std::string& outCmd) -> bool {
-                std::lock_guard<std::mutex> lkCmd(m_cmdMutex);
-                if (m_cmdQueue.empty()) return false;
-                outCmd = std::move(m_cmdQueue.front()); m_cmdQueue.pop_front();
-                return true;
-            },
-            err);
+        };
+        auto popCmd = [&](std::string& outCmd) -> bool {
+            std::lock_guard<std::mutex> lkCmd(m_cmdMutex);
+            if (m_cmdQueue.empty()) return false;
+            outCmd = std::move(m_cmdQueue.front()); m_cmdQueue.pop_front();
+            return true;
+        };
+        if (chan == QStringLiteral("dex_app")) {
+            m_netCtrl->runDexVideoLoop(m_stopFlag, onVidBytes, popCmd, err);
+        } else {
+            m_netCtrl->runVideoMirrorLoop(m_stopFlag, onVidBytes, popCmd, err);
+        }
 
         QMetaObject::invokeMethod(this, [this, mySession, err]() {
             if (m_sessionId.load() != mySession) return;
@@ -240,7 +248,9 @@ void MirrorController::startMirror(const QString& targetChannel) {
 }
 
 void MirrorController::stopMirror(bool restorePanel) {
+    if (m_recording.load()) { m_recording.store(false); m_mp4Recorder.stop(); }
     m_keepAwakeTimer.stop();
+    if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("UHID_OFF"));
     bool shouldRestorePanel = restorePanel && (m_autoDimmedPanel || m_localPanelOff);
     m_autoDimmedPanel = false; m_localPanelOff = false;
     joinWorkerThread();
@@ -309,7 +319,7 @@ void MirrorController::handlePointerEvent(int action, double mouseX, double mous
     auto mp = TouchMapper::mapViewportToNormalized(mouseX, mouseY, viewW, viewH, m_videoW, m_videoH, m_rotTurns, clampOutside);
     if (!mp.inside) return;
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "INJECT_TOUCH %d %.5f %.5f", action, mp.normX, mp.normY);
+    std::snprintf(buf, sizeof(buf), (m_targetChannel == QStringLiteral("dex_app")) ? "INJECT_TOUCH %d %.5f %.5f dex" : "INJECT_TOUCH %d %.5f %.5f", action, mp.normX, mp.normY);
     enqueueControlCommand(buf, action == 2);
 }
 
@@ -318,7 +328,7 @@ void MirrorController::handleWheelScroll(double mouseX, double mouseY, double vi
     if (!mp.inside) return;
     double vScroll = (deltaY > 0) ? 1.5 : -1.5;
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "INJECT_SCROLL %.5f %.5f %.2f", mp.normX, mp.normY, vScroll);
+    std::snprintf(buf, sizeof(buf), (m_targetChannel == QStringLiteral("dex_app")) ? "INJECT_SCROLL %.5f %.5f %.2f dex" : "INJECT_SCROLL %.5f %.5f %.2f", mp.normX, mp.normY, vScroll);
     enqueueControlCommand(buf, false);
 }
 
@@ -335,10 +345,57 @@ void MirrorController::togglePhonePanelOff() {
 
 void MirrorController::takeScreenshot() {
     if (!m_netCtrl || !m_netCtrl->isConnected()) return;
-    QString picDir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-    if (picDir.isEmpty()) picDir = QDir::homePath();
-    QString outPath = QDir(picDir).filePath(QStringLiteral("SyncFrame_%1.png").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))));
-    emit toastRequested(QStringLiteral("Screenshot captured to %1").arg(outPath));
+    std::thread([this]() {
+        std::string shOut, shErr; std::vector<uint8_t> bytes;
+        bool ok = m_netCtrl->runShellSync("screencap -p /data/local/tmp/sf_mirror_shot.png", shOut, shErr) &&
+                  m_netCtrl->pullBytesSync("/data/local/tmp/sf_mirror_shot.png", bytes, shErr);
+        QMetaObject::invokeMethod(this, [this, ok, bytes]() {
+            if (!ok || bytes.empty()) { emit toastRequested(QStringLiteral("Screenshot failed")); return; }
+            QImage img; img.loadFromData(bytes.data(), static_cast<int>(bytes.size()));
+            if (!img.isNull() && QGuiApplication::clipboard()) QGuiApplication::clipboard()->setImage(img);
+            QString picDir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+            if (picDir.isEmpty()) picDir = QDir::homePath();
+            QString outDir = QDir(picDir).filePath(QStringLiteral("SyncFrame_Screenshots"));
+            QDir().mkpath(outDir);
+            QString outPath = QDir(outDir).filePath(QStringLiteral("SyncFrame_%1.png").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))));
+            img.save(outPath);
+            emit toastRequested(QStringLiteral("Screenshot copied to Clipboard & saved!"));
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void MirrorController::expandPhoneNotifications() {
+    if (!m_netCtrl || !m_netCtrl->isConnected()) return;
+    std::thread([this]() { std::string o, e; m_netCtrl->runShellSync("cmd statusbar expand-notifications", o, e); }).detach();
+}
+
+void MirrorController::expandPhoneQuickSettings() {
+    if (!m_netCtrl || !m_netCtrl->isConnected()) return;
+    std::thread([this]() { std::string o, e; m_netCtrl->runShellSync("cmd statusbar expand-settings", o, e); }).detach();
+}
+
+void MirrorController::toggleRecording() {
+    if (m_recording.load()) {
+        m_recording.store(false); m_mp4Recorder.stop(); emit mirrorChanged();
+        emit toastRequested(QStringLiteral("MP4 Recording saved to Videos/SyncFrameRecordings!"));
+    } else {
+        if (!m_streaming.load()) { emit toastRequested(QStringLiteral("Start Mirror first to record MP4")); return; }
+        QString vids = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+        if (vids.isEmpty()) vids = QDir::homePath();
+        QString outDir = QDir(vids).filePath(QStringLiteral("SyncFrameRecordings")); QDir().mkpath(outDir);
+        QString outPath = QDir(outDir).filePath(QStringLiteral("Mirror_%1.mp4").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))));
+        if (m_mp4Recorder.start(outPath, m_lastCodec, std::max(720, m_videoW), std::max(720, m_videoH), 60)) {
+            m_recording.store(true); emit toastRequested(QStringLiteral("Recording real MP4 video -> Videos/SyncFrameRecordings"));
+        } else { emit toastRequested(QStringLiteral("Failed to start MP4 recorder")); }
+        emit mirrorChanged();
+    }
+}
+
+void MirrorController::cycleDockEdge() { m_dockEdge = (m_dockEdge + 1) % 4; emit mirrorChanged(); }
+
+void MirrorController::setUhidFocus(bool focused) {
+    if (!m_netCtrl || !m_netCtrl->daemonRunning()) return;
+    enqueueControlCommand(focused ? "UHID_ON" : "UHID_OFF", false);
 }
 
 void MirrorController::toggleMagicInput() {
@@ -377,9 +434,14 @@ void MirrorController::onMagicUdpPacket() {
         QStringList parts = s.split(' ', Qt::SkipEmptyParts);
         if (parts.size() >= 3 && parts[0] == QStringLiteral("LASER")) {
             auto p = m_homography.project({parts[1].toDouble(), parts[2].toDouble()});
-            updateLaserPointer(p.x, p.y);
-            if (!m_laserActive) setLaserActive(true);
-        }
+            updateLaserPointer(p.x, p.y); if (!m_laserActive) setLaserActive(true);
+        } else if (parts.size() >= 1 && parts[0] == QStringLiteral("LASER_ON")) setLaserActive(true);
+        else if (parts.size() >= 1 && parts[0] == QStringLiteral("LASER_OFF")) setLaserActive(false);
+        else if (parts.size() >= 3 && parts[0] == QStringLiteral("MOVE")) syncframe::input::MagicInputInjector::moveMouseRelative(parts[1].toDouble(), parts[2].toDouble(), 1.35);
+        else if (parts.size() >= 2 && parts[0] == QStringLiteral("CLICK")) syncframe::input::MagicInputInjector::clickMouse(parts[1] == QStringLiteral("right"), false);
+        else if (parts.size() >= 2 && parts[0] == QStringLiteral("DBLCLICK")) syncframe::input::MagicInputInjector::clickMouse(parts[1] == QStringLiteral("right"), true);
+        else if (parts.size() >= 2 && parts[0] == QStringLiteral("SCROLL")) syncframe::input::MagicInputInjector::scrollWheel(parts[1].toInt());
+        else if (parts.size() >= 2 && parts[0] == QStringLiteral("SLIDE")) syncframe::input::MagicInputInjector::sendPresenterSlideKey(parts[1] == QStringLiteral("next"));
     }
 }
 

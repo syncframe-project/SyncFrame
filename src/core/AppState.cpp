@@ -38,6 +38,10 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
         m_autoScreenOffOnMirror = saved.autoScreenOffOnMirror;
         m_autoSyncClipboard = saved.autoSyncClipboard;
         m_dexCalendarMode = QString::fromStdString(saved.dexCalendarMode);
+        m_preferH265 = saved.preferH265; m_dexAppDpi = saved.dexAppDpi;
+        m_magicInputEnabled = saved.magicInputEnabled; m_magicSensitivity = saved.magicSensitivity; m_magicVolSlides = saved.magicVolSlides;
+        m_sensitiveClipGuard = saved.sensitiveClipboardGuard; m_otpAutoClear60s = saved.otpAutoClear60s;
+        m_forwardNotifsToWin = saved.forwardNotifsToWindows; m_widgetRefreshSec = saved.widgetRefreshSec; m_mediaHotkeys = saved.mediaHotkeysEnabled;
     }
 
     applyMonetSeed(m_primaryHex.isEmpty() ? QStringLiteral("#F72585") : m_primaryHex, m_secondaryHex);
@@ -106,6 +110,10 @@ void AppState::saveConfigNow() {
     c.autoScreenOffOnMirror = m_autoScreenOffOnMirror;
     c.autoSyncClipboard = m_autoSyncClipboard;
     c.dexCalendarMode = m_dexCalendarMode.toStdString();
+    c.preferH265 = m_preferH265; c.dexAppDpi = m_dexAppDpi;
+    c.magicInputEnabled = m_magicInputEnabled; c.magicSensitivity = m_magicSensitivity; c.magicVolSlides = m_magicVolSlides;
+    c.sensitiveClipboardGuard = m_sensitiveClipGuard; c.otpAutoClear60s = m_otpAutoClear60s;
+    c.forwardNotifsToWindows = m_forwardNotifsToWin; c.widgetRefreshSec = m_widgetRefreshSec; c.mediaHotkeysEnabled = m_mediaHotkeys;
 
     bool ok = syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toUtf8().toStdString(), c);
     if (!ok) {

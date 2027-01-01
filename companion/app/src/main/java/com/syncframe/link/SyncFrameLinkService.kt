@@ -58,6 +58,10 @@ class SyncFrameLinkService : Service() {
         @Volatile var activeClients = 0
         @Volatile var lastEvent = "Waiting for Windows PC on :$PORT"
         @Volatile var lastPcPingMs: Long = 0L
+        @Volatile var lastSharedType: String = ""
+        @Volatile var lastSharedValue: String = ""
+        @Volatile var lastPcIp: String = ""
+        fun queueSharedItem(type: String, value: String) { lastSharedType = type; lastSharedValue = value; lastEvent = "Shared $type to PC" }
         fun isPcConnectedNow(): Boolean = lastPcPingMs > 0L && (System.currentTimeMillis() - lastPcPingMs) < 9000L
 
         fun getLocalWifiIp(): String {
@@ -83,6 +87,7 @@ class SyncFrameLinkService : Service() {
     private var serverSocket: ServerSocket? = null
     @Volatile private var activeWebcamSocket: Socket? = null
     private lateinit var webcamStreamer: Camera2WebcamStreamer
+    private val e2eSession = SyncFrameCryptoSession()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -186,6 +191,79 @@ class SyncFrameLinkService : Service() {
         dos.flush()
     }
 
+    private fun handleInnerCommand(cmd: String): String {
+        return when {
+            cmd == "PING" -> """{"ok":true,"pong":true,"e2e":true}"""
+            cmd == "HELLO" -> """{"ok":true,"version":"1.0.0","e2e":${e2eSession.isEstablished()},"sas":"${e2eSession.sasCode}","notifsReady":${SyncFrameNotificationListener.isConnectedToSystem}}"""
+            cmd == "HEARTBEAT" -> {
+                val st = lastSharedType; val sv = lastSharedValue
+                if (sv.isNotEmpty()) { lastSharedType = ""; lastSharedValue = "" }
+                """{"ok":true,"alive":true,"e2e":true,"sharedType":"${esc(st)}","sharedValue":"${esc(sv)}"}"""
+            }
+            cmd.startsWith("SYNC_THEME ") -> {
+                val parts = cmd.substring(11).trim().split(" ")
+                val dm = parts.getOrNull(0) ?: "FrostyGlass"
+                val ph = parts.getOrNull(1) ?: "#F72585"
+                val sh = parts.getOrNull(2) ?: "#7209B7"
+                val lg = parts.getOrNull(3) ?: ThemeBridge.language.value
+                val bl = parts.getOrNull(4)?.toFloatOrNull() ?: ThemeBridge.blurLevel.value
+                mainHandler.post { ThemeBridge.apply(this, dm, ph, sh, lg, bl, persist = true) }
+                """{"ok":true,"synced":true}"""
+            }
+            cmd == "CLIP_GET_B64" -> {
+                var clipText = ""
+                val latch = CountDownLatch(1)
+                mainHandler.post {
+                    try {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                    } catch (_: Throwable) {}
+                    latch.countDown()
+                }
+                latch.await(1200, TimeUnit.MILLISECONDS)
+                val b64 = Base64.encodeToString(clipText.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                """{"ok":true,"b64":"$b64"}"""
+            }
+            cmd.startsWith("CLIP_SET_B64 ") -> {
+                val txt = String(Base64.decode(cmd.substring(13).trim(), Base64.DEFAULT), StandardCharsets.UTF_8)
+                mainHandler.post {
+                    try {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("SyncFrame", txt))
+                    } catch (_: Throwable) {}
+                }
+                """{"ok":true}"""
+            }
+            cmd == "NOTIFS" -> {
+                SyncFrameNotificationListener.activeInstance?.refreshSnapshot()
+                val sb = StringBuilder("""{"ok":true,"items":[""")
+                SyncFrameNotificationListener.recentNotifications.take(25).forEachIndexed { i, n ->
+                    if (i > 0) sb.append(',')
+                    sb.append("""{"key":"${esc(n.key)}","pkg":"${esc(n.pkg)}","title":"${esc(n.title)}","text":"${esc(n.text)}","canReply":${n.canReply}}""")
+                }
+                sb.append("]}")
+                sb.toString()
+            }
+            cmd.startsWith("DISMISS_NOTIF ") -> """{"ok":${SyncFrameNotificationListener.dismissByKey(cmd.substring(14).trim())}}"""
+            cmd.startsWith("REPLY_NOTIF ") -> {
+                val rest = cmd.substring(12); val sp = rest.indexOf(' ')
+                val ok = if (sp > 0) SyncFrameNotificationListener.replyByKey(rest.substring(0, sp), String(Base64.decode(rest.substring(sp + 1).trim(), Base64.DEFAULT), StandardCharsets.UTF_8)) else false
+                """{"ok":$ok}"""
+            }
+            cmd.startsWith("DND ") -> {
+                val enable = cmd.substring(4).trim() == "1"
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val ok = if (nm.isNotificationPolicyAccessGranted) {
+                    nm.setInterruptionFilter(if (enable) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL); true
+                } else false
+                """{"ok":$ok,"dnd":$enable}"""
+            }
+            cmd.startsWith("MKDIR ") -> { val f = File(cmd.substring(6).trim()); """{"ok":${f.exists() || f.mkdirs()}}""" }
+            cmd.startsWith("DELETE ") -> { val f = File(cmd.substring(7).trim()); """{"ok":${if (f.exists()) f.deleteRecursively() else false}}""" }
+            else -> """{"ok":false,"error":"unsupported_e2e_cmd"}"""
+        }
+    }
+
     private fun esc(s: String): String =
         s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", "")
 
@@ -196,13 +274,35 @@ class SyncFrameLinkService : Service() {
             val dos = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 524288))
 
             val reqLine = readLineUtf8(dis)?.trim() ?: return
+            val remoteIp = sock.inetAddress?.hostAddress.orEmpty()
+            if (remoteIp.isNotEmpty() && !remoteIp.startsWith("127.")) lastPcIp = remoteIp
             if (reqLine != "PC_BYE") {
                 lastPcPingMs = System.currentTimeMillis()
                 mainHandler.post { ThemeBridge.pcConnected.value = true }
             }
             when {
+                reqLine.startsWith("E2E_HELLO ") -> {
+                    val peerB64 = reqLine.substring(10).trim()
+                    val ok = e2eSession.establishWithPeerBase64(peerB64)
+                    val pubB64 = e2eSession.getLocalPublicKeyBase64()
+                    lastEvent = if (ok) "E2E AES-256-GCM Active (SAS: ${e2eSession.sasCode})" else "E2E Handshake Failed"
+                    writeLineUtf8(dos, """{"ok":$ok,"pub":"$pubB64","sas":"${e2eSession.sasCode}"}""")
+                }
+                reqLine.startsWith("E2E_REQ ") -> {
+                    val parts = reqLine.substring(8).trim().split(" ")
+                    val dec = if (parts.size >= 3) e2eSession.decryptText(parts[0], parts[1], parts[2]) else null
+                    if (dec == null) {
+                        writeLineUtf8(dos, """{"ok":false,"error":"e2e_decrypt_failed"}""")
+                    } else {
+                        val plainJson = handleInnerCommand(dec)
+                        val enc = e2eSession.encryptText(plainJson)
+                        if (enc != null) writeLineUtf8(dos, """{"ok":true,"e2e":true,"n":"${enc.first}","t":"${enc.second}","c":"${enc.third}"}""")
+                        else writeLineUtf8(dos, plainJson)
+                    }
+                }
                 reqLine == "HEARTBEAT" -> {
-                    writeLineUtf8(dos, """{"ok":true,"alive":true}""")
+                    writeLineUtf8(dos, """{"ok":true,"alive":true,"e2e":${e2eSession.isEstablished()},"sharedType":"${esc(lastSharedType)}","sharedValue":"${esc(lastSharedValue)}"}""")
+                    if (lastSharedValue.isNotEmpty()) { lastSharedType = ""; lastSharedValue = "" }
                 }
                 reqLine == "PC_BYE" -> {
                     lastPcPingMs = 0L
@@ -218,7 +318,7 @@ class SyncFrameLinkService : Service() {
                     val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                     val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
                     val media = SyncFrameNotificationListener.queryActiveMedia(this)
-                    val json = """{"ok":true,"version":"2.2.0","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    val json = """{"ok":true,"version":"1.0.0","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
                     writeLineUtf8(dos, json)
                 }
 
@@ -558,12 +658,50 @@ class SyncFrameLinkService : Service() {
                     }
                 }
 
+                reqLine.startsWith("DISMISS_NOTIF ") -> {
+                    val key = reqLine.substring(14).trim()
+                    val ok = SyncFrameNotificationListener.dismissByKey(key)
+                    writeLineUtf8(dos, """{"ok":$ok}""")
+                }
+
+                reqLine.startsWith("REPLY_NOTIF ") -> {
+                    val rest = reqLine.substring(12)
+                    val sp = rest.indexOf(' ')
+                    val ok = if (sp > 0) {
+                        val key = rest.substring(0, sp)
+                        val txt = String(Base64.decode(rest.substring(sp + 1).trim(), Base64.DEFAULT), StandardCharsets.UTF_8)
+                        SyncFrameNotificationListener.replyByKey(key, txt)
+                    } else false
+                    writeLineUtf8(dos, """{"ok":$ok}""")
+                }
+
+                reqLine == "PLAYER_LIST" -> {
+                    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+                    val found = packageManager.queryIntentActivities(intent, 0).distinctBy { it.activityInfo.packageName }
+                    val sb = StringBuilder("""{"ok":true,"players":[""")
+                    found.forEachIndexed { idx, ri ->
+                        if (idx > 0) sb.append(',')
+                        sb.append("""{"pkg":"${esc(ri.activityInfo.packageName)}","label":"${esc(ri.loadLabel(packageManager).toString())}"}""")
+                    }
+                    sb.append("]}")
+                    writeLineUtf8(dos, sb.toString())
+                }
+
+                reqLine.startsWith("PLAYER_LAUNCH ") -> {
+                    val pkg = reqLine.substring(14).trim()
+                    val ok = try {
+                        val li = packageManager.getLaunchIntentForPackage(pkg)
+                        if (li != null) { li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(li); true } else false
+                    } catch (_: Throwable) { false }
+                    writeLineUtf8(dos, """{"ok":$ok}""")
+                }
+
                 reqLine == "NOTIFS" -> {
                     SyncFrameNotificationListener.activeInstance?.refreshSnapshot()
                     val sb = StringBuilder("""{"ok":true,"items":[""")
                     SyncFrameNotificationListener.recentNotifications.take(25).forEachIndexed { i, n ->
                         if (i > 0) sb.append(',')
-                        sb.append("""{"pkg":"${esc(n.pkg)}","title":"${esc(n.title)}","text":"${esc(n.text)}"}""")
+                        sb.append("""{"key":"${esc(n.key)}","pkg":"${esc(n.pkg)}","title":"${esc(n.title)}","text":"${esc(n.text)}","canReply":${n.canReply}}""")
                     }
                     sb.append("]}")
                     writeLineUtf8(dos, sb.toString())
@@ -592,14 +730,15 @@ class SyncFrameLinkService : Service() {
                     // Format: WEBCAM_START <front|rear> <width> <height> <torch 0|1>
                     val parts = reqLine.substring(13).trim().split(" ")
                     val front = parts.getOrNull(0)?.equals("front", true) == true
-                    val w = parts.getOrNull(1)?.toIntOrNull() ?: 1280
-                    val h = parts.getOrNull(2)?.toIntOrNull() ?: 720
-                    val torch = parts.getOrNull(3) == "1"
+                    val w = parts.getOrNull(1)?.toIntOrNull() ?: 1920
+                    val h = parts.getOrNull(2)?.toIntOrNull() ?: 1080
+                    val fps = if (parts.size >= 5) (parts.getOrNull(3)?.toIntOrNull() ?: 30) else 30
+                    val torch = if (parts.size >= 5) (parts.getOrNull(4) == "1") else (parts.getOrNull(3) == "1")
                     sock.soTimeout = 0
                     try { activeWebcamSocket?.close() } catch (_: Throwable) {}
                     activeWebcamSocket = sock
-                    lastEvent = "Streaming Camera2 (${if (front) "Front" else "Rear"} ${w}x${h})"
-                    try { webcamStreamer.streamBlocking(dos, front, w, h, torch) } finally { if (activeWebcamSocket === sock) activeWebcamSocket = null }
+                    lastEvent = "Streaming Camera2 (${if (front) "Front" else "Rear"} ${w}x${h}@${fps})"
+                    try { webcamStreamer.streamBlocking(dos, front, w, h, fps, torch) } finally { if (activeWebcamSocket === sock) activeWebcamSocket = null }
                 }
 
                 reqLine.startsWith("WEBCAM_CTRL ") -> {

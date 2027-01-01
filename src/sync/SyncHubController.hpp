@@ -105,6 +105,8 @@ public:
 
     Q_INVOKABLE void refreshSyncHubAll();
     Q_INVOKABLE void refreshNotifications();
+    Q_INVOKABLE void dismissPhoneNotification(const QString& notifKey);
+    Q_INVOKABLE void replyPhoneNotification(const QString& notifKey, const QString& replyText);
     Q_INVOKABLE void sendMediaAction(const QString& action);
     Q_INVOKABLE void togglePhoneWifi();
     Q_INVOKABLE void togglePhoneDnd();
@@ -152,6 +154,8 @@ private:
     bool m_clipboardSensitive = false;
     QString m_clipboardReason;
     QString m_detectedOtp;
+    QStringList m_seenNotifKeys;
+    QTimer m_otpClearTimer;
     QString m_detectedOtpSource;
 
     QVariantList m_notifications;

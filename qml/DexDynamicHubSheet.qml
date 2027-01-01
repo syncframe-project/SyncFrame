@@ -116,6 +116,14 @@ LuminaMorphSheet {
                     LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: netState.phonePanelOff; iconName: "power"; text: appState.isRtl ? "خاموش صفحه" : "Screen Off"; onClicked: dexState.togglePhoneScreenFromDex() }
                     LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: syncState.phoneDndOn; iconName: "dnd"; text: "DND"; onClicked: syncState.togglePhoneDnd() }
                 }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.preferredHeight: 32; radius: 10; color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+                        TextField { id: dialField; anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; placeholderText: appState.isRtl ? "شماره‌گیر سریع (0912...)" : "Quick Dial (number)..."; color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: "Consolas"; font.pixelSize: 11; background: Rectangle { color: "transparent" }; onAccepted: { dexState.dialPhoneNumber(text); text = ""; } }
+                    }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; active: true; iconName: "call"; text: appState.isRtl ? "تماس" : "Dial"; onClicked: { dexState.dialPhoneNumber(dialField.text); dialField.text = ""; } }
+                }
                 Item { Layout.fillHeight: true }
             }
 

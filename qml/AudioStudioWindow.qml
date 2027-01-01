@@ -5,16 +5,19 @@ import QtQuick.Window
 
 Window {
     id: win
-    property bool miniCapsule: false
+    property string viewMode: "Pro"
+    property bool showLibrary: true
+    property bool showLyrics: true
+    property int leftTab: 1
 
-    width: miniCapsule ? 390 : 856
-    height: miniCapsule ? 96 : 566
-    minimumWidth: miniCapsule ? 350 : 720
-    minimumHeight: miniCapsule ? 90 : 480
+    width: viewMode === "Compact" ? 432 : (viewMode === "Cover" ? 236 : (showLibrary && showLyrics ? 980 : 720))
+    height: viewMode === "Compact" ? 90 : (viewMode === "Cover" ? 310 : 590)
+    minimumWidth: viewMode === "Compact" ? 380 : (viewMode === "Cover" ? 220 : 620)
+    minimumHeight: viewMode === "Compact" ? 84 : (viewMode === "Cover" ? 280 : 480)
     visible: true
     color: "transparent"
-    title: "SyncFrame 2.0 — Audio Studio (Bit-Perfect)"
-    flags: Qt.Window | Qt.FramelessWindowHint | (miniCapsule ? Qt.WindowStaysOnTopHint : 0)
+    title: "SyncFrame 1.0 — Audio Studio (Bit-Perfect)"
+    flags: Qt.Window | Qt.FramelessWindowHint | (viewMode !== "Pro" ? Qt.WindowStaysOnTopHint : 0)
     transientParent: null
 
     signal closedRequested()
@@ -22,11 +25,10 @@ Window {
     Component.onCompleted: {
         appState.registerGlassWindow(win, true, true);
         audioState.refreshOutputDevices();
-        if (audioState.totalTrackCount === 0 && netState.isConnected) {
-            audioState.scanPhoneLibrary();
-        }
+        if (audioState.totalTrackCount === 0 && netState.isConnected) { audioState.scanPhoneLibrary(); }
+        if (netState.isConnected) audioState.refreshPhonePlayers();
     }
-    onMiniCapsuleChanged: { if (visible) Qt.callLater(function() { appState.registerGlassWindow(win, true, !miniCapsule); }); }
+    onViewModeChanged: { if (visible) Qt.callLater(function() { appState.registerGlassWindow(win, true, viewMode === "Pro"); }); }
     onClosing: closedRequested()
 
     LuminaTheme { id: lumina }
@@ -35,49 +37,92 @@ Window {
     AcrylicShell {
         anchors.fill: parent
         theme: lumina
-        cornerRadius: win.miniCapsule ? 28 : 18
+        cornerRadius: win.viewMode === "Compact" ? 28 : (win.viewMode === "Cover" ? 24 : 18)
         LayoutMirroring.enabled: false
         LayoutMirroring.childrenInherit: true
 
-        RowLayout {
-            visible: win.miniCapsule
-            anchors.fill: parent; anchors.margins: 12; spacing: 10
+        Item {
+            visible: win.viewMode === "Compact"
+            anchors.fill: parent
+            MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
+
+            RowLayout {
+                anchors.fill: parent; anchors.margins: 10; spacing: 10
+                Rectangle {
+                    Layout.preferredWidth: 62; Layout.preferredHeight: 62; radius: 16; clip: true
+                    gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
+                    Image { visible: audioState.hasCover; anchors.fill: parent; source: "image://sfwall/audiocover?v=" + audioState.coverRevision; fillMode: Image.PreserveAspectCrop; smooth: true }
+                    LuminaIcon { visible: !audioState.hasCover; anchors.centerIn: parent; name: "audio"; width: 24; height: 24; color: "#FFFFFF" }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 2
+                    Text { text: audioState.currentTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { text: audioState.currentArtist; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { text: audioState.positionText + " / " + audioState.durationText; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 9 }
+                }
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: audioState.playPrev() }
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: true; iconName: audioState.isPlaying ? "pause" : "play"; onClicked: audioState.togglePlayPause() }
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: audioState.playNext() }
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "maximize"; tipText: "Pro Studio"; onClicked: win.viewMode = "Pro" }
+            }
+        }
+
+        Item {
+            visible: win.viewMode === "Cover"
+            anchors.fill: parent; clip: true
             MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
 
             Rectangle {
-                Layout.preferredWidth: 64; Layout.preferredHeight: 64; radius: 16; clip: true
-                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
+                anchors.fill: parent; radius: 24; clip: true
+                gradient: Gradient { orientation: Gradient.Vertical; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: "#090B12" } }
                 Image { visible: audioState.hasCover; anchors.fill: parent; source: "image://sfwall/audiocover?v=" + audioState.coverRevision; fillMode: Image.PreserveAspectCrop; smooth: true }
-                LuminaIcon { visible: !audioState.hasCover; anchors.centerIn: parent; name: "audio"; width: 26; height: 26; color: "#FFFFFF" }
+                Rectangle {
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 180
+                    gradient: Gradient { GradientStop { position: 0.0; color: "transparent" } GradientStop { position: 0.5; color: Qt.rgba(0.04, 0.05, 0.09, 0.80) } GradientStop { position: 1.0; color: Qt.rgba(0.04, 0.05, 0.09, 0.96) } }
+                }
             }
+
+            RowLayout {
+                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 10
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "maximize"; tipText: "Pro Studio"; onClicked: win.viewMode = "Pro" }
+                Item { Layout.fillWidth: true }
+                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; onClicked: win.close() }
+            }
+
             ColumnLayout {
-                Layout.fillWidth: true; spacing: 2
-                Text { text: audioState.currentTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
-                Text { text: audioState.currentArtist; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
-                Text { text: audioState.positionText + " / " + audioState.durationText; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 10 }
+                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12; spacing: 5
+                Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: audioState.currentTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold; elide: Text.ElideRight }
+                Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: audioState.currentArtist; color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 10; elide: Text.ElideRight }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter; spacing: 10; Layout.topMargin: 4
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: audioState.playPrev() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: true; iconName: audioState.isPlaying ? "pause" : "play"; onClicked: audioState.togglePlayPause() }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: audioState.playNext() }
+                }
             }
-            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: audioState.playPrev() }
-            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; active: true; iconName: audioState.isPlaying ? "pause" : "play"; onClicked: audioState.togglePlayPause() }
-            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: audioState.playNext() }
-            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "maximize"; tipText: appState.isRtl ? "بازگشت به استودیوی کامل" : "Expand Studio"; onClicked: win.miniCapsule = false }
         }
 
         ColumnLayout {
-            visible: !win.miniCapsule
+            visible: win.viewMode === "Pro"
             anchors.fill: parent; anchors.margins: 14; spacing: 10
 
             Item {
                 Layout.fillWidth: true; Layout.preferredHeight: 34
                 MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
                 RowLayout {
-                    anchors.fill: parent; spacing: 8
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; tipText: appState.isRtl ? "بازگشت به صفحه اصلی" : "Back to Launcher"; onClicked: win.close() }
-                    LuminaIcon { name: "audio"; width: 18; height: 18; color: lumina.primary }
-                    Text { text: appState.isRtl ? "استودیوی صوتی Audiophile (پخش مستقیم Bit-Perfect از گوشی)" : "Audiophile Studio (Direct Phone Bit-Perfect • Zero PC Cache)"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: audioState.preferExclusive; text: audioState.preferExclusive ? "WASAPI Exclusive" : "WASAPI Shared"; tipText: appState.isRtl ? "خروجی مستقیم بیت‌پرفکت روی DAC/IEM" : "Toggle Bit-Perfect WASAPI Exclusive"; onClicked: audioState.preferExclusive = !audioState.preferExclusive }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: audioState.coverMonetSync; text: appState.isRtl ? "رنگ کاور" : "Cover Monet"; tipText: appState.isRtl ? "هماهنگی خودکار رنگ برنامه با کاور آهنگ" : "Sync global Monet palette to album cover"; onClicked: audioState.coverMonetSync = !audioState.coverMonetSync }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "pin"; tipText: appState.isRtl ? "حالت کپسول شناور کوچک" : "Switch to Mini Capsule"; onClicked: win.miniCapsule = true }
-                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"; tipText: appState.isRtl ? "مینیمایز در تسکبار" : "Minimize"; onClicked: win.showMinimized() }
+                    anchors.fill: parent; spacing: 6
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "home"; tipText: appState.isRtl ? "بازگشت به لانچر" : "Back to Launcher"; onClicked: win.close() }
+                    LuminaIcon { name: "audio"; width: 17; height: 17; color: lumina.primary }
+                    Text { text: "Audio Studio"; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 13; font.weight: Font.Bold }
+                    Item { Layout.fillWidth: true }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: win.viewMode === "Pro"; text: appState.isRtl ? "استودیو" : "Pro"; onClicked: win.viewMode = "Pro" }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "کامپکت" : "Compact"; onClicked: win.viewMode = "Compact" }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "کاور" : "Cover"; onClicked: win.viewMode = "Cover" }
+                    Rectangle { width: 1; height: 18; color: Qt.rgba(1, 1, 1, 0.16) }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: win.showLibrary; text: appState.isRtl ? "کتابخانه" : "Library"; onClicked: win.showLibrary = !win.showLibrary }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: win.showLyrics; text: appState.isRtl ? "لایریکس" : "Lyrics"; onClicked: win.showLyrics = !win.showLyrics }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: audioState.coverMonetSync; text: appState.isRtl ? "رنگ کاور" : "Cover Sync"; onClicked: audioState.coverMonetSync = !audioState.coverMonetSync }
+                    LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "minimize"; onClicked: win.showMinimized() }
                 }
             }
 
@@ -85,92 +130,75 @@ Window {
                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 12
 
                 ColumnLayout {
-                    Layout.preferredWidth: 330; Layout.fillHeight: true; spacing: 8
+                    visible: win.showLibrary
+                    Layout.preferredWidth: 296; Layout.fillHeight: true; spacing: 8
 
                     RowLayout {
-                        Layout.fillWidth: true; spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 11
-                            color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: aSrch.activeFocus ? lumina.primary : Qt.rgba(1, 1, 1, 0.14)
-                            RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 6
-                                LuminaIcon { name: "search"; width: 14; height: 14; color: lumina.textSecondary }
-                                TextField {
-                                    id: aSrch; Layout.fillWidth: true
-                                    placeholderText: appState.isRtl ? "جستجوی آهنگ / خواننده..." : "Search phone FLAC/MP3..."
-                                    color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: lumina.fontFamily; font.pixelSize: 11
-                                    background: Rectangle { color: "transparent" }
-                                    onTextChanged: audioState.searchQuery = text
-                                }
-                            }
-                        }
-                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "refresh"; tipText: appState.isRtl ? "اسکن آرشیو موسیقی گوشی" : "Scan Phone Music"; onClicked: audioState.scanPhoneLibrary() }
+                        Layout.fillWidth: true; spacing: 5
+                        LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; iconName: "refresh"; text: appState.isRtl ? "آرشیو گوشی" : "Phone Music"; onClicked: audioState.scanPhoneLibrary() }
+                        LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; iconName: "files"; text: appState.isRtl ? "فایل سیستم" : "Open PC File"; onClicked: audioState.openLocalAudioFile() }
                     }
 
-                    ListView {
-                        Layout.fillWidth: true; Layout.preferredHeight: 28
-                        orientation: ListView.Horizontal; spacing: 5; clip: true
-                        model: audioState.folders
-                        delegate: Rectangle {
-                            required property string modelData
-                            width: fTxt.implicitWidth + 18; height: 26; radius: 13
-                            color: audioState.selectedFolder === modelData ? lumina.primary : Qt.rgba(1, 1, 1, 0.08)
-                            Text { id: fTxt; anchors.centerIn: parent; text: modelData; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 10; font.weight: Font.Medium }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: audioState.selectedFolder = modelData }
+                    SlidingPillToggle {
+                        Layout.fillWidth: true; implicitHeight: 28; theme: lumina; motion: luminaMotion
+                        options: appState.isRtl ? ["پوشه‌ها", "آهنگ‌ها", "علاقه‌مندی"] : ["Folders", "Tracks", "Favorites"]
+                        selectedIndex: win.leftTab
+                        onSelected: function(i) { win.leftTab = i; audioState.favoritesOnly = (i === 2); }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.preferredHeight: 32; radius: 11
+                        color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: aSrch.activeFocus ? lumina.primary : Qt.rgba(1, 1, 1, 0.14)
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 6
+                            LuminaIcon { name: "search"; width: 13; height: 13; color: lumina.textSecondary }
+                            TextField { id: aSrch; Layout.fillWidth: true; placeholderText: appState.isRtl ? "جستجو..." : "Search FLAC/MP3..."; color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: lumina.fontFamily; font.pixelSize: 11; background: Rectangle { color: "transparent" }; onTextChanged: audioState.searchQuery = text }
                         }
                     }
 
                     Rectangle {
                         Layout.fillWidth: true; Layout.fillHeight: true; radius: 14
-                        color: Qt.rgba(0, 0, 0, 0.26); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        color: Qt.rgba(0, 0, 0, 0.25); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
 
-                        Text {
-                            anchors.centerIn: parent; width: parent.width - 28; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                            visible: audioState.tracks.length === 0
-                            text: audioState.scanning
-                                ? (appState.isRtl ? "در حال اسکن فایل‌های FLAC و MP3 گوشی..." : "Scanning phone audio archive...")
-                                : (appState.isRtl ? "دکمه ↻ را بزن تا لیست آهنگ‌های گوشی (بدون کش روی سیستم) بارگذاری شود." : "Click ↻ to index phone music library (zero PC disk cache).")
-                            color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11
+                        ListView {
+                            visible: win.leftTab === 0
+                            anchors.fill: parent; anchors.margins: 6; clip: true; spacing: 4
+                            model: audioState.folders
+                            delegate: Rectangle {
+                                required property string modelData
+                                width: ListView.view.width; height: 36; radius: 10
+                                color: audioState.selectedFolder === modelData ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.26) : Qt.rgba(1, 1, 1, 0.04)
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
+                                    LuminaIcon { name: "files"; width: 14; height: 14; color: lumina.primary }
+                                    Text { text: modelData; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight }
+                                }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { audioState.selectedFolder = modelData; win.leftTab = 1; } }
+                            }
                         }
 
                         ListView {
+                            visible: win.leftTab !== 0
                             anchors.fill: parent; anchors.margins: 6; clip: true; spacing: 4
                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                             model: audioState.tracks
                             delegate: Rectangle {
                                 required property var modelData
                                 property bool isCur: audioState.currentPath === modelData.path
-                                width: ListView.view.width; height: 48; radius: 10
+                                width: ListView.view.width; height: 46; radius: 10
                                 color: isCur ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.28) : (trMa.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03))
                                 border.width: isCur ? 1 : 0; border.color: lumina.primary
                                 RowLayout {
-                                    anchors.fill: parent; anchors.leftMargin: 9; anchors.rightMargin: 9; spacing: 8
+                                    anchors.fill: parent; anchors.leftMargin: 9; anchors.rightMargin: 9; spacing: 7
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 1
                                         Text { text: modelData.title; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 11; font.weight: isCur ? Font.Bold : Font.Medium; Layout.fillWidth: true; elide: Text.ElideRight }
                                         Text { text: modelData.artist; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 9; Layout.fillWidth: true; elide: Text.ElideRight }
                                     }
-                                    Rectangle {
-                                        implicitWidth: extTxt.implicitWidth + 10; implicitHeight: 17; radius: 8
-                                        color: modelData.ext === "FLAC" ? Qt.rgba(0.06, 0.72, 0.50, 0.28) : Qt.rgba(1, 1, 1, 0.10)
-                                        Text { id: extTxt; anchors.centerIn: parent; text: modelData.ext; color: modelData.ext === "FLAC" ? "#6EE7B7" : "#CBD5E1"; font.family: "Consolas"; font.pixelSize: 8; font.weight: Font.Bold }
-                                    }
-                                    Text { text: modelData.durationText; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 9 }
+                                    Rectangle { implicitWidth: extTxt.implicitWidth + 8; implicitHeight: 16; radius: 8; color: modelData.ext === "FLAC" ? Qt.rgba(0.06, 0.72, 0.50, 0.28) : Qt.rgba(1, 1, 1, 0.10); Text { id: extTxt; anchors.centerIn: parent; text: modelData.ext; color: modelData.ext === "FLAC" ? "#6EE7B7" : "#CBD5E1"; font.family: "Consolas"; font.pixelSize: 8; font.weight: Font.Bold } }
                                 }
                                 MouseArea { id: trMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: audioState.playTrackAtPath(modelData.path) }
                             }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true; spacing: 6
-                        Text { text: appState.isRtl ? "خروجی DAC:" : "Output:"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 10 }
-                        ComboBox {
-                            Layout.fillWidth: true; implicitHeight: 30
-                            model: audioState.outputDevices
-                            textRole: "name"
-                            currentIndex: audioState.selectedDeviceIndex
-                            onActivated: function(idx) { audioState.selectedDeviceIndex = idx; }
                         }
                     }
                 }
@@ -178,100 +206,101 @@ Window {
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
 
-                    RowLayout {
-                        Layout.fillWidth: true; spacing: 14
-                        Rectangle {
-                            Layout.preferredWidth: 112; Layout.preferredHeight: 112; radius: 18; clip: true
-                            border.width: 1; border.color: Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.55)
-                            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0.0; color: lumina.primary } GradientStop { position: 1.0; color: lumina.secondary } }
-                            Image { visible: audioState.hasCover; anchors.fill: parent; source: "image://sfwall/audiocover?v=" + audioState.coverRevision; fillMode: Image.PreserveAspectCrop; smooth: true }
-                            LuminaIcon { visible: !audioState.hasCover; anchors.centerIn: parent; name: "audio"; width: 42; height: 42; color: "#FFFFFF" }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 4
-                            Text { text: audioState.currentTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 18; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Text { text: audioState.currentArtist + (audioState.currentAlbum.length > 0 ? ("  •  " + audioState.currentAlbum) : ""); color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
-                            Rectangle {
-                                implicitWidth: fmtTxt.implicitWidth + 18; implicitHeight: 24; radius: 12
-                                color: audioState.exclusiveActive ? Qt.rgba(0.06, 0.72, 0.50, 0.28) : Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.22)
-                                border.width: 1; border.color: audioState.exclusiveActive ? "#10B981" : lumina.primary
-                                Text { id: fmtTxt; anchors.centerIn: parent; text: audioState.formatBadge; color: audioState.exclusiveActive ? "#6EE7B7" : "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold }
-                            }
-                            Text { text: appState.isRtl ? "پخش مستقیم از گوشی به DAC — صفر مگابایت کش روی هارد" : "Direct Phone-to-DAC RAM Stream — 0 MB PC Disk Cache"; color: "#94A3B8"; font.family: lumina.fontFamily; font.pixelSize: 10 }
-                        }
-                    }
-
                     Rectangle {
-                        Layout.fillWidth: true; Layout.fillHeight: true; radius: 16
-                        color: Qt.rgba(0, 0, 0, 0.28); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        Layout.fillWidth: true; Layout.fillHeight: true; radius: 18; clip: true
+                        border.width: 1; border.color: Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.45)
+                        gradient: Gradient { orientation: Gradient.Vertical; GradientStop { position: 0.0; color: Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.35) } GradientStop { position: 1.0; color: Qt.rgba(0.04, 0.05, 0.09, 0.90) } }
 
-                        Text {
-                            anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                            visible: audioState.lyricLines.length === 0
-                            text: appState.isRtl ? "فایل .lrc هم‌نام کنار آهنگ روی گوشی باشد، متن اصلی و ترجمه فارسی به‌صورت هم‌زمان اینجا نمایش داده می‌شوند." : "Place a matching .lrc file beside the track on your phone for synced dual-language lyrics."
-                            color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11
+                        Image { visible: audioState.hasCover; anchors.fill: parent; source: "image://sfwall/audiocover?v=" + audioState.coverRevision; fillMode: Image.PreserveAspectCrop; smooth: true }
+                        LuminaIcon { visible: !audioState.hasCover; anchors.centerIn: parent; name: "audio"; width: 64; height: 64; color: Qt.rgba(1, 1, 1, 0.55) }
+
+                        Rectangle {
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 110
+                            gradient: Gradient { GradientStop { position: 0.0; color: "transparent" } GradientStop { position: 1.0; color: Qt.rgba(0.03, 0.04, 0.07, 0.94) } }
                         }
 
-                        ListView {
-                            id: lyricsView
-                            anchors.fill: parent; anchors.margins: 12; clip: true; spacing: 10
-                            model: audioState.lyricLines
-                            highlightMoveDuration: 280
-                            preferredHighlightBegin: height * 0.36
-                            preferredHighlightEnd: height * 0.56
-                            highlightRangeMode: ListView.ApplyRange
-                            currentIndex: Math.max(0, audioState.activeLyricIndex)
+                        Rectangle {
+                            anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 10
+                            width: 34; height: 34; radius: 17; color: Qt.rgba(0, 0, 0, 0.48); border.width: 1; border.color: audioState.isCurrentFavorite ? lumina.primary : Qt.rgba(1, 1, 1, 0.20)
+                            Text { anchors.centerIn: parent; text: audioState.isCurrentFavorite ? "♥" : "♡"; color: audioState.isCurrentFavorite ? lumina.primary : "#FFFFFF"; font.pixelSize: 16 }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: audioState.toggleFavoriteCurrent() }
+                        }
 
-                            delegate: Item {
-                                required property var modelData
-                                required property int index
-                                property bool isActive: index === audioState.activeLyricIndex
-                                width: ListView.view.width
-                                height: lCol.implicitHeight + 10
+                        Rectangle {
+                            anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 10
+                            implicitWidth: fmtTxt.implicitWidth + 16; implicitHeight: 24; radius: 12
+                            color: Qt.rgba(0.03, 0.04, 0.07, 0.80); border.width: 1; border.color: audioState.exclusiveActive ? "#10B981" : lumina.primary
+                            Text { id: fmtTxt; anchors.centerIn: parent; text: audioState.formatBadge; color: audioState.exclusiveActive ? "#6EE7B7" : "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
+                        }
 
-                                Column {
-                                    id: lCol; anchors.centerIn: parent; width: parent.width - 8; spacing: 3
-                                    Text {
-                                        width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                                        text: modelData.primary
-                                        color: isActive ? "#FFFFFF" : Qt.rgba(0.85, 0.89, 0.96, 0.45)
-                                        font.family: lumina.fontFamily
-                                        font.pixelSize: isActive ? 15 : 12
-                                        font.weight: isActive ? Font.Bold : Font.Normal
-                                        Behavior on color { ColorAnimation { duration: 180 } }
-                                    }
-                                    Text {
-                                        visible: modelData.translation.length > 0
-                                        width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                                        text: modelData.translation
-                                        color: isActive ? lumina.primary : Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.42)
-                                        font.family: appState.persianFontFamily
-                                        font.pixelSize: isActive ? 13 : 11
-                                        font.weight: isActive ? Font.DemiBold : Font.Normal
-                                        Behavior on color { ColorAnimation { duration: 180 } }
-                                    }
-                                }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: audioState.seekTo(modelData.timeSec) }
-                            }
+                        ColumnLayout {
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 14; spacing: 2
+                            Text { text: audioState.currentTitle; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 17; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
+                            Text { text: audioState.currentArtist; color: lumina.primary; font.family: lumina.fontFamily; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent; anchors.topMargin: 48
+                            onWheel: function(w) { audioState.adjustVolumeDelta(w.angleDelta.y > 0 ? 0.06 : -0.06); }
+                            onDoubleClicked: win.viewMode = "Cover"
                         }
                     }
 
-                    ColumnLayout {
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Text { text: audioState.positionText; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
+                        LuminaSlider { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; from: 0.0; to: Math.max(1.0, audioState.durationSec); value: audioState.positionSec; onMoved: function(v) { audioState.seekTo(v); } }
+                        Text { text: audioState.durationText; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
+                    }
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter; spacing: 10
+                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: audioState.shuffleOn; text: "⇄"; tipText: appState.isRtl ? "پخش تصادفی" : "Shuffle"; onClicked: audioState.shuffleOn = !audioState.shuffleOn }
+                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: audioState.playPrev() }
+                        LuminaButton { theme: lumina; motion: luminaMotion; compact: false; active: true; iconName: audioState.isPlaying ? "pause" : "play"; text: audioState.isPlaying ? (appState.isRtl ? "مکث" : "Pause") : (appState.isRtl ? "پخش" : "Play"); onClicked: audioState.togglePlayPause() }
+                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: audioState.playNext() }
+                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: audioState.repeatOne; text: "↻1"; tipText: appState.isRtl ? "تکرار تک‌آهنگ" : "Repeat One"; onClicked: audioState.repeatOne = !audioState.repeatOne }
+                    }
+
+                    RowLayout {
                         Layout.fillWidth: true; spacing: 6
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            Text { text: audioState.positionText; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
-                            LuminaSlider { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; from: 0.0; to: Math.max(1.0, audioState.durationSec); value: audioState.positionSec; onMoved: function(v) { audioState.seekTo(v); } }
-                            Text { text: audioState.durationText; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 8
-                            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "prev"; onClicked: audioState.playPrev() }
-                            LuminaButton { theme: lumina; motion: luminaMotion; compact: false; active: true; iconName: audioState.isPlaying ? "pause" : "play"; text: audioState.isPlaying ? (appState.isRtl ? "مکث" : "Pause") : (appState.isRtl ? "پخش" : "Play"); onClicked: audioState.togglePlayPause() }
-                            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "next"; onClicked: audioState.playNext() }
-                            Item { Layout.fillWidth: true }
-                            Text { text: audioState.exclusiveActive ? "Bit-Perfect Vol (DAC)" : ("Vol " + Math.round(audioState.volume * 100) + "%"); color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10 }
-                            LuminaSlider { visible: !audioState.exclusiveActive; Layout.preferredWidth: 110; theme: lumina; motion: luminaMotion; from: 0.0; to: 1.0; value: audioState.volume; onMoved: function(v) { audioState.volume = v; } }
+                        LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: audioState.livePhoneAudioActive; text: audioState.livePhoneAudioActive ? (appState.isRtl ? "صدای گوشی: فعال" : "Phone Audio: ON") : (appState.isRtl ? "صدای زنده گوشی" : "Live Phone Audio"); tipText: appState.isRtl ? "پخش زنده صدای سیستم و ویدیوهای گوشی روی ویندوز" : "Stream live phone system audio to Windows"; onClicked: audioState.toggleLivePhoneAudio() }
+                        LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: audioState.preferExclusive; text: audioState.preferExclusive ? "Bit-Perfect Excl." : "WASAPI Shared"; onClicked: audioState.preferExclusive = !audioState.preferExclusive }
+                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 68; text: appState.isRtl ? "پلیر گوشی" : "Player"; tipText: appState.isRtl ? "باز کردن آخرین موزیک‌پلیر گوشی" : "Launch preferred phone player"; onClicked: audioState.launchPreferredPhonePlayer() }
+                        ComboBox { Layout.fillWidth: true; implicitHeight: 32; model: audioState.outputDevices; textRole: "name"; currentIndex: audioState.selectedDeviceIndex; onActivated: function(idx) { audioState.selectedDeviceIndex = idx; } }
+                    }
+                }
+
+                Rectangle {
+                    visible: win.showLyrics
+                    Layout.preferredWidth: 288; Layout.fillHeight: true; radius: 16
+                    color: Qt.rgba(0, 0, 0, 0.28); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+
+                    Text {
+                        anchors.centerIn: parent; width: parent.width - 30; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                        visible: audioState.lyricLines.length === 0
+                        text: appState.isRtl ? "لایریکس دوزبانه هم‌زمان (فایل .lrc هم‌نام کنار آهنگ)" : "Synced Dual-Language Lyrics (.lrc beside track)"
+                        color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 11
+                    }
+
+                    ListView {
+                        anchors.fill: parent; anchors.margins: 12; clip: true; spacing: 10
+                        model: audioState.lyricLines
+                        highlightMoveDuration: 280
+                        preferredHighlightBegin: height * 0.36; preferredHighlightEnd: height * 0.56
+                        highlightRangeMode: ListView.ApplyRange
+                        currentIndex: Math.max(0, audioState.activeLyricIndex)
+                        delegate: Item {
+                            required property var modelData
+                            required property int index
+                            property bool isActive: index === audioState.activeLyricIndex
+                            width: ListView.view.width; height: lCol.implicitHeight + 10
+                            Column {
+                                id: lCol; anchors.centerIn: parent; width: parent.width - 8; spacing: 3
+                                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: modelData.primary; color: isActive ? "#FFFFFF" : Qt.rgba(0.85, 0.89, 0.96, 0.45); font.family: lumina.fontFamily; font.pixelSize: isActive ? 14 : 11; font.weight: isActive ? Font.Bold : Font.Normal }
+                                Text { visible: modelData.translation.length > 0; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: modelData.translation; color: isActive ? lumina.primary : Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.42); font.family: appState.persianFontFamily; font.pixelSize: isActive ? 12 : 10; font.weight: isActive ? Font.DemiBold : Font.Normal }
+                            }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: audioState.seekTo(modelData.timeSec) }
                         }
                     }
                 }
@@ -279,6 +308,6 @@ Window {
         }
 
         LuminaToastBanner { theme: lumina; bottomOffset: 16 }
-        WindowResizeEdges { visible: !win.miniCapsule; targetWindow: win }
+        WindowResizeEdges { visible: win.viewMode === "Pro"; targetWindow: win }
     }
 }

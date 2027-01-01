@@ -64,19 +64,26 @@ Item {
                 id: dragMa
                 anchors.fill: parent
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 drag.target: wHost
                 drag.minimumX: 100
                 drag.maximumX: Math.max(100, root.width - wHost.width - 14)
                 drag.minimumY: 14
                 drag.maximumY: Math.max(14, root.height - wHost.height - 84)
                 property real downX: 0; property real downY: 0
-                onPressed: function(m) { downX = wHost.x; downY = wHost.y; }
-                onReleased: {
+                onPressed: function(m) {
+                    if (m.button === Qt.RightButton) {
+                        root.selectedWidgetId = (root.selectedWidgetId === wHost.wId) ? "" : wHost.wId;
+                        m.accepted = true;
+                        return;
+                    }
+                    downX = wHost.x; downY = wHost.y;
+                }
+                onReleased: function(m) {
+                    if (m.button === Qt.RightButton) return;
                     var moved = Math.abs(wHost.x - downX) > 4 || Math.abs(wHost.y - downY) > 4;
                     if (moved && root.width > 10 && root.height > 10) {
                         dexState.moveDesktopWidget(wHost.wId, wHost.x / root.width, wHost.y / root.height);
-                    } else if (!moved) {
-                        root.selectedWidgetId = (root.selectedWidgetId === wHost.wId) ? "" : wHost.wId;
                     }
                 }
             }
@@ -199,6 +206,52 @@ Item {
                     background: Rectangle { radius: 10; color: Qt.rgba(0, 0, 0, 0.22) }
                     onTextChanged: if (text !== dexState.quickNoteText) dexState.quickNoteText = text
                 }
+            }
+
+            ColumnLayout {
+                visible: wHost.wId === "pomo_widget"
+                anchors.fill: parent; anchors.margins: 12; spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    LuminaIcon { name: "clock"; width: 16; height: 16; color: root.theme.primary }
+                    Text { text: appState.isRtl ? "تایمر تمرکز" : "Pomodoro"; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true }
+                    Text { text: dexState.pomodoroText; color: root.theme.primary; font.family: "Consolas"; font.pixelSize: 18; font.weight: Font.Bold }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: dexState.pomodoroRunning; text: dexState.pomodoroRunning ? (appState.isRtl ? "مکث" : "Pause") : (appState.isRtl ? "شروع" : "Start"); onClicked: dexState.togglePomodoro() }
+                    LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "refresh"; onClicked: dexState.resetPomodoro() }
+                }
+            }
+
+            ColumnLayout {
+                visible: wHost.wId === "quick_toggles"
+                anchors.fill: parent; anchors.margins: 10; spacing: 6
+                GridLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; columns: 2; columnSpacing: 6; rowSpacing: 6
+                    LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: syncState.phoneWifiOn; text: "Wi-Fi"; onClicked: syncState.togglePhoneWifi() }
+                    LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: syncState.phoneDndOn; text: "DND"; onClicked: syncState.togglePhoneDnd() }
+                    LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; active: netState.phonePanelOff; text: appState.isRtl ? "صفحه" : "Screen"; onClicked: dexState.togglePhoneScreenFromDex() }
+                    LuminaButton { Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true; text: appState.isRtl ? "کلیپ" : "Clip"; onClicked: syncState.pullPhoneClipboard() }
+                }
+            }
+
+            ColumnLayout {
+                visible: wHost.wId === "clip_card"
+                anchors.fill: parent; anchors.margins: 12; spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    LuminaIcon { name: "clipPull"; width: 15; height: 15; color: root.theme.primary }
+                    Text { text: appState.isRtl ? "کلیپ‌بورد دوطرفه" : "Clipboard"; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true }
+                }
+                Text { Layout.fillWidth: true; Layout.fillHeight: true; wrapMode: Text.Wrap; elide: Text.ElideRight; text: syncState.clipboardPreview.length > 0 ? syncState.clipboardPreview : (appState.isRtl ? "خالی" : "Empty"); color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10 }
+            }
+
+            ColumnLayout {
+                visible: wHost.wId === "daily_quote"
+                anchors.fill: parent; anchors.margins: 14; spacing: 4
+                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; text: appState.isRtl ? "«شب تاریک و بیم موج و گردابی چنین هایل / کجا دانند حال ما سبکباران ساحل‌ها»" : "“Simplicity is the ultimate sophistication.”"; color: "#F8FAFC"; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: Font.Medium }
+                Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: appState.isRtl ? "— حافظ شیرازی" : "— SyncFrame Focus"; color: root.theme.primary; font.family: root.theme.fontFamily; font.pixelSize: 9; font.weight: Font.Bold }
             }
 
             ColumnLayout {

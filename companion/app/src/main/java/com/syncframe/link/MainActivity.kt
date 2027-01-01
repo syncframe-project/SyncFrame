@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
             var storageOk by remember { mutableStateOf(hasStoragePerm()) }
             var camOk by remember { mutableStateOf(hasCameraPerm()) }
             var dndOk by remember { mutableStateOf(hasDndPerm()) }
+            var activeTab by remember { mutableIntStateOf(0) }
 
             LaunchedEffect(isActivityResumed.value) {
                 while (isActivityResumed.value) {
@@ -170,7 +171,7 @@ class MainActivity : ComponentActivity() {
                                                 .background(pColor.copy(alpha = 0.28f))
                                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("2.2.0", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("1.0.0", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Text(
@@ -211,6 +212,50 @@ class MainActivity : ComponentActivity() {
                                 if (pcOnline) Color(0xFF10B981) else (if (serviceOn) pColor else Color(0xFFEF4444)),
                                 tween(240), label = "dot"
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(cardBg).border(1.dp, pColor.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val tabs = if (isFa) listOf("خانه", "ابزارها", "مجوزها", "تنظیمات") else listOf("Home", "Tools", "Perms", "Settings")
+                                tabs.forEachIndexed { idx, lbl ->
+                                    Box(
+                                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
+                                            .background(if (activeTab == idx) pColor else Color.Transparent)
+                                            .clickable { activeTab = idx }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(lbl, color = Color.White, fontSize = 11.sp, fontWeight = if (activeTab == idx) FontWeight.Bold else FontWeight.Medium)
+                                    }
+                                }
+                            }
+
+                            if (activeTab == 0 || activeTab == 1) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                    JellyActionButton(
+                                        text = if (isFa) "مجیک موس و لیزر" else "Magic Mouse",
+                                        containerColor = pColor, isGlass = isGlass,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { startActivity(Intent(this@MainActivity, MagicInputActivity::class.java)) }
+                                    )
+                                    JellyActionButton(
+                                        text = if (isFa) "اسکن سریع سند" else "Quick Scan",
+                                        containerColor = sColor, isGlass = isGlass,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { startActivity(Intent(this@MainActivity, QuickScanActivity::class.java)) }
+                                    )
+                                }
+                            }
+
+                            if (activeTab == 3) {
+                                GlassOrM3Card(isGlass = isGlass, cardBg = cardBg, radius = cardRadius, primary = pColor, secondary = sColor, highlighted = false) {
+                                    Text(if (isFa) "تنظیمات SyncFrame Link 1.0.0" else "SyncFrame Link 1.0.0 Settings", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (isFa) "رمزنگاری: ECDH-P256 + HKDF-SHA256 + AES-256-GCM
+پورت سرویس: ۵۳۵۶۰ • مجیک موس: UDP ۵۳۵۵۵" else "Encryption: ECDH-P256 + HKDF-SHA256 + AES-256-GCM
+Service Port: 53560 • MagicUDP: 53555", color = Color(0xFFB4BFD4), fontSize = 11.sp)
+                                }
+                            }
+
                             GlassOrM3Card(
                                 isGlass = isGlass, cardBg = cardBg, radius = cardRadius,
                                 primary = pColor, secondary = sColor, highlighted = pcOnline

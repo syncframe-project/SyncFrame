@@ -162,7 +162,7 @@ Window {
                         Rectangle {
                             implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 17; radius: 9
                             color: lumina.primaryContainer; anchors.verticalCenter: parent.verticalCenter
-                            Text { id: vTxt; anchors.centerIn: parent; text: "2.2.0"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
+                            Text { id: vTxt; anchors.centerIn: parent; text: "1.0.0"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
                         }
                     }
 

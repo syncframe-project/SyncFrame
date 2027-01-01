@@ -65,6 +65,19 @@ SyncHubController::SyncHubController(syncframe::transport::ConnectivityControlle
     }
     inspectPcClipboard();
 
+    m_otpClearTimer.setSingleShot(true);
+    m_otpClearTimer.setInterval(60000);
+    connect(&m_otpClearTimer, &QTimer::timeout, this, [this]() {
+        if (!m_appState || !m_appState->otpAutoClear60s()) return;
+        if (auto* cb = QGuiApplication::clipboard()) {
+            if (!m_detectedOtp.isEmpty() && cb->text() == m_detectedOtp) {
+                cb->clear();
+                emit toastRequested(QStringLiteral("Sensitive OTP auto-cleared from clipboard (60s guard)"));
+            }
+        }
+        m_detectedOtp.clear();
+        emit otpChanged();
+    });
     m_clipSyncTimer.setInterval(1800);
     connect(&m_clipSyncTimer, &QTimer::timeout, this, [this]() {
         if (!m_appState || !m_appState->autoSyncClipboard()) return;
@@ -766,6 +779,7 @@ void SyncHubController::pullLatestScreenshot() {
 }
 
 void SyncHubController::copyDetectedOtp() {
+    if (m_appState && m_appState->otpAutoClear60s()) m_otpClearTimer.start();
     if (m_detectedOtp.isEmpty()) return;
     if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(m_detectedOtp);
     emit toastRequested(QStringLiteral("Copied OTP %1!").arg(m_detectedOtp));
@@ -778,6 +792,27 @@ void SyncHubController::clearSensitiveClipboardNow() {
     emit toastRequested(QStringLiteral("Clipboard cleared securely"));
 }
 
+void SyncHubController::dismissPhoneNotification(const QString& notifKey) {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty() || notifKey.isEmpty()) return;
+    std::thread([this, ip, notifKey]() {
+        QJsonObject o; QString e;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("DISMISS_NOTIF ") + notifKey, o, e, 1800)) {
+            QMetaObject::invokeMethod(this, &SyncHubController::refreshNotifications, Qt::QueuedConnection);
+        }
+    }).detach();
+}
+void SyncHubController::replyPhoneNotification(const QString& notifKey, const QString& replyText) {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty() || notifKey.isEmpty() || replyText.trimmed().isEmpty()) return;
+    QString b64 = QString::fromLatin1(replyText.toUtf8().toBase64());
+    std::thread([this, ip, notifKey, b64]() {
+        QJsonObject o; QString e;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("REPLY_NOTIF ") + notifKey + QStringLiteral(" ") + b64, o, e, 2200)) {
+            QMetaObject::invokeMethod(this, [this]() { emit toastRequested(QStringLiteral("Reply sent to phone!")); refreshNotifications(); }, Qt::QueuedConnection);
+        }
+    }).detach();
+}
 void SyncHubController::refreshNotifications() {
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
@@ -794,12 +829,16 @@ void SyncHubController::refreshNotifications() {
                 ok = true;
                 for (const QJsonValue& v : obj.value(QStringLiteral("items")).toArray()) {
                     QJsonObject o = v.toObject();
+                    QString key   = o.value(QStringLiteral("key")).toString();
                     QString title = o.value(QStringLiteral("title")).toString();
-                    QString text = o.value(QStringLiteral("text")).toString();
-                    QString pkg = o.value(QStringLiteral("pkg")).toString();
+                    QString text  = o.value(QStringLiteral("text")).toString();
+                    QString pkg   = o.value(QStringLiteral("pkg")).toString();
+                    bool canReply = o.value(QStringLiteral("canReply")).toBool(false);
                     auto otp = ContinuityEngines::detectOtp((title + " " + text).toStdString());
                     QString otpStr = otp.found ? QString::fromStdString(otp.code) : QString();
                     QVariantMap m;
+                    m.insert(QStringLiteral("key"), key);
+                    m.insert(QStringLiteral("canReply"), canReply);
                     m.insert(QStringLiteral("pkg"), pkg);
                     m.insert(QStringLiteral("title"), title);
                     m.insert(QStringLiteral("text"), text);
@@ -828,6 +867,25 @@ void SyncHubController::refreshNotifications() {
         }
 
         QMetaObject::invokeMethod(this, [this, list, latestOtp, latestOtpSrc]() {
+            if (m_appState && m_appState->forwardNotifsToWindows()) {
+                bool firstBoot = m_seenNotifKeys.isEmpty();
+                int pushed = 0;
+                for (const QVariant& item : list) {
+                    auto nm = item.toMap();
+                    QString k = nm.value(QStringLiteral("key")).toString();
+                    if (k.isEmpty()) k = nm.value(QStringLiteral("title")).toString() + nm.value(QStringLiteral("text")).toString();
+                    if (!m_seenNotifKeys.contains(k)) {
+                        m_seenNotifKeys.append(k);
+                        if (m_seenNotifKeys.size() > 120) m_seenNotifKeys.removeFirst();
+                        if (!firstBoot && pushed < 2) {
+                            QString nt = nm.value(QStringLiteral("title")).toString();
+                            QString nb = nm.value(QStringLiteral("text")).toString();
+                            m_appState->notifyDesktop(nt.isEmpty() ? QStringLiteral("Phone Notification") : nt, nb.left(180));
+                            ++pushed;
+                        }
+                    }
+                }
+            }
             m_notifications = list;
             emit notificationsChanged();
             if (!latestOtp.isEmpty()) {

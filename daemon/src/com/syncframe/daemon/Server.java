@@ -17,7 +17,7 @@ import java.util.concurrent.Executors;
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.2.0-phase6";
+    public static final String DAEMON_VERSION = "1.0.0";
 
     private static volatile boolean running = true;
     private static final Object INPUT_LOCK = new Object();
@@ -41,10 +41,8 @@ public final class Server {
     }
 
     private static boolean runSimpleCmd(String... args) {
-        try {
-            java.lang.Process p = new ProcessBuilder(args).start();
-            return p.waitFor() == 0;
-        } catch (Throwable t) { return false; }
+        try { return new ProcessBuilder(args).start().waitFor() == 0; }
+        catch (Throwable t) { return false; }
     }
 
     private static String escapeJson(String s) {
@@ -56,7 +54,9 @@ public final class Server {
             LocalSocket client,
             DisplayPowerService powerService,
             PersianInputInjector inputInjector,
+            VirtualDisplayManager vdm,
             ScreenStreamer streamer,
+            UhidKeyboard uhidKb,
             EncoderProfiles.CodecCaps caps) {
         try (LocalSocket sock = client;
              BufferedReader reader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8), 8192);
@@ -79,7 +79,8 @@ public final class Server {
                             ",\"encoder\":\"" + escapeJson(caps.hwEncoderName) +
                             "\",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
                             "\",\"captureErr\":\"" + escapeJson(streamer.getLastCaptureError()) +
-                            "\",\"screenW\":" + streamer.getScreenWidth() +
+                            "\",\"dexDisplayId\":" + vdm.getDisplayId() +
+                            ",\"screenW\":" + streamer.getScreenWidth() +
                             ",\"screenH\":" + streamer.getScreenHeight() +
                             ",\"panelOff\":" + powerService.isPanelOff() + "}";
                 } else if ("PING".equals(cmd)) {
@@ -89,6 +90,21 @@ public final class Server {
                             ",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
                             "\",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
                             "\",\"power\":" + readBatteryTelemetry() + "}";
+                } else if ("UHID_ON".equals(cmd)) {
+                    reply = "{\"ok\":" + uhidKb.open() + "}";
+                } else if ("UHID_OFF".equals(cmd)) {
+                    uhidKb.close();
+                    reply = "{\"ok\":true}";
+                } else if (cmd.startsWith("UHID_KEY ")) {
+                    String[] parts = cmd.substring(9).trim().split("\\s+");
+                    boolean ok = false;
+                    if (parts.length >= 2) {
+                        int modMask = Integer.parseInt(parts[0]);
+                        int hidUsage = Integer.parseInt(parts[1]);
+                        if (!uhidKb.isReady()) uhidKb.open();
+                        synchronized (INPUT_LOCK) { ok = uhidKb.tapHidKey(modMask, hidUsage); }
+                    }
+                    reply = "{\"ok\":" + ok + "}";
                 } else if ("CLIP_GET_B64".equals(cmd)) {
                     String txt;
                     synchronized (INPUT_LOCK) { txt = inputInjector.getAndroidClipboard(); }
@@ -104,7 +120,10 @@ public final class Server {
                     byte[] raw = Base64.decode(cmd.substring(16).trim(), Base64.DEFAULT);
                     String payload = new String(raw, StandardCharsets.UTF_8);
                     boolean injected;
-                    synchronized (INPUT_LOCK) { injected = inputInjector.injectUnicodeText(payload); }
+                    synchronized (INPUT_LOCK) {
+                        inputInjector.setTargetDisplayId(vdm.isActive() ? vdm.getDisplayId() : 0);
+                        injected = inputInjector.injectUnicodeText(payload);
+                    }
                     reply = "{\"ok\":" + injected + ",\"chars\":" + payload.length() + "}";
                 } else if (cmd.startsWith("INJECT_KEY_META ")) {
                     String[] parts = cmd.substring(16).trim().split("\\s+");
@@ -112,18 +131,27 @@ public final class Server {
                     if (parts.length >= 2) {
                         int kc = Integer.parseInt(parts[0]);
                         int meta = Integer.parseInt(parts[1]);
-                        synchronized (INPUT_LOCK) { injected = inputInjector.injectKeyCodeWithMeta(kc, meta); }
+                        synchronized (INPUT_LOCK) {
+                            inputInjector.setTargetDisplayId(vdm.isActive() ? vdm.getDisplayId() : 0);
+                            injected = inputInjector.injectKeyCodeWithMeta(kc, meta);
+                        }
                     }
                     reply = "{\"ok\":" + injected + "}";
                 } else if (cmd.startsWith("INJECT_TEXT ")) {
                     String payload = cmd.substring(12);
                     boolean injected;
-                    synchronized (INPUT_LOCK) { injected = inputInjector.injectUnicodeText(payload); }
+                    synchronized (INPUT_LOCK) {
+                        inputInjector.setTargetDisplayId(vdm.isActive() ? vdm.getDisplayId() : 0);
+                        injected = inputInjector.injectUnicodeText(payload);
+                    }
                     reply = "{\"ok\":" + injected + ",\"chars\":" + payload.length() + "}";
                 } else if (cmd.startsWith("INJECT_KEY ")) {
                     int kc = Integer.parseInt(cmd.substring(11).trim());
                     boolean injected;
-                    synchronized (INPUT_LOCK) { injected = inputInjector.injectKeyCode(kc); }
+                    synchronized (INPUT_LOCK) {
+                        inputInjector.setTargetDisplayId(vdm.isActive() ? vdm.getDisplayId() : 0);
+                        injected = inputInjector.injectKeyCode(kc);
+                    }
                     reply = "{\"ok\":" + injected + ",\"keyCode\":" + kc + "}";
                 } else if (cmd.startsWith("INJECT_TOUCH ")) {
                     String[] parts = cmd.substring(13).trim().split("\\s+");
@@ -132,8 +160,15 @@ public final class Server {
                         int act = Integer.parseInt(parts[0]);
                         float nx = Float.parseFloat(parts[1]);
                         float ny = Float.parseFloat(parts[2]);
+                        boolean dexTarget = (parts.length >= 4 && "dex".equals(parts[3])) && vdm.isActive();
                         synchronized (INPUT_LOCK) {
-                            injected = inputInjector.injectTouch(act, nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight());
+                            if (dexTarget) {
+                                inputInjector.setTargetDisplayId(vdm.getDisplayId());
+                                injected = inputInjector.injectTouch(act, nx * vdm.getWidth(), ny * vdm.getHeight());
+                            } else {
+                                inputInjector.setTargetDisplayId(0);
+                                injected = inputInjector.injectTouch(act, nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight());
+                            }
                         }
                     }
                     reply = "{\"ok\":" + injected + "}";
@@ -144,8 +179,15 @@ public final class Server {
                         float nx = Float.parseFloat(parts[0]);
                         float ny = Float.parseFloat(parts[1]);
                         float dy = Float.parseFloat(parts[2]);
+                        boolean dexTarget = (parts.length >= 4 && "dex".equals(parts[3])) && vdm.isActive();
                         synchronized (INPUT_LOCK) {
-                            injected = inputInjector.injectScroll(nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight(), dy);
+                            if (dexTarget) {
+                                inputInjector.setTargetDisplayId(vdm.getDisplayId());
+                                injected = inputInjector.injectScroll(nx * vdm.getWidth(), ny * vdm.getHeight(), dy);
+                            } else {
+                                inputInjector.setTargetDisplayId(0);
+                                injected = inputInjector.injectScroll(nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight(), dy);
+                            }
                         }
                     }
                     reply = "{\"ok\":" + injected + "}";
@@ -155,6 +197,39 @@ public final class Server {
                 } else if ("SCREEN_ON".equals(cmd)) {
                     boolean ok = powerService.setDisplayPowerMode(true);
                     reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
+                } else if ("STAY_AWAKE_ON".equals(cmd)) {
+                    powerService.enableStayAwakeOnly();
+                    reply = "{\"ok\":true}";
+                } else if ("STAY_AWAKE_PULSE".equals(cmd)) {
+                    powerService.pulseUserActivity();
+                    reply = "{\"ok\":true}";
+                } else if (cmd.startsWith("DEX_DISPLAY_RESIZE ")) {
+                    String[] parts = cmd.substring(19).trim().split("\\s+");
+                    boolean ok = false;
+                    if (parts.length >= 3) {
+                        int dw = Integer.parseInt(parts[0]);
+                        int dh = Integer.parseInt(parts[1]);
+                        int ddpi = Integer.parseInt(parts[2]);
+                        streamer.setDexWindowProfile(dw, dh, ddpi);
+                        if (vdm.isActive()) vdm.resize(dw, dh, ddpi, caps.isMediaTek);
+                        ok = true;
+                    }
+                    reply = "{\"ok\":" + ok + ",\"dexDisplayId\":" + vdm.getDisplayId() + "}";
+                } else if ("DEX_DISPLAY_CLEAR".equals(cmd)) {
+                    streamer.clearDexWindowProfile();
+                    vdm.destroy();
+                    reply = "{\"ok\":true}";
+                } else if (cmd.startsWith("LAUNCH_APP ")) {
+                    String pkg = cmd.substring(11).trim();
+                    for (int w = 0; w < 15 && !vdm.isActive(); ++w) {
+                        try { Thread.sleep(100L); } catch (InterruptedException ignored) { break; }
+                    }
+                    boolean ok = vdm.isActive() && vdm.launchPackageOnVirtualDisplay(pkg);
+                    reply = "{\"ok\":" + ok + ",\"displayId\":" + vdm.getDisplayId() + ",\"err\":\"" + escapeJson(vdm.getLastError()) + "\"}";
+                } else if (cmd.startsWith("STOP_APP ")) {
+                    String pkg = cmd.substring(9).trim();
+                    VirtualDisplayManager.cleanupPackageFromRecents(pkg);
+                    reply = "{\"ok\":true}";
                 } else if (cmd.startsWith("QUICK_BRIGHTNESS ")) {
                     int val = Math.max(10, Math.min(255, Integer.parseInt(cmd.substring(17).trim())));
                     runSimpleCmd("settings", "put", "system", "screen_brightness_mode", "0");
@@ -168,43 +243,15 @@ public final class Server {
                     boolean on = "1".equals(cmd.substring(10).trim());
                     boolean ok = runSimpleCmd("cmd", "notification", "set_dnd", on ? "priority" : "off");
                     reply = "{\"ok\":" + ok + ",\"dnd\":" + on + "}";
-                } else if ("STAY_AWAKE_ON".equals(cmd)) {
-                    powerService.enableStayAwakeAndHideSoftIme();
-                    reply = "{\"ok\":true,\"stayAwake\":true}";
-                } else if ("STAY_AWAKE_PULSE".equals(cmd)) {
-                    powerService.pulseUserActivity();
-                    reply = "{\"ok\":true}";
-                } else if (cmd.startsWith("DEX_DISPLAY_RESIZE ")) {
-                    String[] parts = cmd.substring(19).trim().split("\\s+");
-                    boolean ok = false;
-                    if (parts.length >= 3) {
-                        int dw = Integer.parseInt(parts[0]);
-                        int dh = Integer.parseInt(parts[1]);
-                        int ddpi = Integer.parseInt(parts[2]);
-                        streamer.setDexWindowProfile(dw, dh, ddpi);
-                        runSimpleCmd("wm", "size", dw + "x" + dh);
-                        runSimpleCmd("wm", "density", String.valueOf(ddpi));
-                        ok = true;
-                    }
-                    reply = "{\"ok\":" + ok + "}";
-                } else if ("DEX_DISPLAY_CLEAR".equals(cmd)) {
-                    streamer.clearDexWindowProfile();
-                    runSimpleCmd("wm", "size", "reset");
-                    runSimpleCmd("wm", "density", "reset");
-                    reply = "{\"ok\":true}";
-                } else if (cmd.startsWith("LAUNCH_APP ")) {
-                    String pkg = cmd.substring(11).trim();
-                    boolean ok = runSimpleCmd("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1");
-                    reply = "{\"ok\":" + ok + ",\"pkg\":\"" + escapeJson(pkg) + "\"}";
-                } else if (cmd.startsWith("STOP_APP ")) {
-                    String pkg = cmd.substring(9).trim();
-                    boolean ok = runSimpleCmd("am", "force-stop", pkg);
-                    reply = "{\"ok\":" + ok + "}";
                 } else if ("RESTORE_STATE".equals(cmd)) {
+                    uhidKb.close();
+                    vdm.destroy();
                     powerService.restoreAll();
                     reply = "{\"ok\":true,\"restored\":true}";
                 } else if ("SHUTDOWN".equals(cmd)) {
                     running = false;
+                    uhidKb.close();
+                    vdm.destroy();
                     streamer.stopServer();
                     reply = "{\"ok\":true,\"bye\":true}";
                 } else {
@@ -226,24 +273,27 @@ public final class Server {
         final PersianInputInjector inputInjector = new PersianInputInjector();
         final VirtualDisplayManager vdm = new VirtualDisplayManager();
         final ScreenStreamer streamer = new ScreenStreamer();
+        final AudioStreamer audioStreamer = new AudioStreamer();
         final UhidKeyboard uhidKb = new UhidKeyboard();
-        uhidKb.open();
         final EncoderProfiles.CodecCaps caps = EncoderProfiles.probeHardwareEncoders();
         final ExecutorService clientPool = Executors.newCachedThreadPool();
 
         powerService.captureSnapshot();
         streamer.probePhysicalSize();
+        streamer.attachDexVirtualDisplayManager(vdm);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             running = false;
             uhidKb.close();
+            audioStreamer.stopServer();
             streamer.stopServer();
             clientPool.shutdownNow();
             vdm.destroy();
             powerService.restoreAll();
         }));
 
-        streamer.startServer(1440, 10_000_000, 60, caps);
+        streamer.startServer(1440, 12_000_000, 60, caps);
+        audioStreamer.startServer();
 
         try (LocalServerSocket serverSocket = new LocalServerSocket(SOCKET_NAME)) {
             System.out.println("SYNCFRAME_DAEMON_READY v=" + DAEMON_VERSION +
@@ -253,17 +303,15 @@ public final class Server {
 
             while (running) {
                 LocalSocket client = serverSocket.accept();
-                if (!running) {
-                    try { client.close(); } catch (Throwable ignored) {}
-                    break;
-                }
-                clientPool.execute(() -> handleClient(client, powerService, inputInjector, streamer, caps));
+                if (!running) { try { client.close(); } catch (Throwable ignored) {} break; }
+                clientPool.execute(() -> handleClient(client, powerService, inputInjector, vdm, streamer, uhidKb, caps));
             }
         } catch (Throwable fatal) {
             System.err.println("SYNCFRAME_DAEMON_FATAL: " + fatal.getMessage());
         } finally {
             running = false;
             uhidKb.close();
+            audioStreamer.stopServer();
             streamer.stopServer();
             clientPool.shutdownNow();
             vdm.destroy();

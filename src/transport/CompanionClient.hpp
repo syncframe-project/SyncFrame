@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include "../security/SecureChannel.hpp"
 #include <QString>
 #include <atomic>
 #include <cstdint>
@@ -16,6 +17,13 @@ public:
 
     static bool requestJson(const QString& host, const QString& commandLine,
                             QJsonObject& outJson, QString& outError, int timeoutMs = 2500);
+
+    static bool establishE2E(const QString& host, syncframe::security::SecureChannel& channel,
+                             QString& outSas, QString& outError, int timeoutMs = 2500);
+
+    static bool requestJsonE2E(const QString& host, syncframe::security::SecureChannel& channel,
+                               const QString& commandLine, QJsonObject& outJson, QString& outError, int timeoutMs = 2500);
+    static void registerGlobalE2EChannel(const QString& host, syncframe::security::SecureChannel* channel);
 
     static bool pullBinaryToFile(const QString& host, const QString& commandLine,
                                  const QString& localDestDir, QString& outSavedPath,
@@ -33,7 +41,7 @@ public:
                                QString& outError);
 
     static bool streamWebcamSfv3(const QString& host,
-                                 bool frontLens, int width, int height, bool torch,
+                                 bool frontLens, int width, int height, int fps, bool torch,
                                  const std::atomic<bool>& stopFlag,
                                  const std::function<void(const uint8_t*, size_t)>& onBytes,
                                  QString& outError);

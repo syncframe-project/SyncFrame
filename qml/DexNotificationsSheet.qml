@@ -6,49 +6,80 @@ LuminaMorphSheet {
     id: root
     signal closeRequested()
 
-    targetWidth: 380
+    targetWidth: 386
     targetHeight: 430
 
     onOpenChanged: { if (open) syncState.refreshNotifications(); }
 
     ColumnLayout {
-        anchors.fill: parent; spacing: 10
+        anchors.fill: parent; spacing: 8
 
         RowLayout {
-            Layout.fillWidth: true; spacing: 8
+            Layout.fillWidth: true; spacing: 6
             LuminaIcon { name: "bell"; width: 16; height: 16; color: root.theme.primary }
-            Text { text: appState.isRtl ? ("اعلان‌های گوشی (" + syncState.notifications.length + ")") : ("Notifications (" + syncState.notifications.length + ")"); color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 13; font.weight: Font.Bold; Layout.fillWidth: true }
+            Text { text: appState.isRtl ? "اعلان‌های گوشی و ویندوز" : "Phone & Windows Notifications"; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 13; font.weight: Font.Bold; Layout.fillWidth: true }
+            LuminaButton { theme: root.theme; motion: root.motion; compact: true; active: appState.forwardNotifsToWindows; text: appState.isRtl ? "ویندوز" : "Win"; tipText: appState.isRtl ? "ارسال خودکار به Notification Center ویندوز" : "Forward to Windows Notification Center"; onClicked: appState.forwardNotifsToWindows = !appState.forwardNotifsToWindows }
             LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "refresh"; onClicked: syncState.refreshNotifications() }
             LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: root.closeRequested() }
         }
 
         Rectangle {
             visible: syncState.detectedOtp.length > 0
-            Layout.fillWidth: true; Layout.preferredHeight: 36; radius: 11
-            color: Qt.rgba(0.06, 0.72, 0.50, 0.24); border.width: 1; border.color: "#10B981"
+            Layout.fillWidth: true; Layout.preferredHeight: 38; radius: 12
+            color: Qt.rgba(0.06, 0.72, 0.50, 0.22); border.width: 1; border.color: "#10B981"
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6
-                Text { LayoutMirroring.enabled: false; text: "OTP: " + syncState.detectedOtp; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true }
-                LuminaButton { theme: root.theme; motion: root.motion; compact: true; active: true; text: appState.isRtl ? "کپی" : "Copy"; onClicked: syncState.copyDetectedOtp() }
+                Text { text: "OTP: " + syncState.detectedOtp; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true }
+                LuminaButton { theme: root.theme; motion: root.motion; compact: true; active: true; text: appState.isRtl ? "کپی (۶۰s)" : "Copy (60s)"; onClicked: syncState.copyDetectedOtp() }
             }
         }
 
-        ListView {
-            Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            model: syncState.notifications
-            delegate: Rectangle {
-                required property var modelData
-                width: ListView.view.width; height: 54; radius: 12
-                color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: modelData.otp.length > 0 ? "#10B981" : Qt.rgba(1, 1, 1, 0.08)
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 8; spacing: 2
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: modelData.title.length > 0 ? modelData.title : modelData.pkg; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
-                        Text { visible: modelData.otp.length > 0; text: modelData.otp; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold }
+        Item {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            Text {
+                anchors.centerIn: parent; visible: syncState.notifications.length === 0
+                text: appState.isRtl ? "اعلان جدیدی روی گوشی وجود ندارد" : "No active phone notifications"
+                color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 11
+            }
+            ListView {
+                anchors.fill: parent; clip: true; spacing: 6
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                model: syncState.notifications
+                delegate: Rectangle {
+                    required property var modelData
+                    width: ListView.view.width
+                    height: nCol.implicitHeight + 16; radius: 12
+                    color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+
+                    ColumnLayout {
+                        id: nCol; anchors.fill: parent; anchors.margins: 8; spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            Text { text: modelData.title; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
+                            LuminaButton {
+                                visible: modelData.key !== undefined && modelData.key.length > 0
+                                theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "close"
+                                tipText: appState.isRtl ? "پاک کردن دوطرفه از گوشی" : "Dismiss on Phone"
+                                onClicked: syncState.dismissPhoneNotification(modelData.key)
+                            }
+                        }
+                        Text { text: modelData.text; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        RowLayout {
+                            visible: modelData.canReply === true && modelData.key !== undefined && modelData.key.length > 0
+                            Layout.fillWidth: true; spacing: 6
+                            Rectangle {
+                                Layout.fillWidth: true; Layout.preferredHeight: 28; radius: 8; color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+                                TextField {
+                                    id: repBox; anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                                    placeholderText: appState.isRtl ? "پاسخ سریع..." : "Quick reply..."
+                                    color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: root.theme.fontFamily; font.pixelSize: 10
+                                    background: Rectangle { color: "transparent" }
+                                    onAccepted: { syncState.replyPhoneNotification(modelData.key, text); text = ""; }
+                                }
+                            }
+                            LuminaButton { theme: root.theme; motion: root.motion; compact: true; active: true; text: appState.isRtl ? "ارسال" : "Send"; onClicked: { syncState.replyPhoneNotification(modelData.key, repBox.text); repBox.text = ""; } }
+                        }
                     }
-                    Text { text: modelData.text; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 10; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
             }
         }

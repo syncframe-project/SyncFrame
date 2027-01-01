@@ -39,6 +39,7 @@ class ConnectivityController : public QObject {
     Q_PROPERTY(QString adbKeyFingerprint READ adbKeyFingerprint NOTIFY securityChanged)
     Q_PROPERTY(QString e2eSasCode READ e2eSasCode NOTIFY securityChanged)
     Q_PROPERTY(bool e2eVerified READ e2eVerified NOTIFY securityChanged)
+    Q_PROPERTY(bool e2eChannelActive READ e2eChannelActive NOTIFY securityChanged)
 
     Q_PROPERTY(QString qrCodePayload READ qrCodePayload NOTIFY qrChanged)
     Q_PROPERTY(QString qrPairingCode READ qrPairingCode NOTIFY qrChanged)
@@ -90,6 +91,7 @@ public:
     QString adbKeyFingerprint() const { return QString::fromStdString(m_crypto.keyFingerprint()); }
     QString e2eSasCode() const { return m_e2eSasCode; }
     bool e2eVerified() const { return m_e2eVerified; }
+    bool e2eChannelActive() const { return m_e2eChannel.isEstablished(); }
 
     QString qrCodePayload() const { return m_qrPayload; }
     QString qrPairingCode() const { return m_qrPin; }
@@ -129,6 +131,7 @@ public:
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
     Q_INVOKABLE void probeCompanionApp();
+    Q_INVOKABLE void wakeCompanionService();
     Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language, double blurLevel);
     Q_INVOKABLE void notifyCompanionShutdown();
     Q_INVOKABLE void tryAutoConnectLastDevice();
@@ -157,6 +160,13 @@ public:
                             const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
                             const std::function<bool(std::string&)>& popControlCmd,
                             std::string& outError);
+    bool runDexVideoLoop(const std::atomic<bool>& stopFlag,
+                         const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                         const std::function<bool(std::string&)>& popControlCmd,
+                         std::string& outError);
+    bool runLivePhoneAudioLoop(const std::atomic<bool>& stopFlag,
+                               const std::function<void(const uint8_t*, size_t)>& onAudioBytes,
+                               std::string& outError);
 
     QString resolveDaemonDexPath() const;
     QString resolveCompanionApkPath() const;
@@ -196,6 +206,7 @@ private:
     QString m_statusMessage = QStringLiteral("Ready (Zero adb.exe Native Core)");
     QString m_detectedWifiIp;
     QString m_e2eSasCode = QStringLiteral("--- ---");
+    syncframe::security::SecureChannel m_e2eChannel;
     bool m_e2eVerified = false;
 
     QString m_qrPayload;

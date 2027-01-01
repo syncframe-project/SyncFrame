@@ -48,6 +48,7 @@ class DexController : public QObject {
     Q_PROPERTY(int widgetPreviewRevision READ widgetPreviewRevision NOTIFY widgetPreviewsChanged)
     Q_PROPERTY(QString pomodoroText READ pomodoroText NOTIFY pomodoroChanged)
     Q_PROPERTY(bool pomodoroRunning READ pomodoroRunning NOTIFY pomodoroChanged)
+    Q_PROPERTY(bool privacyShieldActive READ privacyShieldActive WRITE setPrivacyShieldActive NOTIFY windowsChanged)
 
 public:
     explicit DexController(syncframe::transport::ConnectivityController* netCtrl,
@@ -87,6 +88,8 @@ public:
     int widgetPreviewRevision() const { return m_wPrevRev; }
     QString pomodoroText() const;
     bool pomodoroRunning() const { return m_pomoRunning; }
+    bool privacyShieldActive() const { return m_privacyShield; }
+    void setPrivacyShieldActive(bool v) { if (m_privacyShield != v) { m_privacyShield = v; emit windowsChanged(); } }
     void detachImageProvider() { m_imgProv = nullptr; }
 
     Q_INVOKABLE void enterDexSession();
@@ -109,6 +112,7 @@ public:
     Q_INVOKABLE void resizeDexAppDisplay(int widthPx, int heightPx);
     Q_INVOKABLE void togglePomodoro();
     Q_INVOKABLE void resetPomodoro();
+    Q_INVOKABLE void dialPhoneNumber(const QString& number);
     Q_INVOKABLE void togglePhoneScreenFromDex();
 
 signals:
@@ -159,6 +163,7 @@ private:
     int m_wPrevRev = 1;
     int m_pomoRemainSec = 25 * 60;
     bool m_pomoRunning = false;
+    bool m_privacyShield = false;
 };
 
 } // namespace syncframe::dex

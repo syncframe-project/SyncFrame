@@ -232,6 +232,11 @@ Window {
                             Layout.fillWidth: true; spacing: 8
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoScreenOffOnMirror; text: appState.isRtl ? "خاموشی خودکار صفحه در آینه" : "Auto Screen-Off (Mirror)"; onClicked: appState.autoScreenOffOnMirror = !appState.autoScreenOffOnMirror }
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoSyncClipboard; text: appState.isRtl ? "سینک خودکار کلیپ‌بورد" : "Auto Clipboard Sync"; onClicked: appState.autoSyncClipboard = !appState.autoSyncClipboard }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.forwardNotifsToWindows; text: appState.isRtl ? "ارسال اعلان گوشی به ویندوز" : "Forward Notifs to Windows"; onClicked: appState.forwardNotifsToWindows = !appState.forwardNotifsToWindows }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.sensitiveClipboardGuard; text: appState.isRtl ? "محافظ کلیپ‌بورد حساس + پاک‌سازی OTP (۶۰s)" : "Sensitive Clip + 60s OTP Clear"; onClicked: { appState.sensitiveClipboardGuard = !appState.sensitiveClipboardGuard; appState.otpAutoClear60s = appState.sensitiveClipboardGuard; } }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.preferH265; text: appState.preferH265 ? (appState.isRtl ? "کدک سخت‌افزاری: H.265" : "Codec: H.265 HEVC") : "Codec: H.264 AVC"; onClicked: appState.preferH265 = !appState.preferH265 }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.magicInputEnabled; text: appState.isRtl ? "مجیک موس و اسلاید (UDP 53555)" : "Magic Mouse & Slides (UDP)"; onClicked: appState.magicInputEnabled = !appState.magicInputEnabled }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.isJalaliCalendar; text: appState.isJalaliCalendar ? (appState.isRtl ? "تقویم تسکبار: شمسی" : "Taskbar: Jalali") : (appState.isRtl ? "تقویم تسکبار: میلادی" : "Taskbar: Gregorian"); onClicked: appState.dexCalendarMode = appState.isJalaliCalendar ? "Gregorian" : "Jalali" }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
@@ -429,7 +434,7 @@ Window {
                             ColumnLayout {
                                 id: dBox; anchors.fill: parent; anchors.margins: 10; spacing: 4
                                 LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
-                                Text { text: "SyncFrame 2.2.0 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                                Text { text: "SyncFrame 1.0.0 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
                                 Text { text: "GPU Backend : " + appState.rhiBackend + " | Mode: " + appState.graphicsMode + " | " + appState.fps + " FPS"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Process RAM : " + appState.ramUsageMb.toFixed(1) + " MB (Lazy DeX Assets)"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Phone       : " + netState.deviceModel + " | " + netState.deviceAndroid + " | " + netState.deviceSoc; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }
@@ -454,7 +459,8 @@ Window {
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: "Daemon HELLO"; onClicked: netState.testDaemonPing() }
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: "App Probe"; onClicked: netState.probeCompanionApp() }
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "پاک کردن" : "Clear"; onClicked: netState.clearDiagLog() }
-                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "کپی گزارش" : "Copy Diag"; onClicked: netState.copyMaskedDiagnostics() }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "گزارش امن" : "Bug Report"; onClicked: releaseState.exportMaskedBugReport(netState.fullDiagnosticsText) }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; text: appState.isRtl ? "آپدیت" : "Updates"; onClicked: { releaseState.checkForUpdates(); if (releaseState.updateAvailable) releaseState.openLatestReleasePage(); } }
                         }
                         Rectangle {
                             Layout.fillWidth: true; Layout.preferredHeight: 175

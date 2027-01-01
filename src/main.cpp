@@ -11,6 +11,7 @@
 #include "sync/SyncHubController.hpp"
 #include "audio/AudioStudioController.hpp"
 #include "dex/DexController.hpp"
+#include "system/ReleaseServices.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -106,7 +107,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame2"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.2.0"));
+    app.setApplicationVersion(QStringLiteral("1.0.0"));
     app.setQuitOnLastWindowClosed(false);
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {
@@ -168,6 +169,7 @@ int main(int argc, char* argv[]) {
     }
     syncframe::dex::DexController dexState(&netState, &mirrorState, &appState, imgProv, dataDir);
     syncframe::audio::AudioStudioController audioState(&netState, &appState, imgProv);
+    syncframe::system::ReleaseServices releaseState(dataDir);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &netState, &syncframe::transport::ConnectivityController::notifyCompanionShutdown);
 
     QObject::connect(&netState, &syncframe::transport::ConnectivityController::toastRequested, &appState, &syncframe::core::AppState::showToast);
@@ -176,6 +178,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&syncState, &syncframe::sync::SyncHubController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&dexState, &syncframe::dex::DexController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&audioState, &syncframe::audio::AudioStudioController::toastRequested, &appState, &syncframe::core::AppState::showToast);
+    QObject::connect(&releaseState, &syncframe::system::ReleaseServices::toastRequested, &appState, &syncframe::core::AppState::showToast);
 
     if (smokeTest) {
         QString jarPath = netState.resolveDaemonDexPath();
@@ -208,6 +211,7 @@ int main(int argc, char* argv[]) {
         engine.rootContext()->setContextProperty(QStringLiteral("syncState"), &syncState);
         engine.rootContext()->setContextProperty(QStringLiteral("dexState"), &dexState);
         engine.rootContext()->setContextProperty(QStringLiteral("audioState"), &audioState);
+        engine.rootContext()->setContextProperty(QStringLiteral("releaseState"), &releaseState);
 
         QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [&]() {
             reportFatalStartup(logPath, QStringLiteral("SyncFrame 2.0 Startup Error"),

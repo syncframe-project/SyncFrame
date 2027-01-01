@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Mp4VideoRecorder.hpp"
 #include "VideoDecoder.hpp"
 #include "VideoStreamFraming.hpp"
 #include "../input/MagicHomographySolver.hpp"
@@ -30,6 +31,8 @@ class MirrorController : public QObject {
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
     Q_PROPERTY(bool isLandscapeStream READ isLandscapeStream NOTIFY statsChanged)
     Q_PROPERTY(bool persianKeyboardMode READ persianKeyboardMode WRITE setPersianKeyboardMode NOTIFY mirrorChanged)
+    Q_PROPERTY(bool isRecording READ isRecording NOTIFY mirrorChanged)
+    Q_PROPERTY(int dockEdge READ dockEdge NOTIFY mirrorChanged)
 
     Q_PROPERTY(bool magicInputActive READ magicInputActive NOTIFY exclusiveChanged)
     Q_PROPERTY(bool magicCalibrated READ magicCalibrated NOTIFY exclusiveChanged)
@@ -53,6 +56,8 @@ public:
     bool isLandscapeStream() const { return m_videoW > m_videoH; }
     bool persianKeyboardMode() const { return m_persianKbMode; }
     void setPersianKeyboardMode(bool v);
+    bool isRecording() const { return m_recording.load(); }
+    int dockEdge() const { return m_dockEdge; }
 
     bool magicInputActive() const { return m_magicActive; }
     bool magicCalibrated() const { return m_homography.isCalibrated(); }
@@ -72,6 +77,11 @@ public:
     Q_INVOKABLE void handleWheelScroll(double mouseX, double mouseY, double viewW, double viewH, double deltaY);
     Q_INVOKABLE void togglePhonePanelOff();
     Q_INVOKABLE void takeScreenshot();
+    Q_INVOKABLE void expandPhoneNotifications();
+    Q_INVOKABLE void expandPhoneQuickSettings();
+    Q_INVOKABLE void toggleRecording();
+    Q_INVOKABLE void cycleDockEdge();
+    Q_INVOKABLE void setUhidFocus(bool focused);
 
     Q_INVOKABLE void toggleMagicInput();
     Q_INVOKABLE void applyFourPointCalibration(double x0, double y0, double x1, double y1,
@@ -112,6 +122,10 @@ private:
     bool m_localPanelOff = false;
     bool m_autoDimmedPanel = false;
     bool m_persianKbMode = false;
+    std::atomic<bool> m_recording{false};
+    Mp4VideoRecorder m_mp4Recorder;
+    VideoCodecId m_lastCodec = VideoCodecId::Hevc;
+    int m_dockEdge = 0;
 
     QTimer m_keepAwakeTimer;
     QUdpSocket m_magicUdp;

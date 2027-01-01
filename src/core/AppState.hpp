@@ -51,6 +51,16 @@ class AppState : public QObject {
     Q_PROPERTY(QString dexCalendarMode READ dexCalendarMode WRITE setDexCalendarMode NOTIFY devicePrefsChanged)
     Q_PROPERTY(bool isJalaliCalendar READ isJalaliCalendar NOTIFY devicePrefsChanged)
     Q_PROPERTY(QString persianFontFamily READ persianFontFamily CONSTANT)
+    Q_PROPERTY(bool preferH265 READ preferH265 WRITE setPreferH265 NOTIFY devicePrefsChanged)
+    Q_PROPERTY(int dexAppDpi READ dexAppDpi WRITE setDexAppDpi NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool magicInputEnabled READ magicInputEnabled WRITE setMagicInputEnabled NOTIFY devicePrefsChanged)
+    Q_PROPERTY(double magicSensitivity READ magicSensitivity WRITE setMagicSensitivity NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool magicVolSlides READ magicVolSlides WRITE setMagicVolSlides NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool sensitiveClipboardGuard READ sensitiveClipboardGuard WRITE setSensitiveClipboardGuard NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool otpAutoClear60s READ otpAutoClear60s WRITE setOtpAutoClear60s NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool forwardNotifsToWindows READ forwardNotifsToWindows WRITE setForwardNotifsToWindows NOTIFY devicePrefsChanged)
+    Q_PROPERTY(int widgetRefreshSec READ widgetRefreshSec WRITE setWidgetRefreshSec NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool mediaHotkeysEnabled READ mediaHotkeysEnabled WRITE setMediaHotkeysEnabled NOTIFY devicePrefsChanged)
     Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
 
     Q_PROPERTY(double ramUsageMb READ ramUsageMb NOTIFY telemetryChanged)
@@ -115,6 +125,26 @@ public:
     void setDexCalendarMode(const QString& mode);
     QString persianFontFamily() const { return m_persianFontFamily; }
     void setPersianFontFamily(const QString& fam) { if (!fam.isEmpty()) m_persianFontFamily = fam; }
+    bool preferH265() const { return m_preferH265; }
+    void setPreferH265(bool v) { if (m_preferH265 != v) { m_preferH265 = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    int dexAppDpi() const { return m_dexAppDpi; }
+    void setDexAppDpi(int v) { int c = std::clamp(v, 120, 280); if (m_dexAppDpi != c) { m_dexAppDpi = c; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool magicInputEnabled() const { return m_magicInputEnabled; }
+    void setMagicInputEnabled(bool v) { if (m_magicInputEnabled != v) { m_magicInputEnabled = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    double magicSensitivity() const { return m_magicSensitivity; }
+    void setMagicSensitivity(double v) { double c = std::clamp(v, 0.3, 3.0); if (std::abs(m_magicSensitivity - c) > 0.01) { m_magicSensitivity = c; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool magicVolSlides() const { return m_magicVolSlides; }
+    void setMagicVolSlides(bool v) { if (m_magicVolSlides != v) { m_magicVolSlides = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool sensitiveClipboardGuard() const { return m_sensitiveClipGuard; }
+    void setSensitiveClipboardGuard(bool v) { if (m_sensitiveClipGuard != v) { m_sensitiveClipGuard = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool otpAutoClear60s() const { return m_otpAutoClear60s; }
+    void setOtpAutoClear60s(bool v) { if (m_otpAutoClear60s != v) { m_otpAutoClear60s = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool forwardNotifsToWindows() const { return m_forwardNotifsToWin; }
+    void setForwardNotifsToWindows(bool v) { if (m_forwardNotifsToWin != v) { m_forwardNotifsToWin = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    int widgetRefreshSec() const { return m_widgetRefreshSec; }
+    void setWidgetRefreshSec(int v) { int c = std::clamp(v, 3, 60); if (m_widgetRefreshSec != c) { m_widgetRefreshSec = c; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool mediaHotkeysEnabled() const { return m_mediaHotkeys; }
+    void setMediaHotkeysEnabled(bool v) { if (m_mediaHotkeys != v) { m_mediaHotkeys = v; emit devicePrefsChanged(); saveConfigNow(); } }
     QString configFilePath() const { return m_configPath; }
 
     void rememberLastDevice(const QString& ip, int port);
@@ -199,6 +229,10 @@ private:
     bool m_autoSyncClipboard = true;
     QString m_dexCalendarMode = QStringLiteral("Jalali");
     QString m_persianFontFamily = QStringLiteral("Tahoma");
+    bool m_preferH265 = true; int m_dexAppDpi = 160;
+    bool m_magicInputEnabled = true; double m_magicSensitivity = 1.0; bool m_magicVolSlides = true;
+    bool m_sensitiveClipGuard = true; bool m_otpAutoClear60s = true;
+    bool m_forwardNotifsToWin = true; int m_widgetRefreshSec = 10; bool m_mediaHotkeys = true;
 
     double m_ramUsageMb = 0.0;
     int m_fps = 0, m_frameCounter = 0;

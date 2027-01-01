@@ -20,12 +20,15 @@ import java.nio.ByteBuffer;
 public final class ScreenStreamer {
 
     public static final String VIDEO_SOCKET_NAME = "syncframe_video_v2";
+    public static final String DEX_VIDEO_SOCKET_NAME = "syncframe_dex_v2";
     public static final int CODEC_H264 = 1;
     public static final int CODEC_HEVC = 2;
     public static final int CODEC_AV1  = 3;
 
     private volatile boolean streaming = false;
     private Thread acceptThread;
+    private Thread dexAcceptThread;
+    private VirtualDisplayManager dexVdm;
     private int screenWidth = 1080;
     private int screenHeight = 2400;
     private volatile int currentRotation = 0;
@@ -95,7 +98,14 @@ public final class ScreenStreamer {
         probeDisplayRotation();
     }
 
+    public void attachDexVirtualDisplayManager(VirtualDisplayManager vdm) { this.dexVdm = vdm; }
     public synchronized void startServer(final int maxDim, final int bitrateBps, final int fps, final EncoderProfiles.CodecCaps caps) {
+        if (dexAcceptThread == null || !dexAcceptThread.isAlive()) {
+            streaming = true;
+            dexAcceptThread = new Thread(() -> runDexVideoLoop(bitrateBps, fps, caps), "SyncFrameDexVideo");
+            dexAcceptThread.setDaemon(true);
+            dexAcceptThread.start();
+        }
         if (acceptThread != null && acceptThread.isAlive()) return;
         probePhysicalSize();
         streaming = true;
@@ -159,6 +169,10 @@ public final class ScreenStreamer {
             else { activeCodecLabel = "H.264"; }
 
             int res = tryMediaCodecSurfaceStream(dos, mime, codecId, rot, startDexRev, srcW, srcH, encW, encH, bitrateBps, fps);
+            if (res == 0 && streaming) {
+                try { Thread.sleep(220L); } catch (InterruptedException ignored) {}
+                res = tryMediaCodecSurfaceStream(dos, mime, codecId, rot, startDexRev, srcW, srcH, encW, encH, bitrateBps, fps);
+            }
             if (res == 1) continue;
             if (res == 2) return;
 
@@ -349,6 +363,70 @@ public final class ScreenStreamer {
             }
         } catch (Throwable t) { errs.append("DMGInit:").append(DisplayPowerService.describeThrowable(t)).append(";"); }
         return null;
+    }
+
+    private void runDexVideoLoop(int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
+        try (LocalServerSocket server = new LocalServerSocket(DEX_VIDEO_SOCKET_NAME)) {
+            while (streaming) {
+                try (LocalSocket client = server.accept()) {
+                    streamIsolatedDexToClient(client, bitrateBps, fps, caps);
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void streamIsolatedDexToClient(LocalSocket client, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
+        if (dexVdm == null) return;
+        try {
+            DataOutputStream dos = new DataOutputStream(client.getOutputStream());
+            String mime = caps.hasHevc ? "video/hevc" : "video/avc";
+            int codecId = caps.hasHevc ? CODEC_HEVC : CODEC_H264;
+            while (streaming) {
+                int startRev = dexProfileRev;
+                int w = EncoderProfiles.alignDimension(dexReqW > 0 ? dexReqW : 1280, caps.isMediaTek);
+                int h = EncoderProfiles.alignDimension(dexReqH > 0 ? dexReqH : 720, caps.isMediaTek);
+                int dpi = dexReqDpi > 0 ? dexReqDpi : 160;
+                MediaCodec codec = null; Surface surf = null;
+                try {
+                    codec = MediaCodec.createEncoderByType(mime);
+                    MediaFormat fmt = MediaFormat.createVideoFormat(mime, w, h);
+                    fmt.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(bitrateBps, 12_000_000));
+                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+                    fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                    fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+                    fmt.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 80_000L);
+                    codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    surf = codec.createInputSurface();
+                    codec.start();
+                    if (!dexVdm.createForSurface(w, h, dpi, surf, caps.isMediaTek)) return;
+                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                    byte[] copyBuf = new byte[512 * 1024];
+                    while (streaming && dexProfileRev == startRev) {
+                        int outIdx = codec.dequeueOutputBuffer(info, 25_000L);
+                        if (outIdx >= 0) {
+                            try {
+                                if (info.size > 0) {
+                                    ByteBuffer bb = codec.getOutputBuffer(outIdx);
+                                    if (bb != null) {
+                                        bb.position(info.offset); bb.limit(info.offset + info.size);
+                                        if (copyBuf.length < info.size) copyBuf = new byte[info.size];
+                                        bb.get(copyBuf, 0, info.size);
+                                        int pf = ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0 ? 1 : 0) | ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0 ? 2 : 0);
+                                        writeSfv3Packet(dos, codecId, pf, 0, copyBuf, info.size, info.presentationTimeUs, w, h);
+                                    }
+                                }
+                            } finally { codec.releaseOutputBuffer(outIdx, false); }
+                        }
+                    }
+                } catch (Exception io) {
+                    if (dexProfileRev == startRev) return;
+                } finally {
+                    dexVdm.destroy();
+                    if (codec != null) { try { codec.stop(); } catch (Throwable ignored) {} try { codec.release(); } catch (Throwable ignored) {} }
+                    if (surf != null) { try { surf.release(); } catch (Throwable ignored) {} }
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private boolean runScreenrecordH264UntilRotate(DataOutputStream dos, int startRot, int startDexRev, int encW, int encH, int bitrateBps) {

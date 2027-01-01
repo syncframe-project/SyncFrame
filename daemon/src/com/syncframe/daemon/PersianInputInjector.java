@@ -16,6 +16,12 @@ public final class PersianInputInjector {
     private Method injectMethod;
     private Object clipboardService;
     private long touchDownTime = 0L;
+    private volatile int targetDisplayId = 0;
+    public void setTargetDisplayId(int id) { targetDisplayId = Math.max(0, id); }
+    private void applyDisplayId(InputEvent ev) {
+        if (targetDisplayId <= 0) return;
+        try { InputEvent.class.getMethod("setDisplayId", int.class).invoke(ev, targetDisplayId); } catch (Throwable ignored) {}
+    }
 
     public PersianInputInjector() {
         resolveInputManager();
@@ -109,6 +115,7 @@ public final class PersianInputInjector {
                     KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
             KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState,
                     KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
+            applyDisplayId(down); applyDisplayId(up);
             injectMethod.invoke(inputManagerInstance, down, 0);
             injectMethod.invoke(inputManagerInstance, up, 0);
             return true;
@@ -130,6 +137,7 @@ public final class PersianInputInjector {
                     touchDownTime, now, action, 1, props, coords,
                     0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
             try {
+                applyDisplayId(ev);
                 return Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, ev, 0));
             } finally {
                 ev.recycle();
@@ -151,6 +159,7 @@ public final class PersianInputInjector {
                     now, now, MotionEvent.ACTION_SCROLL, 1, props, coords,
                     0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
             try {
+                applyDisplayId(ev);
                 return Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, ev, 0));
             } finally {
                 ev.recycle();
@@ -167,6 +176,7 @@ public final class PersianInputInjector {
         try {
             long now = SystemClock.uptimeMillis();
             KeyEvent unicodeEvent = new KeyEvent(now, text, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
+            applyDisplayId(unicodeEvent);
             if (Boolean.TRUE.equals(injectMethod.invoke(inputManagerInstance, unicodeEvent, 0))) return true;
         } catch (Throwable ignored) {}
         // Tier 2 (Fallback for apps ignoring ACTION_MULTIPLE): IClipboard + Paste

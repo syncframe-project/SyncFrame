@@ -50,6 +50,14 @@ DexController::DexController(syncframe::transport::ConnectivityController* netCt
            QStringLiteral("نمایش زنده باتری و دمای گوشی + مصرف رم و FPS"), QStringLiteral("Live phone battery/thermal + PC RAM/FPS"), QStringLiteral("battery"));
     addCat(QStringLiteral("media_mini"), QStringLiteral("موزیک‌پلیر دسکتاپ"), QStringLiteral("Desktop Media Player"),
            QStringLiteral("کنترل سریع موزیک گوشی مستقیم از روی دسکتاپ DeX"), QStringLiteral("Control active phone music right on DeX"), QStringLiteral("audio"));
+    addCat(QStringLiteral("pomo_widget"), QStringLiteral("تایمر تمرکز پومودورو"), QStringLiteral("Focus Pomodoro Timer"),
+           QStringLiteral("تایمر تمرکز ۲۵ دقیقه‌ای با کنترل مستقیم روی دسکتاپ"), QStringLiteral("25-min Focus Pomodoro desktop timer"), QStringLiteral("clock"));
+    addCat(QStringLiteral("quick_toggles"), QStringLiteral("کنترل سریع گوشی"), QStringLiteral("Phone Quick Toggles"),
+           QStringLiteral("Wi-Fi، حالت سکوت، خاموش صفحه و کلیپ‌بورد"), QStringLiteral("Wi-Fi, DND, Screen Off & Clipboard strip"), QStringLiteral("quick"));
+    addCat(QStringLiteral("clip_card"), QStringLiteral("تاریخچه کلیپ‌بورد دوطرفه"), QStringLiteral("Clipboard History"),
+           QStringLiteral("مشاهده و ارسال/دریافت فوری کلیپ‌بورد"), QStringLiteral("Live PC/Phone clipboard card"), QStringLiteral("clipPull"));
+    addCat(QStringLiteral("daily_quote"), QStringLiteral("جمله الهام‌بخش روز"), QStringLiteral("Daily Focus Quote"),
+           QStringLiteral("نقل‌قول روزانه از حافظ و بزرگان"), QStringLiteral("Daily Persian poetry & focus quote"), QStringLiteral("wallpaper"));
     addCat(QStringLiteral("quick_note"), QStringLiteral("یادداشت سریع"), QStringLiteral("Quick Sticky Note"),
            QStringLiteral("یادداشت شیشه‌ای ماندگار روی دسکتاپ"), QStringLiteral("Persistent frosted sticky note on desktop"), QStringLiteral("note"));
 
@@ -102,6 +110,7 @@ void DexController::loadDexLayout() {
         m.insert(QStringLiteral("nx"), o.value(QStringLiteral("nx")).toDouble(0.72));
         m.insert(QStringLiteral("ny"), o.value(QStringLiteral("ny")).toDouble(0.06));
         m.insert(QStringLiteral("sizeTier"), o.value(QStringLiteral("sizeTier")).toInt(1));
+        m.insert(QStringLiteral("previewKey"), o.value(QStringLiteral("previewKey")).toString());
         if (!m.value(QStringLiteral("id")).toString().isEmpty()) m_activeWidgets.append(m);
     }
 
@@ -125,6 +134,7 @@ void DexController::saveDexLayout() {
         o.insert(QStringLiteral("nx"), m.value(QStringLiteral("nx")).toDouble());
         o.insert(QStringLiteral("ny"), m.value(QStringLiteral("ny")).toDouble());
         o.insert(QStringLiteral("sizeTier"), m.value(QStringLiteral("sizeTier"), 1).toInt());
+        o.insert(QStringLiteral("previewKey"), m.value(QStringLiteral("previewKey")).toString());
         wArr.append(o);
     }
     root.insert(QStringLiteral("widgets"), wArr);
@@ -247,6 +257,7 @@ QVariantList DexController::pinnedApps() const {
 }
 
 void DexController::refreshInstalledApps() {
+    if (m_netCtrl && m_netCtrl->isConnected() && !m_netCtrl->companionOnline()) m_netCtrl->wakeCompanionService();
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     if (ip.isEmpty()) return;
     if (m_loadingApps) return;
@@ -458,6 +469,7 @@ void DexController::toggleMinimizeDexWindow(const QString& pkg) {
 }
 
 void DexController::closeDexWindow(const QString& pkg) {
+    if (m_netCtrl && m_netCtrl->daemonRunning() && !pkg.isEmpty()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("STOP_APP ") + pkg);
     for (int i = 0; i < m_runningWindows.size(); ++i) {
         if (m_runningWindows[i].toMap().value(QStringLiteral("pkg")).toString() == pkg) {
             m_runningWindows.removeAt(i);
@@ -526,6 +538,7 @@ void DexController::toggleDesktopWidget(const QString& widgetId, const QString& 
     m.insert(QStringLiteral("id"), widgetId);
     m.insert(QStringLiteral("title"), title);
     m.insert(QStringLiteral("kind"), kind.isEmpty() ? QStringLiteral("lumina") : kind);
+    if (widgetId.startsWith(QStringLiteral("phone:"))) { m.insert(QStringLiteral("previewKey"), QString::number(qHash(widgetId.mid(6)))); }
     // Cascade clean non-overlapping spawn position
     double nx = 0.68 - (m_activeWidgets.size() % 2) * 0.24;
     double ny = 0.06 + (m_activeWidgets.size() % 3) * 0.24;
@@ -587,6 +600,12 @@ QString DexController::pomodoroText() const {
 }
 void DexController::togglePomodoro() { m_pomoRunning = !m_pomoRunning; emit pomodoroChanged(); }
 void DexController::resetPomodoro() { m_pomoRunning = false; m_pomoRemainSec = 25 * 60; emit pomodoroChanged(); }
+void DexController::dialPhoneNumber(const QString& number) {
+    QString clean; for (QChar ch : number) if (ch.isDigit() || ch == '+' || ch == '*' || ch == '#') clean.append(ch);
+    if (clean.isEmpty() || !m_netCtrl || !m_netCtrl->isConnected()) return;
+    std::thread([this, clean]() { std::string o, e; m_netCtrl->runShellSync("am start -a android.intent.action.DIAL -d \"tel:" + clean.toStdString() + "\"", o, e); }).detach();
+    emit toastRequested(QStringLiteral("Opened dialer on phone: %1").arg(clean));
+}
 
 void DexController::setQuickNoteText(const QString& txt) {
     if (m_quickNote == txt) return;

@@ -187,6 +187,7 @@ $apis = @{
     "syncState"   = Extract-QtApi "src/sync/SyncHubController.hpp"
     "dexState"    = Extract-QtApi "src/dex/DexController.hpp"
     "audioState"  = Extract-QtApi "src/audio/AudioStudioController.hpp"
+    "releaseState"= Extract-QtApi "src/system/ReleaseServices.hpp"
 }
 
 $qmlFiles = Get-ChildItem -Path (Join-Path $root "qml") -Filter "*.qml" -File

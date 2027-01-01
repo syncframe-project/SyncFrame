@@ -74,7 +74,7 @@ class Camera2WebcamStreamer(private val context: Context) {
     private fun chooseSupportedVideoSize(chars: CameraCharacteristics, reqW: Int, reqH: Int): Size {
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val choices = map?.getOutputSizes(MediaCodec::class.java)
-            ?.filter { it.width <= 1920 && it.height <= 1080 && it.width >= 640 && it.height >= 360 }
+            ?.filter { it.width <= 3840 && it.height <= 2160 && it.width >= 640 && it.height >= 360 }
             ?: emptyList()
         if (choices.isEmpty()) return Size(1280, 720)
         val exact = choices.firstOrNull { it.width == reqW && it.height == reqH }
@@ -83,7 +83,7 @@ class Camera2WebcamStreamer(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun streamBlocking(dos: DataOutputStream, front: Boolean, width: Int, height: Int, torch: Boolean) {
+    fun streamBlocking(dos: DataOutputStream, front: Boolean, width: Int, height: Int, fps: Int, torch: Boolean) {
         running = false
         sessionLock.lock()
         try {
@@ -104,14 +104,15 @@ class Camera2WebcamStreamer(private val context: Context) {
             val chosenSize = chooseSupportedVideoSize(chars, width, height)
             val encW = chosenSize.width
             val encH = chosenSize.height
-            val bitrate = if (encW >= 1920) 8_000_000 else 5_000_000
+            val reqFps = fps.coerceIn(24, 60)
+            val bitrate = if (encW >= 3840) 20_000_000 else (if (encW >= 1920) 10_000_000 else 5_000_000)
 
             var codecId = 2
             val codec: MediaCodec = try {
                 MediaCodec.createEncoderByType("video/hevc").also {
                     val fmt = MediaFormat.createVideoFormat("video/hevc", encW, encH)
                     fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, reqFps)
                     fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     it.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -121,7 +122,7 @@ class Camera2WebcamStreamer(private val context: Context) {
                 MediaCodec.createEncoderByType("video/avc").also {
                     val fmt = MediaFormat.createVideoFormat("video/avc", encW, encH)
                     fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                    fmt.setInteger(MediaFormat.KEY_FRAME_RATE, reqFps)
                     fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     it.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)

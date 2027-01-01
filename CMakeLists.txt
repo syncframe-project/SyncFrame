@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.2.0 LANGUAGES CXX)
+project(SyncFrame2 VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,10 @@ add_test(NAME Phase4ContinuityTests COMMAND SyncFramePhase4Tests)
 add_executable(SyncFramePhase6Tests src/audio/LrcParser.cpp tests/test_phase6_audio.cpp)
 target_include_directories(SyncFramePhase6Tests PRIVATE src)
 add_test(NAME Phase5DexTests COMMAND SyncFramePhase5Tests)
+add_executable(SyncFramePhase7Tests src/security/CryptoPrimitives.cpp src/security/PrivacyMasker.cpp tests/test_phase7_release.cpp)
+target_include_directories(SyncFramePhase7Tests PRIVATE src)
 add_test(NAME Phase6AudioTests COMMAND SyncFramePhase6Tests)
+add_test(NAME Phase7ReleaseTests COMMAND SyncFramePhase7Tests)
 
 if(WIN32)
     add_executable(SyncFrame WIN32 src/launcher/SyncFrameLauncher.cpp assets/app.rc)
@@ -117,9 +120,11 @@ set(CORE_SOURCES
     src/security/SecureChannel.hpp src/security/SecureChannel.cpp
     src/daemon/DaemonProtocol.hpp src/daemon/DaemonProtocol.cpp
     src/input/MagicHomographySolver.hpp src/input/MagicHomographySolver.cpp
+    src/input/MagicInputInjector.hpp src/input/MagicInputInjector.cpp
     src/video/VideoStreamFraming.hpp src/video/VideoStreamFraming.cpp
     src/video/VideoDecoder.hpp src/video/VideoDecoder.cpp
     src/video/MirrorVideoItem.hpp src/video/MirrorVideoItem.cpp
+    src/video/Mp4VideoRecorder.hpp src/video/Mp4VideoRecorder.cpp
     src/video/MirrorController.hpp src/video/MirrorController.cpp
     src/video/WebcamController.hpp src/video/WebcamController.cpp
     src/sync/ContinuityEngines.hpp src/sync/ContinuityEngines.cpp
@@ -130,6 +135,7 @@ set(CORE_SOURCES
     src/audio/LrcParser.hpp src/audio/LrcParser.cpp
     src/audio/WasapiAudioEngine.hpp src/audio/WasapiAudioEngine.cpp
     src/audio/AudioStudioController.hpp src/audio/AudioStudioController.cpp
+    src/system/ReleaseServices.hpp src/system/ReleaseServices.cpp
     src/transport/AdbPacket.hpp src/transport/AdbPacket.cpp
     src/transport/AdbCrypto.hpp src/transport/AdbCrypto.cpp
     src/transport/AdbTransport.hpp src/transport/AdbTransport.cpp

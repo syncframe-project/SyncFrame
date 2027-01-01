@@ -55,6 +55,7 @@ class AppState : public QObject {
 
 public:
     explicit AppState(WallpaperImageProvider* provider, const QString& appBaseDir, const QString& dataDir, QObject* parent = nullptr);
+    ~AppState() override;
     void attachWindow(QWindow* window, const QString& rhiName);
     void detachImageProvider() { m_provider = nullptr; }
 
@@ -141,6 +142,8 @@ private:
     void preloadBuiltInThumbnails();
     QString resolveAssetPath(const QString& relPath) const;
     void saveConfigNow();
+    void scheduleSaveConfig();
+    void scheduleThemeSync();
     void refreshAllWindowBackdrops();
 
     WallpaperImageProvider* m_provider = nullptr;
@@ -182,7 +185,7 @@ private:
     double m_ramUsageMb = 0.0;
     int m_fps = 0, m_frameCounter = 0;
     QElapsedTimer m_fpsClock;
-    QTimer m_telemetryTimer, m_toastTimer;
+    QTimer m_telemetryTimer, m_toastTimer, m_saveTimer, m_themeSyncTimer;
     QString m_rhiBackend = QStringLiteral("Direct3D 11"), m_statusToast;
 };
 } // namespace syncframe::core

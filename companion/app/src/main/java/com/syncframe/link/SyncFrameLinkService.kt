@@ -26,6 +26,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -69,8 +70,9 @@ class SyncFrameLinkService : Service() {
         }
     }
 
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = Executors.newFixedThreadPool(8)
     private var serverSocket: ServerSocket? = null
+    @Volatile private var activeWebcamSocket: Socket? = null
     private lateinit var webcamStreamer: Camera2WebcamStreamer
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -101,6 +103,8 @@ class SyncFrameLinkService : Service() {
     override fun onDestroy() {
         isRunning = false
         webcamStreamer.stop()
+        try { activeWebcamSocket?.close() } catch (_: Throwable) {}
+        activeWebcamSocket = null
         try { serverSocket?.close() } catch (_: Throwable) {}
         pool.shutdownNow()
         super.onDestroy()
@@ -143,6 +147,7 @@ class SyncFrameLinkService : Service() {
                 while (isRunning) {
                     val sock = ss.accept()
                     sock.tcpNoDelay = true
+                    sock.soTimeout = 15000
                     pool.execute { handleClient(sock) }
                 }
             } catch (t: Throwable) {
@@ -153,14 +158,15 @@ class SyncFrameLinkService : Service() {
     }
 
     private fun readLineUtf8(dis: DataInputStream): String? {
-        val buf = ArrayList<Byte>(128)
+        val baos = ByteArrayOutputStream(128)
         while (true) {
             val b = dis.read()
-            if (b == -1) return if (buf.isEmpty()) null else String(buf.toByteArray(), StandardCharsets.UTF_8)
+            if (b == -1) return if (baos.size() == 0) null else baos.toString(StandardCharsets.UTF_8.name())
             if (b == '\n'.code) break
-            if (b != '\r'.code) buf.add(b.toByte())
+            if (b != '\r'.code) baos.write(b)
+            if (baos.size() > 65536) break
         }
-        return String(buf.toByteArray(), StandardCharsets.UTF_8)
+        return baos.toString(StandardCharsets.UTF_8.name())
     }
 
     private fun writeLineUtf8(dos: DataOutputStream, line: String) {
@@ -376,8 +382,11 @@ class SyncFrameLinkService : Service() {
                     val w = parts.getOrNull(1)?.toIntOrNull() ?: 1280
                     val h = parts.getOrNull(2)?.toIntOrNull() ?: 720
                     val torch = parts.getOrNull(3) == "1"
+                    sock.soTimeout = 0
+                    try { activeWebcamSocket?.close() } catch (_: Throwable) {}
+                    activeWebcamSocket = sock
                     lastEvent = "Streaming Camera2 (${if (front) "Front" else "Rear"} ${w}x${h})"
-                    webcamStreamer.streamBlocking(dos, front, w, h, torch)
+                    try { webcamStreamer.streamBlocking(dos, front, w, h, torch) } finally { if (activeWebcamSocket === sock) activeWebcamSocket = null }
                 }
 
                 reqLine.startsWith("WEBCAM_CTRL ") -> {
@@ -402,6 +411,8 @@ class SyncFrameLinkService : Service() {
 
                 reqLine == "WEBCAM_STOP" -> {
                     webcamStreamer.stop()
+                    try { activeWebcamSocket?.close() } catch (_: Throwable) {}
+                    activeWebcamSocket = null
                     writeLineUtf8(dos, """{"ok":true}""")
                 }
 

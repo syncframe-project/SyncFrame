@@ -1,6 +1,7 @@
 #include "MirrorVideoItem.hpp"
 
 #include <QHash>
+#include <QMetaObject>
 #include <QMutexLocker>
 #include <QQuickWindow>
 #include <QSGSimpleTextureNode>
@@ -59,6 +60,29 @@ void MirrorVideoItem::presentFrame(const QImage& rgbaFrame) {
     }
     if (dimChanged) emit videoDimensionsChanged();
     update();
+}
+
+void MirrorVideoItem::presentFrameThreadSafe(const QImage& rgbaFrame) {
+    if (rgbaFrame.isNull()) return;
+    bool dimChanged = false;
+    {
+        QMutexLocker lk(&m_mutex);
+        m_pendingFrame = rgbaFrame;
+        m_dirty = true;
+        if (m_videoW != rgbaFrame.width() || m_videoH != rgbaFrame.height() || !m_hasFrame) {
+            m_videoW = rgbaFrame.width();
+            m_videoH = rgbaFrame.height();
+            m_hasFrame = true;
+            dimChanged = true;
+        }
+    }
+    if (!m_updateScheduled.exchange(true) || dimChanged) {
+        QMetaObject::invokeMethod(this, [this, dimChanged]() {
+            m_updateScheduled.store(false);
+            if (dimChanged) emit videoDimensionsChanged();
+            update();
+        }, Qt::QueuedConnection);
+    }
 }
 
 void MirrorVideoItem::clearFrame() {

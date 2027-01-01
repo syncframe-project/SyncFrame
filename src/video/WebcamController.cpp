@@ -76,19 +76,19 @@ void WebcamController::startWebcam() {
                             nextFps = static_cast<int>(std::lround(frameCount * 1000.0 / static_cast<double>(ms)));
                             frameCount = 0; winStart = now;
                         }
-                        QMetaObject::invokeMethod(this, [this, mySession, rgba, nextFps]() {
-                            if (m_sessionId.load() != mySession) return;
-                            if (auto* item = MirrorVideoItem::instanceForChannel(QStringLiteral("webcam"))) {
-                                item->presentFrame(rgba);
-                            }
-                            if (nextFps >= 0) {
+                        if (auto* item = MirrorVideoItem::instanceForChannel(QStringLiteral("webcam"))) {
+                            item->presentFrameThreadSafe(rgba);
+                        }
+                        if (nextFps >= 0) {
+                            QMetaObject::invokeMethod(this, [this, mySession, nextFps]() {
+                                if (m_sessionId.load() != mySession) return;
                                 m_fps = nextFps;
                                 m_statusText = QStringLiteral("Live Camera2 (%1 • %2 FPS)")
                                                    .arg(m_frontLens ? QStringLiteral("Front") : QStringLiteral("Rear"))
                                                    .arg(m_fps);
                                 emit webcamChanged();
-                            }
-                        }, Qt::QueuedConnection);
+                            }, Qt::QueuedConnection);
+                        }
                     }
                 }
             },

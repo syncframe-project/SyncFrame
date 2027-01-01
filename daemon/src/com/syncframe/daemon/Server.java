@@ -11,13 +11,16 @@ import java.io.BufferedWriter;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.9-phase4.5";
+    public static final String DAEMON_VERSION = "2.0.9-opt";
 
     private static volatile boolean running = true;
+    private static final Object INPUT_LOCK = new Object();
 
     private static String readBatteryTelemetry() {
         int level = -1, tempDeci = -1;
@@ -49,6 +52,125 @@ public final class Server {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "");
     }
 
+    private static void handleClient(
+            LocalSocket client,
+            DisplayPowerService powerService,
+            PersianInputInjector inputInjector,
+            ScreenStreamer streamer,
+            EncoderProfiles.CodecCaps caps) {
+        try (LocalSocket sock = client;
+             BufferedReader reader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8), 8192);
+             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(sock.getOutputStream(), StandardCharsets.UTF_8), 8192)) {
+
+            String line;
+            while (running && (line = reader.readLine()) != null) {
+                String cmd = line.trim();
+                if (cmd.isEmpty()) continue;
+
+                String reply;
+                if ("HELLO".equals(cmd) || "CAPS".equals(cmd)) {
+                    reply = "{\"ok\":true,\"version\":\"" + DAEMON_VERSION +
+                            "\",\"uid\":" + Process.myUid() +
+                            ",\"sdk\":" + Build.VERSION.SDK_INT +
+                            ",\"model\":\"" + escapeJson(Build.MODEL) +
+                            "\",\"hevc\":" + caps.hasHevc +
+                            ",\"av1\":" + caps.hasAv1 +
+                            ",\"mtk\":" + caps.isMediaTek +
+                            ",\"encoder\":\"" + escapeJson(caps.hwEncoderName) +
+                            "\",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
+                            "\",\"captureErr\":\"" + escapeJson(streamer.getLastCaptureError()) +
+                            "\",\"screenW\":" + streamer.getScreenWidth() +
+                            ",\"screenH\":" + streamer.getScreenHeight() +
+                            ",\"panelOff\":" + powerService.isPanelOff() + "}";
+                } else if ("PING".equals(cmd)) {
+                    reply = "{\"ok\":true,\"pong\":true}";
+                } else if ("TELEMETRY".equals(cmd)) {
+                    reply = "{\"ok\":true,\"panelOff\":" + powerService.isPanelOff() +
+                            ",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
+                            "\",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
+                            "\",\"power\":" + readBatteryTelemetry() + "}";
+                } else if ("CLIP_GET_B64".equals(cmd)) {
+                    String txt;
+                    synchronized (INPUT_LOCK) { txt = inputInjector.getAndroidClipboard(); }
+                    String b64 = Base64.encodeToString(txt.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                    reply = "{\"ok\":true,\"b64\":\"" + b64 + "\"}";
+                } else if (cmd.startsWith("CLIP_SET_B64 ")) {
+                    byte[] raw = Base64.decode(cmd.substring(13).trim(), Base64.DEFAULT);
+                    String txt = new String(raw, StandardCharsets.UTF_8);
+                    boolean ok;
+                    synchronized (INPUT_LOCK) { ok = inputInjector.setAndroidClipboard(txt); }
+                    reply = "{\"ok\":" + ok + "}";
+                } else if (cmd.startsWith("INJECT_TEXT ")) {
+                    String payload = cmd.substring(12);
+                    boolean injected;
+                    synchronized (INPUT_LOCK) { injected = inputInjector.injectUnicodeText(payload); }
+                    reply = "{\"ok\":" + injected + ",\"chars\":" + payload.length() + "}";
+                } else if (cmd.startsWith("INJECT_KEY ")) {
+                    int kc = Integer.parseInt(cmd.substring(11).trim());
+                    boolean injected;
+                    synchronized (INPUT_LOCK) { injected = inputInjector.injectKeyCode(kc); }
+                    reply = "{\"ok\":" + injected + ",\"keyCode\":" + kc + "}";
+                } else if (cmd.startsWith("INJECT_TOUCH ")) {
+                    String[] parts = cmd.substring(13).trim().split("\\s+");
+                    boolean injected = false;
+                    if (parts.length >= 3) {
+                        int act = Integer.parseInt(parts[0]);
+                        float nx = Float.parseFloat(parts[1]);
+                        float ny = Float.parseFloat(parts[2]);
+                        synchronized (INPUT_LOCK) {
+                            injected = inputInjector.injectTouch(act, nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight());
+                        }
+                    }
+                    reply = "{\"ok\":" + injected + "}";
+                } else if (cmd.startsWith("INJECT_SCROLL ")) {
+                    String[] parts = cmd.substring(14).trim().split("\\s+");
+                    boolean injected = false;
+                    if (parts.length >= 3) {
+                        float nx = Float.parseFloat(parts[0]);
+                        float ny = Float.parseFloat(parts[1]);
+                        float dy = Float.parseFloat(parts[2]);
+                        synchronized (INPUT_LOCK) {
+                            injected = inputInjector.injectScroll(nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight(), dy);
+                        }
+                    }
+                    reply = "{\"ok\":" + injected + "}";
+                } else if ("SCREEN_OFF".equals(cmd)) {
+                    boolean ok = powerService.setDisplayPowerMode(false);
+                    reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
+                } else if ("SCREEN_ON".equals(cmd)) {
+                    boolean ok = powerService.setDisplayPowerMode(true);
+                    reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
+                } else if (cmd.startsWith("QUICK_BRIGHTNESS ")) {
+                    int val = Math.max(10, Math.min(255, Integer.parseInt(cmd.substring(17).trim())));
+                    runSimpleCmd("settings", "put", "system", "screen_brightness_mode", "0");
+                    boolean ok = runSimpleCmd("settings", "put", "system", "screen_brightness", String.valueOf(val));
+                    reply = "{\"ok\":" + ok + ",\"brightness\":" + val + "}";
+                } else if (cmd.startsWith("QUICK_WIFI ")) {
+                    boolean on = "1".equals(cmd.substring(11).trim());
+                    boolean ok = runSimpleCmd("svc", "wifi", on ? "enable" : "disable");
+                    reply = "{\"ok\":" + ok + ",\"wifi\":" + on + "}";
+                } else if (cmd.startsWith("QUICK_DND ")) {
+                    boolean on = "1".equals(cmd.substring(10).trim());
+                    boolean ok = runSimpleCmd("cmd", "notification", "set_dnd", on ? "priority" : "off");
+                    reply = "{\"ok\":" + ok + ",\"dnd\":" + on + "}";
+                } else if ("RESTORE_STATE".equals(cmd)) {
+                    powerService.restoreAll();
+                    reply = "{\"ok\":true,\"restored\":true}";
+                } else if ("SHUTDOWN".equals(cmd)) {
+                    running = false;
+                    streamer.stopServer();
+                    reply = "{\"ok\":true,\"bye\":true}";
+                } else {
+                    reply = "{\"ok\":false,\"error\":\"unknown_command\"}";
+                }
+
+                writer.write(reply);
+                writer.write('\n');
+                writer.flush();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     @SuppressWarnings("deprecation")
     public static void main(String[] args) {
         try { Looper.prepareMainLooper(); } catch (Throwable ignored) {}
@@ -58,12 +180,15 @@ public final class Server {
         final VirtualDisplayManager vdm = new VirtualDisplayManager();
         final ScreenStreamer streamer = new ScreenStreamer();
         final EncoderProfiles.CodecCaps caps = EncoderProfiles.probeHardwareEncoders();
+        final ExecutorService clientPool = Executors.newCachedThreadPool();
 
         powerService.captureSnapshot();
         streamer.probePhysicalSize();
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            running = false;
             streamer.stopServer();
+            clientPool.shutdownNow();
             vdm.destroy();
             powerService.restoreAll();
         }));
@@ -77,114 +202,19 @@ public final class Server {
             System.out.flush();
 
             while (running) {
-                try (LocalSocket client = serverSocket.accept();
-                     BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
-                     BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8))) {
-
-                    String line;
-                    while (running && (line = reader.readLine()) != null) {
-                        String cmd = line.trim();
-                        if (cmd.isEmpty()) continue;
-
-                        String reply;
-                        if ("HELLO".equals(cmd) || "CAPS".equals(cmd)) {
-                            reply = "{\"ok\":true,\"version\":\"" + DAEMON_VERSION +
-                                    "\",\"uid\":" + Process.myUid() +
-                                    ",\"sdk\":" + Build.VERSION.SDK_INT +
-                                    ",\"model\":\"" + escapeJson(Build.MODEL) +
-                                    "\",\"hevc\":" + caps.hasHevc +
-                                    ",\"av1\":" + caps.hasAv1 +
-                                    ",\"mtk\":" + caps.isMediaTek +
-                                    ",\"encoder\":\"" + escapeJson(caps.hwEncoderName) +
-                                    "\",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
-                                    "\",\"captureErr\":\"" + escapeJson(streamer.getLastCaptureError()) +
-                                    "\",\"screenW\":" + streamer.getScreenWidth() +
-                                    ",\"screenH\":" + streamer.getScreenHeight() +
-                                    ",\"panelOff\":" + powerService.isPanelOff() + "}";
-                        } else if ("PING".equals(cmd)) {
-                            reply = "{\"ok\":true,\"pong\":true}";
-                        } else if ("TELEMETRY".equals(cmd)) {
-                            reply = "{\"ok\":true,\"panelOff\":" + powerService.isPanelOff() +
-                                    ",\"capture\":\"" + escapeJson(streamer.getActiveCapturePath()) +
-                                    "\",\"display\":\"" + streamer.getScreenWidth() + "x" + streamer.getScreenHeight() +
-                                    "\",\"power\":" + readBatteryTelemetry() + "}";
-                        } else if ("CLIP_GET_B64".equals(cmd)) {
-                            String txt = inputInjector.getAndroidClipboard();
-                            String b64 = Base64.encodeToString(txt.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-                            reply = "{\"ok\":true,\"b64\":\"" + b64 + "\"}";
-                        } else if (cmd.startsWith("CLIP_SET_B64 ")) {
-                            byte[] raw = Base64.decode(cmd.substring(13).trim(), Base64.DEFAULT);
-                            String txt = new String(raw, StandardCharsets.UTF_8);
-                            boolean ok = inputInjector.setAndroidClipboard(txt);
-                            reply = "{\"ok\":" + ok + "}";
-                        } else if (cmd.startsWith("INJECT_TEXT ")) {
-                            String payload = cmd.substring(12);
-                            boolean injected = inputInjector.injectUnicodeText(payload);
-                            reply = "{\"ok\":" + injected + ",\"chars\":" + payload.length() + "}";
-                        } else if (cmd.startsWith("INJECT_KEY ")) {
-                            int kc = Integer.parseInt(cmd.substring(11).trim());
-                            boolean injected = inputInjector.injectKeyCode(kc);
-                            reply = "{\"ok\":" + injected + ",\"keyCode\":" + kc + "}";
-                        } else if (cmd.startsWith("INJECT_TOUCH ")) {
-                            String[] parts = cmd.substring(13).trim().split("\\s+");
-                            boolean injected = false;
-                            if (parts.length >= 3) {
-                                int act = Integer.parseInt(parts[0]);
-                                float nx = Float.parseFloat(parts[1]);
-                                float ny = Float.parseFloat(parts[2]);
-                                injected = inputInjector.injectTouch(act, nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight());
-                            }
-                            reply = "{\"ok\":" + injected + "}";
-                        } else if (cmd.startsWith("INJECT_SCROLL ")) {
-                            String[] parts = cmd.substring(14).trim().split("\\s+");
-                            boolean injected = false;
-                            if (parts.length >= 3) {
-                                float nx = Float.parseFloat(parts[0]);
-                                float ny = Float.parseFloat(parts[1]);
-                                float dy = Float.parseFloat(parts[2]);
-                                injected = inputInjector.injectScroll(nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight(), dy);
-                            }
-                            reply = "{\"ok\":" + injected + "}";
-                        } else if ("SCREEN_OFF".equals(cmd)) {
-                            boolean ok = powerService.setDisplayPowerMode(false);
-                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
-                        } else if ("SCREEN_ON".equals(cmd)) {
-                            boolean ok = powerService.setDisplayPowerMode(true);
-                            reply = "{\"ok\":" + ok + ",\"panelOff\":" + powerService.isPanelOff() + ",\"method\":\"" + escapeJson(powerService.getActiveMethod()) + "\",\"err\":\"" + escapeJson(powerService.getLastError()) + "\"}";
-                        } else if (cmd.startsWith("QUICK_BRIGHTNESS ")) {
-                            int val = Math.max(10, Math.min(255, Integer.parseInt(cmd.substring(17).trim())));
-                            runSimpleCmd("settings", "put", "system", "screen_brightness_mode", "0");
-                            boolean ok = runSimpleCmd("settings", "put", "system", "screen_brightness", String.valueOf(val));
-                            reply = "{\"ok\":" + ok + ",\"brightness\":" + val + "}";
-                        } else if (cmd.startsWith("QUICK_WIFI ")) {
-                            boolean on = "1".equals(cmd.substring(11).trim());
-                            boolean ok = runSimpleCmd("svc", "wifi", on ? "enable" : "disable");
-                            reply = "{\"ok\":" + ok + ",\"wifi\":" + on + "}";
-                        } else if (cmd.startsWith("QUICK_DND ")) {
-                            boolean on = "1".equals(cmd.substring(10).trim());
-                            boolean ok = runSimpleCmd("cmd", "notification", "set_dnd", on ? "priority" : "off");
-                            reply = "{\"ok\":" + ok + ",\"dnd\":" + on + "}";
-                        } else if ("RESTORE_STATE".equals(cmd)) {
-                            powerService.restoreAll();
-                            reply = "{\"ok\":true,\"restored\":true}";
-                        } else if ("SHUTDOWN".equals(cmd)) {
-                            running = false;
-                            streamer.stopServer();
-                            reply = "{\"ok\":true,\"bye\":true}";
-                        } else {
-                            reply = "{\"ok\":false,\"error\":\"unknown_command\"}";
-                        }
-
-                        writer.write(reply);
-                        writer.write('\n');
-                        writer.flush();
-                    }
-                } catch (Throwable ignored) {}
+                LocalSocket client = serverSocket.accept();
+                if (!running) {
+                    try { client.close(); } catch (Throwable ignored) {}
+                    break;
+                }
+                clientPool.execute(() -> handleClient(client, powerService, inputInjector, streamer, caps));
             }
         } catch (Throwable fatal) {
             System.err.println("SYNCFRAME_DAEMON_FATAL: " + fatal.getMessage());
         } finally {
+            running = false;
             streamer.stopServer();
+            clientPool.shutdownNow();
             vdm.destroy();
             powerService.restoreAll();
         }

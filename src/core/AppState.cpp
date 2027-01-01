@@ -53,6 +53,31 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
     m_toastTimer.setSingleShot(true);
     m_toastTimer.setInterval(3400);
     connect(&m_toastTimer, &QTimer::timeout, this, [this]() { m_statusToast.clear(); emit toastChanged(); });
+
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(350);
+    connect(&m_saveTimer, &QTimer::timeout, this, &AppState::saveConfigNow);
+
+    m_themeSyncTimer.setSingleShot(true);
+    m_themeSyncTimer.setInterval(220);
+    connect(&m_themeSyncTimer, &QTimer::timeout, this, [this]() {
+        scheduleThemeSync();
+    });
+}
+
+AppState::~AppState() {
+    if (m_saveTimer.isActive()) {
+        m_saveTimer.stop();
+        saveConfigNow();
+    }
+}
+
+void AppState::scheduleSaveConfig() {
+    if (m_initialized) m_saveTimer.start();
+}
+
+void AppState::scheduleThemeSync() {
+    if (m_initialized) m_themeSyncTimer.start();
 }
 
 void AppState::saveConfigNow() {
@@ -168,7 +193,7 @@ void AppState::setDesignMode(const QString& m) {
     refreshAllWindowBackdrops();
     emit designModeChanged();
     saveConfigNow();
-    emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language);
+    scheduleThemeSync();
 }
 
 void AppState::setLanguage(const QString& l) {
@@ -177,7 +202,7 @@ void AppState::setLanguage(const QString& l) {
     m_language = n;
     emit languageChanged();
     saveConfigNow();
-    emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language);
+    scheduleThemeSync();
 }
 
 int AppState::graphicsModeIndex() const {
@@ -191,7 +216,7 @@ void AppState::setGraphicsMode(const QString& m) {
     if (m_graphicsMode == n) return;
     m_graphicsMode = n;
     emit controlsChanged();
-    saveConfigNow();
+    scheduleSaveConfig();
 }
 
 void AppState::setGraphicsModeByIndex(int i) {
@@ -207,10 +232,10 @@ void AppState::setGlassBlurLevel(double v) {
     saveConfigNow();
 }
 
-void AppState::setLightIntensity(double v) { double c = std::clamp(v, 0.0, 1.5); if (std::abs(m_lightIntensity - c) < 0.005) return; m_lightIntensity = c; emit controlsChanged(); saveConfigNow(); }
-void AppState::setLightMotion(bool v) { if (m_lightMotion == v) return; m_lightMotion = v; emit controlsChanged(); saveConfigNow(); }
-void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; m_floorReflection = v; emit controlsChanged(); saveConfigNow(); }
-void AppState::setWallpaperDim(double v) { double c = std::clamp(v, 0.0, 0.65); if (std::abs(m_wallpaperDim - c) < 0.005) return; m_wallpaperDim = c; emit controlsChanged(); saveConfigNow(); }
+void AppState::setLightIntensity(double v) { double c = std::clamp(v, 0.0, 1.5); if (std::abs(m_lightIntensity - c) < 0.005) return; m_lightIntensity = c; emit controlsChanged(); scheduleSaveConfig(); }
+void AppState::setLightMotion(bool v) { if (m_lightMotion == v) return; m_lightMotion = v; emit controlsChanged(); scheduleSaveConfig(); }
+void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; m_floorReflection = v; emit controlsChanged(); scheduleSaveConfig(); }
+void AppState::setWallpaperDim(double v) { double c = std::clamp(v, 0.0, 0.65); if (std::abs(m_wallpaperDim - c) < 0.005) return; m_wallpaperDim = c; emit controlsChanged(); scheduleSaveConfig(); }
 
 void AppState::toggleDesignMode() {
     setDesignMode(isLiquidGlass() ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass"));
@@ -231,7 +256,7 @@ void AppState::applyMonetSeed(const QString& p, const QString& s) {
     emit paletteChanged();
     if (m_initialized) {
         saveConfigNow();
-        emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language);
+        scheduleThemeSync();
     }
 }
 

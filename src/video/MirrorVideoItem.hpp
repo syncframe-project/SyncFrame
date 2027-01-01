@@ -4,6 +4,7 @@
 #include <QMutex>
 #include <QQuickItem>
 #include <QString>
+#include <atomic>
 
 namespace syncframe::video {
 
@@ -22,6 +23,8 @@ public:
     void setChannelId(const QString& id);
 
     void presentFrame(const QImage& rgbaFrame);
+    // Lock-free coalescing push callable from background decode threads (ZERO Qt event-queue QImage pileup!)
+    void presentFrameThreadSafe(const QImage& rgbaFrame);
     void clearFrame();
 
     int videoWidth() const { return m_videoW; }
@@ -47,6 +50,7 @@ private:
     bool m_hasFrame = false;
     int m_videoW = 0;
     int m_videoH = 0;
+    std::atomic<bool> m_updateScheduled{false};
 };
 
 } // namespace syncframe::video

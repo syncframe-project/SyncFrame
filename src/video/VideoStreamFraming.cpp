@@ -52,17 +52,43 @@ bool VideoStreamFraming::decodeSingle(const uint8_t* data, size_t len, VideoAcce
     return true;
 }
 
+void VideoStreamAssembler::compactIfNeeded() {
+    if (m_readPos == 0) return;
+    if (m_readPos >= m_buf.size()) {
+        m_buf.clear();
+        m_readPos = 0;
+    } else if (m_readPos >= kCompactThreshold) {
+        size_t rem = m_buf.size() - m_readPos;
+        std::memmove(m_buf.data(), m_buf.data() + m_readPos, rem);
+        m_buf.resize(rem);
+        m_readPos = 0;
+    }
+}
+
 void VideoStreamAssembler::feed(const uint8_t* data, size_t len) {
-    if (data && len > 0) m_buf.insert(m_buf.end(), data, data + len);
+    if (!data || len == 0) return;
+    compactIfNeeded();
+    if (bufferedBytes() + len > kMaxBufferBytes) {
+        m_buf.clear();
+        m_readPos = 0;
+    }
+    m_buf.insert(m_buf.end(), data, data + len);
 }
 
 bool VideoStreamAssembler::popUnit(VideoAccessUnit& outUnit) {
-    while (m_buf.size() >= 4 && !(m_buf[0] == 'S' && m_buf[1] == 'F' && m_buf[2] == 'V' && m_buf[3] == '3')) {
-        m_buf.erase(m_buf.begin());
+    while (m_buf.size() - m_readPos >= 4) {
+        const uint8_t* p = m_buf.data() + m_readPos;
+        if (p[0] == 'S' && p[1] == 'F' && p[2] == 'V' && p[3] == '3') break;
+        ++m_readPos;
     }
+    size_t avail = m_buf.size() - m_readPos;
     size_t consumed = 0;
-    if (!VideoStreamFraming::decodeSingle(m_buf.data(), m_buf.size(), outUnit, consumed)) return false;
-    m_buf.erase(m_buf.begin(), m_buf.begin() + static_cast<ptrdiff_t>(consumed));
+    if (!VideoStreamFraming::decodeSingle(m_buf.data() + m_readPos, avail, outUnit, consumed)) {
+        compactIfNeeded();
+        return false;
+    }
+    m_readPos += consumed;
+    compactIfNeeded();
     return true;
 }
 

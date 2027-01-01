@@ -32,13 +32,18 @@ public:
 
 class VideoStreamAssembler {
 public:
+    static constexpr size_t kMaxBufferBytes = 16 * 1024 * 1024;
+    static constexpr size_t kCompactThreshold = 65536;
+
     void feed(const uint8_t* data, size_t len);
     bool popUnit(VideoAccessUnit& outUnit);
-    void clear() { m_buf.clear(); }
-    size_t bufferedBytes() const { return m_buf.size(); }
+    void clear() { m_buf.clear(); m_readPos = 0; }
+    size_t bufferedBytes() const { return (m_buf.size() > m_readPos) ? (m_buf.size() - m_readPos) : 0; }
 
 private:
+    void compactIfNeeded();
     std::vector<uint8_t> m_buf;
+    size_t m_readPos = 0;
 };
 
 struct MappedPoint {

@@ -245,7 +245,7 @@ Window {
                                 if (id === "launcher") { mirrorState.stopMirror(); win.close(); }
                                 else if (id === "volUp") mirrorState.sendKey(24);
                                 else if (id === "volDn") mirrorState.sendKey(25);
-                                else if (id === "screen") netState.togglePhoneScreenOff();
+                                else if (id === "screen") mirrorState.togglePhonePanelOff();
                                 else if (id === "back") mirrorState.sendKey(4);
                                 else if (id === "home") mirrorState.sendKey(3);
                                 else if (id === "recents") mirrorState.sendKey(187);

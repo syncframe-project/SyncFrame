@@ -11,6 +11,7 @@
 #include <atomic>
 #include <deque>
 #include <mutex>
+#include <thread>
 
 namespace syncframe::video {
 
@@ -80,9 +81,13 @@ private slots:
     void onMagicUdpPacket();
 
 private:
+    void joinWorkerThread();
     void enqueueControlCommand(const std::string& cmd, bool coalesceMove = false);
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
+    std::mutex m_workerMutex;
+    std::thread m_worker;
+    std::atomic<uint64_t> m_sessionId{0};
     std::atomic<bool> m_streaming{false};
     std::atomic<bool> m_stopFlag{false};
     std::mutex m_cmdMutex;
@@ -95,6 +100,7 @@ private:
     int m_rotTurns = 0;
     int m_videoW = 1080;
     int m_videoH = 2400;
+    bool m_localPanelOff = false;
 
     QUdpSocket m_magicUdp;
     syncframe::input::MagicHomographySolver m_homography;

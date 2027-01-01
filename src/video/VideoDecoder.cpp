@@ -25,6 +25,8 @@ struct VideoDecoder::Impl {
     SwsContext* sws = nullptr;
     int swsW = 0, swsH = 0;
     AVPixelFormat swsFmt = AV_PIX_FMT_NONE;
+    QImage framePool[2];
+    int poolIdx = 0;
 
     void cleanup() {
         if (sws) { sws_freeContext(sws); sws = nullptr; }
@@ -129,11 +131,15 @@ bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, s
         }
         if (!m_impl->sws) return false;
 
-        QImage img(w, h, QImage::Format_RGBA8888);
-        uint8_t* dstData[4] = { img.bits(), nullptr, nullptr, nullptr };
-        int dstLines[4] = { static_cast<int>(img.bytesPerLine()), 0, 0, 0 };
+        QImage& slot = m_impl->framePool[m_impl->poolIdx];
+        m_impl->poolIdx ^= 1;
+        if (slot.width() != w || slot.height() != h || slot.format() != QImage::Format_RGBA8888 || slot.isDetached() == false) {
+            slot = QImage(w, h, QImage::Format_RGBA8888);
+        }
+        uint8_t* dstData[4] = { slot.bits(), nullptr, nullptr, nullptr };
+        int dstLines[4] = { static_cast<int>(slot.bytesPerLine()), 0, 0, 0 };
         sws_scale(m_impl->sws, src->data, src->linesize, 0, h, dstData, dstLines);
-        outRgbaFrame = std::move(img);
+        outRgbaFrame = slot;
         return true;
     };
 

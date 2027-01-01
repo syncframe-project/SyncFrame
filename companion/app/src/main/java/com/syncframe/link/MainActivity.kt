@@ -53,6 +53,10 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    private val isActivityResumed = mutableStateOf(true)
+
+    override fun onResume() { super.onResume(); isActivityResumed.value = true }
+    override fun onPause() { super.onPause(); isActivityResumed.value = false }
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         startLinkService()
@@ -78,8 +82,8 @@ class MainActivity : ComponentActivity() {
             val pColor by animateColorAsState(ThemeBridge.primaryColor.value, tween(380), label = "p")
             val sColor by animateColorAsState(ThemeBridge.secondaryColor.value, tween(380), label = "s")
 
-            LaunchedEffect(Unit) {
-                while (true) {
+            LaunchedEffect(isActivityResumed.value) {
+                while (isActivityResumed.value) {
                     serviceOn = SyncFrameLinkService.isRunning
                     wifiIp = SyncFrameLinkService.getLocalWifiIp()
                     statusTxt = SyncFrameLinkService.lastEvent
@@ -87,7 +91,7 @@ class MainActivity : ComponentActivity() {
                     storageOk = hasStoragePerm()
                     camOk = hasCameraPerm()
                     dndOk = hasDndPerm()
-                    delay(1100)
+                    delay(1800)
                 }
             }
 
@@ -345,17 +349,17 @@ class MainActivity : ComponentActivity() {
                 .scale(scale)
                 .clip(RoundedCornerShape(cardRadius))
                 .background(cardBg)
-                .border(1.dp, if (granted) pColor.copy(alpha = 0.55f) else cardBorder, RoundedCornerShape(cardRadius))
+                .border(1.dp, if (granted) accent.copy(alpha = 0.55f) else cardBorder, RoundedCornerShape(cardRadius))
                 .clickable(interactionSource = interaction, indication = null) { if (!granted) onClick() }
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
-                    .background(if (granted) pColor.copy(alpha = 0.22f) else accent.copy(alpha = 0.20f)),
+                    .background(if (granted) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center
             ) {
-                VectorBadgeIcon(iconType, if (granted) pColor else accent)
+                VectorBadgeIcon(iconType, if (granted) accent else accent)
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -366,9 +370,9 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(8.dp))
             if (granted) {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(pColor.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("✓", color = pColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("✓", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Box(

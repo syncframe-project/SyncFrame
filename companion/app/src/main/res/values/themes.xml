@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.SyncFrameLink" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0A0D16</item>
+        <item name="android:statusBarColor">#0A0D16</item>
+        <item name="android:navigationBarColor">#0A0D16</item>
+    </style>
+</resources>

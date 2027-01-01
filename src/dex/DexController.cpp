@@ -1,0 +1,540 @@
+#include "DexController.hpp"
+#include "../transport/CompanionClient.hpp"
+
+#include <QDate>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUrl>
+#include <QVariantMap>
+#include <algorithm>
+#include <thread>
+
+namespace syncframe::dex {
+
+DexController::DexController(syncframe::transport::ConnectivityController* netCtrl,
+                             syncframe::video::MirrorController* mirrorCtrl,
+                             syncframe::core::AppState* appState,
+                             const QString& dataDir,
+                             QObject* parent)
+    : QObject(parent), m_netCtrl(netCtrl), m_mirrorCtrl(mirrorCtrl), m_appState(appState),
+      m_dataDir(dataDir),
+      m_iconCacheDir(QDir(dataDir).filePath(QStringLiteral("app_icons"))),
+      m_layoutPath(QDir(dataDir).filePath(QStringLiteral("dex_layout.json"))) {
+
+    QDir().mkpath(m_iconCacheDir);
+
+    // Built-in Organized Lumina Widget Catalog
+    auto addCat = [this](const QString& id, const QString& fa, const QString& en, const QString& descFa, const QString& descEn, const QString& icon) {
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), id);
+        m.insert(QStringLiteral("titleFa"), fa);
+        m.insert(QStringLiteral("titleEn"), en);
+        m.insert(QStringLiteral("descFa"), descFa);
+        m.insert(QStringLiteral("descEn"), descEn);
+        m.insert(QStringLiteral("icon"), icon);
+        m.insert(QStringLiteral("kind"), QStringLiteral("lumina"));
+        m_luminaCatalog.append(m);
+    };
+    addCat(QStringLiteral("neon_clock"), QStringLiteral("ساعت نئونی SyncFrame"), QStringLiteral("Neon Digital Clock"),
+           QStringLiteral("ساعت دیجیتال نئونی با فونت برداری اختصاصی و سینک کامل رنگ"), QStringLiteral("Custom vector neon clock synced with Monet palette"), QStringLiteral("clock"));
+    addCat(QStringLiteral("jalali_cal"), QStringLiteral("تقویم دوگانه شمسی/میلادی"), QStringLiteral("Jalali & Gregorian Calendar"),
+           QStringLiteral("نمایش تاریخ دقیق شمسی، روز هفته و تقویم ماهانه"), QStringLiteral("Full Solar Hijri & Gregorian live calendar"), QStringLiteral("calendar"));
+    addCat(QStringLiteral("telemetry"), QStringLiteral("باتری و سلامت دستگاه"), QStringLiteral("Device Telemetry"),
+           QStringLiteral("نمایش زنده باتری و دمای گوشی + مصرف رم و FPS"), QStringLiteral("Live phone battery/thermal + PC RAM/FPS"), QStringLiteral("battery"));
+    addCat(QStringLiteral("media_mini"), QStringLiteral("موزیک‌پلیر دسکتاپ"), QStringLiteral("Desktop Media Player"),
+           QStringLiteral("کنترل سریع موزیک گوشی مستقیم از روی دسکتاپ DeX"), QStringLiteral("Control active phone music right on DeX"), QStringLiteral("audio"));
+    addCat(QStringLiteral("quick_note"), QStringLiteral("یادداشت سریع"), QStringLiteral("Quick Sticky Note"),
+           QStringLiteral("یادداشت شیشه‌ای ماندگار روی دسکتاپ"), QStringLiteral("Persistent frosted sticky note on desktop"), QStringLiteral("note"));
+
+    loadDexLayout();
+    if (m_activeWidgets.isEmpty()) initDefaultWidgets();
+
+    updateClockAndCalendar();
+    m_clockTimer.setInterval(1000);
+    connect(&m_clockTimer, &QTimer::timeout, this, &DexController::updateClockAndCalendar);
+    m_clockTimer.start();
+}
+
+void DexController::initDefaultWidgets() {
+    m_activeWidgets.clear();
+    auto place = [this](const QString& id, const QString& title, const QString& kind, double nx, double ny) {
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), id);
+        m.insert(QStringLiteral("title"), title);
+        m.insert(QStringLiteral("kind"), kind);
+        m.insert(QStringLiteral("nx"), nx);
+        m.insert(QStringLiteral("ny"), ny);
+        m_activeWidgets.append(m);
+    };
+    // Default clean, non-overlapping showcase layout (leaving center 4K crystal clear!)
+    place(QStringLiteral("neon_clock"), QStringLiteral("Neon Clock"), QStringLiteral("lumina"), 0.72, 0.05);
+    place(QStringLiteral("telemetry"),  QStringLiteral("Telemetry"),  QStringLiteral("lumina"), 0.72, 0.31);
+    place(QStringLiteral("media_mini"), QStringLiteral("Media"),      QStringLiteral("lumina"), 0.72, 0.50);
+}
+
+void DexController::loadDexLayout() {
+    QFile f(m_layoutPath);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    if (root.isEmpty()) return;
+
+    m_pinnedPkgs.clear();
+    for (const QJsonValue& v : root.value(QStringLiteral("pinnedApps")).toArray()) {
+        QString p = v.toString().trimmed();
+        if (!p.isEmpty()) m_pinnedPkgs.append(p);
+    }
+
+    m_activeWidgets.clear();
+    for (const QJsonValue& v : root.value(QStringLiteral("widgets")).toArray()) {
+        QJsonObject o = v.toObject();
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), o.value(QStringLiteral("id")).toString());
+        m.insert(QStringLiteral("title"), o.value(QStringLiteral("title")).toString());
+        m.insert(QStringLiteral("kind"), o.value(QStringLiteral("kind")).toString(QStringLiteral("lumina")));
+        m.insert(QStringLiteral("nx"), o.value(QStringLiteral("nx")).toDouble(0.72));
+        m.insert(QStringLiteral("ny"), o.value(QStringLiteral("ny")).toDouble(0.06));
+        if (!m.value(QStringLiteral("id")).toString().isEmpty()) m_activeWidgets.append(m);
+    }
+
+    QString note = root.value(QStringLiteral("quickNote")).toString();
+    if (!note.isEmpty()) m_quickNote = note;
+}
+
+void DexController::saveDexLayout() {
+    QJsonObject root;
+    QJsonArray pinArr;
+    for (const QString& p : m_pinnedPkgs) pinArr.append(p);
+    root.insert(QStringLiteral("pinnedApps"), pinArr);
+
+    QJsonArray wArr;
+    for (const QVariant& v : m_activeWidgets) {
+        auto m = v.toMap();
+        QJsonObject o;
+        o.insert(QStringLiteral("id"), m.value(QStringLiteral("id")).toString());
+        o.insert(QStringLiteral("title"), m.value(QStringLiteral("title")).toString());
+        o.insert(QStringLiteral("kind"), m.value(QStringLiteral("kind")).toString());
+        o.insert(QStringLiteral("nx"), m.value(QStringLiteral("nx")).toDouble());
+        o.insert(QStringLiteral("ny"), m.value(QStringLiteral("ny")).toDouble());
+        wArr.append(o);
+    }
+    root.insert(QStringLiteral("widgets"), wArr);
+    root.insert(QStringLiteral("quickNote"), m_quickNote);
+
+    QFile f(m_layoutPath);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    }
+}
+
+void DexController::updateClockAndCalendar() {
+    QDateTime now = QDateTime::currentDateTime();
+    QTime t = now.time();
+    QDate d = now.date();
+
+    m_hours   = QStringLiteral("%1").arg(t.hour(), 2, 10, QChar('0'));
+    m_minutes = QStringLiteral("%1").arg(t.minute(), 2, 10, QChar('0'));
+    m_seconds = QStringLiteral("%1").arg(t.second(), 2, 10, QChar('0'));
+    m_secProg = static_cast<double>(t.second()) / 60.0;
+
+    if (m_lastCalDay != d.day()) {
+        m_lastCalDay = d.day();
+        JalaliDate j = JalaliCalendar::fromGregorian(d.year(), d.month(), d.day());
+        QString jNum = QStringLiteral("%1/%2/%3").arg(j.year).arg(j.month, 2, 10, QChar('0')).arg(j.day, 2, 10, QChar('0'));
+        m_jalaliShort = QString::fromStdString(JalaliCalendar::toPersianDigits(jNum.toStdString()));
+        m_jalaliFull  = QString::fromStdString(JalaliCalendar::formatFullFa(d.year(), d.month(), d.day(), d.dayOfWeek()));
+        m_gregDate    = d.toString(QStringLiteral("ddd, MMM d yyyy"));
+        m_jalaliHeader = QString::fromStdString(JalaliCalendar::monthNameFa(j.month) + " " + JalaliCalendar::toPersianDigits(std::to_string(j.year)));
+
+        // Build current Jalali month 7-column calendar cells (Sat..Fri)
+        m_jalaliDays.clear();
+        QDate firstOfMonth = d.addDays(-(j.day - 1));
+        // Convert Qt dayOfWeek (Mon=1..Sun=7) -> Persian week index (Sat=0, Sun=1, Mon=2..Fri=6)
+        int startCol = (firstOfMonth.dayOfWeek() + 1) % 7;
+        for (int i = 0; i < startCol; ++i) {
+            QVariantMap blank;
+            blank.insert(QStringLiteral("label"), QString());
+            blank.insert(QStringLiteral("isToday"), false);
+            m_jalaliDays.append(blank);
+        }
+        int totalDays = JalaliCalendar::daysInJalaliMonth(j.year, j.month);
+        for (int day = 1; day <= totalDays; ++day) {
+            QVariantMap cell;
+            cell.insert(QStringLiteral("label"), QString::fromStdString(JalaliCalendar::toPersianDigits(std::to_string(day))));
+            cell.insert(QStringLiteral("isToday"), day == j.day);
+            m_jalaliDays.append(cell);
+        }
+    }
+    emit clockChanged();
+}
+
+void DexController::enterDexSession() {
+    if (m_netCtrl && m_netCtrl->isConnected() && m_netCtrl->daemonRunning()) {
+        m_netCtrl->sendDaemonCommandDirect(QStringLiteral("STAY_AWAKE_ON"));
+    }
+    if (m_allApps.isEmpty()) refreshInstalledApps();
+    if (m_phoneWidgets.isEmpty()) refreshPhoneWidgets();
+}
+
+void DexController::leaveDexSession() {
+    if (!m_runningWindows.isEmpty()) {
+        if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
+            m_mirrorCtrl->stopMirror();
+        }
+        m_runningWindows.clear();
+        m_activeWinPkg.clear();
+        emit windowsChanged();
+    }
+    saveDexLayout();
+}
+
+void DexController::setAppSearchQuery(const QString& q) {
+    if (m_appSearch == q) return;
+    m_appSearch = q;
+    emit appsChanged();
+}
+
+QVariantList DexController::filteredApps() const {
+    QString needle = m_appSearch.trimmed();
+    if (needle.isEmpty()) return m_allApps;
+    QVariantList out;
+    for (const QVariant& v : m_allApps) {
+        auto m = v.toMap();
+        if (m.value(QStringLiteral("label")).toString().contains(needle, Qt::CaseInsensitive) ||
+            m.value(QStringLiteral("pkg")).toString().contains(needle, Qt::CaseInsensitive)) {
+            out.append(v);
+        }
+    }
+    return out;
+}
+
+QVariantList DexController::pinnedApps() const {
+    QVariantList out;
+    for (const QString& pkg : m_pinnedPkgs) {
+        bool found = false;
+        for (const QVariant& v : m_allApps) {
+            if (v.toMap().value(QStringLiteral("pkg")).toString() == pkg) {
+                out.append(v);
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            QString cached = QDir(m_iconCacheDir).filePath(pkg + QStringLiteral(".png"));
+            QVariantMap m;
+            m.insert(QStringLiteral("pkg"), pkg);
+            m.insert(QStringLiteral("label"), pkg.section('.', -1));
+            m.insert(QStringLiteral("iconUrl"), QFileInfo::exists(cached) ? QUrl::fromLocalFile(cached).toString() : QString());
+            out.append(m);
+        }
+    }
+    return out;
+}
+
+void DexController::refreshInstalledApps() {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty()) return;
+    if (m_loadingApps) return;
+    m_loadingApps = true;
+    emit appsChanged();
+
+    std::thread([this, ip]() {
+        QJsonObject obj; QString err;
+        QVariantList apps;
+        QStringList needIcons;
+
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_APPS"), obj, err, 4000)) {
+            for (const QJsonValue& v : obj.value(QStringLiteral("apps")).toArray()) {
+                QJsonObject a = v.toObject();
+                QString pkg = a.value(QStringLiteral("pkg")).toString();
+                QString lbl = a.value(QStringLiteral("label")).toString();
+                if (pkg.isEmpty()) continue;
+                QString iconFile = QDir(m_iconCacheDir).filePath(pkg + QStringLiteral(".png"));
+                bool hasIcon = QFileInfo::exists(iconFile) && QFileInfo(iconFile).size() > 64;
+                if (!hasIcon) needIcons.append(pkg);
+
+                QVariantMap m;
+                m.insert(QStringLiteral("pkg"), pkg);
+                m.insert(QStringLiteral("label"), lbl.isEmpty() ? pkg : lbl);
+                m.insert(QStringLiteral("iconUrl"), hasIcon ? QUrl::fromLocalFile(iconFile).toString() : QString());
+                apps.append(m);
+            }
+        }
+
+        QMetaObject::invokeMethod(this, [this, ip, apps, needIcons]() {
+            m_loadingApps = false;
+            if (!apps.isEmpty()) m_allApps = apps;
+            emit appsChanged();
+            if (!needIcons.isEmpty()) fetchMissingAppIconsAsync(ip, needIcons);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void DexController::fetchMissingAppIconsAsync(const QString& ip, const QStringList& pkgs) {
+    std::thread([this, ip, pkgs]() {
+        int batchCount = 0;
+        for (const QString& pkg : pkgs) {
+            QJsonObject obj; QString err;
+            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("APP_ICON ") + pkg, obj, err, 1500)) {
+                QByteArray png = QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1());
+                if (png.size() > 64) {
+                    QString iconFile = QDir(m_iconCacheDir).filePath(pkg + QStringLiteral(".png"));
+                    QFile f(iconFile);
+                    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                        f.write(png);
+                        f.close();
+                        QString urlStr = QUrl::fromLocalFile(iconFile).toString();
+                        ++batchCount;
+                        QMetaObject::invokeMethod(this, [this, pkg, urlStr]() {
+                            for (int i = 0; i < m_allApps.size(); ++i) {
+                                auto m = m_allApps[i].toMap();
+                                if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+                                    m.insert(QStringLiteral("iconUrl"), urlStr);
+                                    m_allApps[i] = m;
+                                    break;
+                                }
+                            }
+                            emit appsChanged();
+                        }, Qt::QueuedConnection);
+                    }
+                }
+            }
+            if (batchCount >= 60) break; // Cap burst cleanly
+        }
+    }).detach();
+}
+
+void DexController::refreshPhoneWidgets() {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty()) return;
+    std::thread([this, ip]() {
+        QJsonObject obj; QString err;
+        QVariantList list;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_WIDGETS"), obj, err, 3000)) {
+            for (const QJsonValue& v : obj.value(QStringLiteral("widgets")).toArray()) {
+                QJsonObject o = v.toObject();
+                QString pkg = o.value(QStringLiteral("pkg")).toString();
+                QString iconFile = QDir(m_iconCacheDir).filePath(pkg + QStringLiteral(".png"));
+                QVariantMap m;
+                m.insert(QStringLiteral("id"), QStringLiteral("phone:") + o.value(QStringLiteral("provider")).toString());
+                m.insert(QStringLiteral("pkg"), pkg);
+                m.insert(QStringLiteral("title"), o.value(QStringLiteral("label")).toString());
+                m.insert(QStringLiteral("iconUrl"), QFileInfo::exists(iconFile) ? QUrl::fromLocalFile(iconFile).toString() : QString());
+                m.insert(QStringLiteral("kind"), QStringLiteral("phone"));
+                list.append(m);
+            }
+        }
+        QMetaObject::invokeMethod(this, [this, list]() {
+            m_phoneWidgets = list;
+            emit widgetsChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+bool DexController::isAppPinned(const QString& pkg) const { return m_pinnedPkgs.contains(pkg); }
+
+void DexController::togglePinApp(const QString& pkg) {
+    if (pkg.isEmpty()) return;
+    if (m_pinnedPkgs.contains(pkg)) {
+        m_pinnedPkgs.removeAll(pkg);
+        emit toastRequested(QStringLiteral("Unpinned from DeX Desktop"));
+    } else {
+        m_pinnedPkgs.append(pkg);
+        emit toastRequested(QStringLiteral("Pinned to DeX Desktop"));
+    }
+    saveDexLayout();
+    emit appsChanged();
+}
+
+void DexController::launchAndroidApp(const QString& pkg, const QString& label, const QString& iconUrl) {
+    if (!m_netCtrl || !m_netCtrl->isConnected() || !m_netCtrl->daemonRunning()) {
+        emit toastRequested(QStringLiteral("Connect phone & start Daemon first to launch apps in DeX"));
+        return;
+    }
+
+    // Add or focus running window entry in DeX Dynamic Bar
+    bool found = false;
+    for (int i = 0; i < m_runningWindows.size(); ++i) {
+        auto m = m_runningWindows[i].toMap();
+        if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+            m.insert(QStringLiteral("minimized"), false);
+            m_runningWindows[i] = m;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        QVariantMap w;
+        w.insert(QStringLiteral("pkg"), pkg);
+        w.insert(QStringLiteral("label"), label.isEmpty() ? pkg : label);
+        w.insert(QStringLiteral("iconUrl"), iconUrl);
+        w.insert(QStringLiteral("minimized"), false);
+        m_runningWindows.append(w);
+    }
+    m_activeWinPkg = pkg;
+    emit windowsChanged();
+
+    // Launch app cleanly on phone & route live GPU video stream into DexAppWindow ("dex_app" channel)!
+    if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
+        // Send LAUNCH_APP through daemon directly via multiplexed or concurrent multi-threaded daemon socket
+        m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP ") + pkg);
+    } else {
+        m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP ") + pkg);
+        if (m_mirrorCtrl) m_mirrorCtrl->startMirror(QStringLiteral("dex_app"));
+    }
+}
+
+void DexController::focusDexWindow(const QString& pkg) {
+    for (int i = 0; i < m_runningWindows.size(); ++i) {
+        auto m = m_runningWindows[i].toMap();
+        if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+            m.insert(QStringLiteral("minimized"), false);
+            m_runningWindows[i] = m;
+            m_activeWinPkg = pkg;
+            if (m_netCtrl && m_netCtrl->daemonRunning()) {
+                m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP ") + pkg);
+            }
+            emit windowsChanged();
+            return;
+        }
+    }
+}
+
+void DexController::toggleMinimizeDexWindow(const QString& pkg) {
+    for (int i = 0; i < m_runningWindows.size(); ++i) {
+        auto m = m_runningWindows[i].toMap();
+        if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+            bool minNow = !m.value(QStringLiteral("minimized")).toBool();
+            m.insert(QStringLiteral("minimized"), minNow);
+            m_runningWindows[i] = m;
+            if (!minNow) m_activeWinPkg = pkg;
+            else if (m_activeWinPkg == pkg) m_activeWinPkg.clear();
+            emit windowsChanged();
+            return;
+        }
+    }
+}
+
+void DexController::closeDexWindow(const QString& pkg) {
+    for (int i = 0; i < m_runningWindows.size(); ++i) {
+        if (m_runningWindows[i].toMap().value(QStringLiteral("pkg")).toString() == pkg) {
+            m_runningWindows.removeAt(i);
+            break;
+        }
+    }
+    if (m_activeWinPkg == pkg) {
+        m_activeWinPkg = m_runningWindows.isEmpty() ? QString() : m_runningWindows.last().toMap().value(QStringLiteral("pkg")).toString();
+    }
+    if (m_runningWindows.isEmpty() && m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
+        m_mirrorCtrl->stopMirror();
+    }
+    emit windowsChanged();
+}
+
+void DexController::setWidgetSearchQuery(const QString& q) {
+    if (m_widgetSearch == q) return;
+    m_widgetSearch = q;
+    emit widgetsChanged();
+}
+
+QVariantList DexController::filteredLuminaWidgets() const {
+    QString n = m_widgetSearch.trimmed();
+    if (n.isEmpty()) return m_luminaCatalog;
+    QVariantList out;
+    for (const QVariant& v : m_luminaCatalog) {
+        auto m = v.toMap();
+        if (m.value(QStringLiteral("titleFa")).toString().contains(n, Qt::CaseInsensitive) ||
+            m.value(QStringLiteral("titleEn")).toString().contains(n, Qt::CaseInsensitive)) {
+            out.append(v);
+        }
+    }
+    return out;
+}
+
+QVariantList DexController::filteredPhoneWidgets() const {
+    QString n = m_widgetSearch.trimmed();
+    if (n.isEmpty()) return m_phoneWidgets;
+    QVariantList out;
+    for (const QVariant& v : m_phoneWidgets) {
+        auto m = v.toMap();
+        if (m.value(QStringLiteral("title")).toString().contains(n, Qt::CaseInsensitive) ||
+            m.value(QStringLiteral("pkg")).toString().contains(n, Qt::CaseInsensitive)) {
+            out.append(v);
+        }
+    }
+    return out;
+}
+
+bool DexController::isWidgetActive(const QString& widgetId) const {
+    for (const QVariant& v : m_activeWidgets) {
+        if (v.toMap().value(QStringLiteral("id")).toString() == widgetId) return true;
+    }
+    return false;
+}
+
+void DexController::toggleDesktopWidget(const QString& widgetId, const QString& title, const QString& kind) {
+    if (isWidgetActive(widgetId)) {
+        removeDesktopWidget(widgetId);
+        return;
+    }
+    QVariantMap m;
+    m.insert(QStringLiteral("id"), widgetId);
+    m.insert(QStringLiteral("title"), title);
+    m.insert(QStringLiteral("kind"), kind.isEmpty() ? QStringLiteral("lumina") : kind);
+    // Cascade clean non-overlapping spawn position
+    double nx = 0.68 - (m_activeWidgets.size() % 2) * 0.24;
+    double ny = 0.06 + (m_activeWidgets.size() % 3) * 0.24;
+    m.insert(QStringLiteral("nx"), std::clamp(nx, 0.14, 0.76));
+    m.insert(QStringLiteral("ny"), std::clamp(ny, 0.05, 0.68));
+    m_activeWidgets.append(m);
+    saveDexLayout();
+    emit widgetsChanged();
+}
+
+void DexController::removeDesktopWidget(const QString& widgetId) {
+    for (int i = 0; i < m_activeWidgets.size(); ++i) {
+        if (m_activeWidgets[i].toMap().value(QStringLiteral("id")).toString() == widgetId) {
+            m_activeWidgets.removeAt(i);
+            saveDexLayout();
+            emit widgetsChanged();
+            return;
+        }
+    }
+}
+
+void DexController::moveDesktopWidget(const QString& widgetId, double nx, double ny) {
+    for (int i = 0; i < m_activeWidgets.size(); ++i) {
+        auto m = m_activeWidgets[i].toMap();
+        if (m.value(QStringLiteral("id")).toString() == widgetId) {
+            m.insert(QStringLiteral("nx"), std::clamp(nx, 0.02, 0.84));
+            m.insert(QStringLiteral("ny"), std::clamp(ny, 0.02, 0.78));
+            m_activeWidgets[i] = m;
+            saveDexLayout();
+            emit widgetsChanged();
+            return;
+        }
+    }
+}
+
+void DexController::setQuickNoteText(const QString& txt) {
+    if (m_quickNote == txt) return;
+    m_quickNote = txt;
+    saveDexLayout();
+    emit widgetsChanged();
+}
+
+void DexController::togglePhoneScreenFromDex() {
+    if (m_mirrorCtrl && m_mirrorCtrl->isStreaming()) {
+        m_mirrorCtrl->togglePhonePanelOff();
+    } else if (m_netCtrl && m_netCtrl->daemonRunning()) {
+        m_netCtrl->togglePhoneScreenOff();
+    } else {
+        emit toastRequested(QStringLiteral("Connect phone & start Daemon first"));
+    }
+}
+
+} // namespace syncframe::dex

@@ -42,10 +42,10 @@ Window {
 
     function launchDexWindow() {
         if (!activeDexWin) {
-            activeDexWin = dexComp.createObject(null);
+            activeDexWin = dexComp.createObject(win);
             activeDexWin.closedRequested.connect(function() {
                 var w = activeDexWin; activeDexWin = null;
-                if (w) w.destroy();
+                if (w) Qt.callLater(w.destroy);
                 win.show(); win.raise(); win.requestActivate();
             });
             activeDexWin.toggleSettingsRequested.connect(function(t, sx, sy) { settingsWin.toggleAtTab(t, sx, sy); });
@@ -60,10 +60,10 @@ Window {
 
     function launchMirrorWindow(hideLauncher) {
         if (!activeMirrorWin) {
-            activeMirrorWin = mirrorComp.createObject(null);
+            activeMirrorWin = mirrorComp.createObject(win);
             activeMirrorWin.closedRequested.connect(function() {
                 var w = activeMirrorWin; activeMirrorWin = null;
-                if (w) w.destroy();
+                if (w) Qt.callLater(w.destroy);
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
             activeMirrorWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(2, sx, sy); });
@@ -76,10 +76,10 @@ Window {
 
     function launchSyncWindow(hideLauncher) {
         if (!activeSyncWin) {
-            activeSyncWin = syncComp.createObject(null);
+            activeSyncWin = syncComp.createObject(win);
             activeSyncWin.closedRequested.connect(function() {
                 var w = activeSyncWin; activeSyncWin = null;
-                if (w) w.destroy();
+                if (w) Qt.callLater(w.destroy);
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
             activeSyncWin.openConnectRequested.connect(function(sx, sy) { settingsWin.toggleAtTab(2, sx, sy); });
@@ -92,10 +92,10 @@ Window {
 
     function launchWebcamWindow() {
         if (!activeWebcamWin) {
-            activeWebcamWin = webcamComp.createObject(null);
+            activeWebcamWin = webcamComp.createObject(win);
             activeWebcamWin.closedRequested.connect(function() {
                 var w = activeWebcamWin; activeWebcamWin = null;
-                if (w) w.destroy();
+                if (w) Qt.callLater(w.destroy);
                 if (!activeDexWin) { win.show(); win.raise(); win.requestActivate(); }
             });
         }
@@ -145,7 +145,7 @@ Window {
                         Rectangle {
                             implicitWidth: vTxt.implicitWidth + 10; implicitHeight: 17; radius: 9
                             color: lumina.primaryContainer; anchors.verticalCenter: parent.verticalCenter
-                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.9"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
+                            Text { id: vTxt; anchors.centerIn: parent; text: "2.0.10"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
                         }
                     }
 

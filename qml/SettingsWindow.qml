@@ -146,9 +146,9 @@ Window {
                             Text { text: appState.isRtl ? "زبان طراحی (Lumina Frame 2.0)" : "Design Language"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12 }
                             SlidingPillToggle {
                                 Layout.fillWidth: true; theme: lumina; motion: luminaMotion
-                                options: [ appState.isRtl ? "شیشه مات ویندوز ۱۱" : "Win11 Frosty Acrylic", "Material 3 Expressive" ]
+                                options: [ appState.isRtl ? "فراستی گلس (Frosty Glass)" : "Frosty Glass", "Material 3 Expressive" ]
                                 selectedIndex: appState.isLiquidGlass ? 0 : 1
-                                onSelected: function(idx) { appState.designMode = (idx === 0) ? "LiquidGlass" : "Material3"; }
+                                onSelected: function(idx) { appState.designMode = (idx === 0) ? "FrostyGlass" : "Material3"; }
                             }
                         }
                         ColumnLayout {
@@ -156,7 +156,7 @@ Window {
                             Layout.fillWidth: true; spacing: 6
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: appState.isRtl ? "میزان بلر و شیشه‌مات کل برنامه (Frosty Glass)" : "Global Frosty Glass Blur Level"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12; Layout.fillWidth: true }
+                                Text { text: appState.isRtl ? "میزان بلر فراستی گلس (کل برنامه و اپ)" : "Global Frosty Glass Blur Level"; color: lumina.textSecondary; font.family: lumina.fontFamily; font.pixelSize: 12; Layout.fillWidth: true }
                                 Text { LayoutMirroring.enabled: false; text: Math.round(appState.glassBlurLevel * 100) + "%"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 12; font.weight: Font.Bold }
                             }
                             LuminaSlider {
@@ -227,6 +227,11 @@ Window {
                             Layout.fillWidth: true; spacing: 8
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.lightMotion; text: appState.isRtl ? "چرخش ۳۶۰° نور DeX" : "DeX 360° Light Orbit"; onClicked: appState.lightMotion = !appState.lightMotion }
                             LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.floorReflection; text: appState.isRtl ? "انعکاس آینه‌ای کف" : "Mirrored Floor"; onClicked: appState.floorReflection = !appState.floorReflection }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 8
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoScreenOffOnMirror; text: appState.isRtl ? "خاموشی خودکار صفحه در آینه" : "Auto Screen-Off (Mirror)"; onClicked: appState.autoScreenOffOnMirror = !appState.autoScreenOffOnMirror }
+                            LuminaButton { Layout.fillWidth: true; theme: lumina; motion: luminaMotion; compact: true; active: appState.autoSyncClipboard; text: appState.isRtl ? "سینک خودکار کلیپ‌بورد" : "Auto Clipboard Sync"; onClicked: appState.autoSyncClipboard = !appState.autoSyncClipboard }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
@@ -424,7 +429,7 @@ Window {
                             ColumnLayout {
                                 id: dBox; anchors.fill: parent; anchors.margins: 10; spacing: 4
                                 LayoutMirroring.enabled: false; LayoutMirroring.childrenInherit: true
-                                Text { text: "SyncFrame 2.0.9 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
+                                Text { text: "SyncFrame 2.0.10 — Phase 4.5-A Multi-Window GPU Core"; color: lumina.primary; font.family: "Consolas"; font.pixelSize: 11; font.weight: Font.Bold }
                                 Text { text: "GPU Backend : " + appState.rhiBackend + " | Mode: " + appState.graphicsMode + " | " + appState.fps + " FPS"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Process RAM : " + appState.ramUsageMb.toFixed(1) + " MB (Lazy DeX Assets)"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 10 }
                                 Text { text: "Phone       : " + netState.deviceModel + " | " + netState.deviceAndroid + " | " + netState.deviceSoc; color: lumina.textSecondary; font.family: "Consolas"; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true }

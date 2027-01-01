@@ -1,5 +1,6 @@
 #include "SyncHubController.hpp"
 #include "../core/Win32GlassHelper.hpp"
+#include "Win32VirtualDrag.hpp"
 #include "../transport/CompanionClient.hpp"
 
 #include <QClipboard>
@@ -31,12 +32,66 @@ QString formatSpeed(double bytesPerSec) {
 }
 } // namespace
 
-SyncHubController::SyncHubController(syncframe::transport::ConnectivityController* netCtrl, QObject* parent)
-    : QObject(parent), m_netCtrl(netCtrl) {
+SyncHubController::SyncHubController(syncframe::transport::ConnectivityController* netCtrl,
+                                     syncframe::core::AppState* appState,
+                                     QObject* parent)
+    : QObject(parent), m_netCtrl(netCtrl), m_appState(appState) {
     if (QClipboard* cb = QGuiApplication::clipboard()) {
-        connect(cb, &QClipboard::dataChanged, this, &SyncHubController::inspectPcClipboard);
+        m_lastSyncedClipText = cb->text();
+        connect(cb, &QClipboard::dataChanged, this, [this]() {
+            inspectPcClipboard();
+            if (m_ignoreNextPcClipEvent) { m_ignoreNextPcClipEvent = false; return; }
+            if (!m_appState || !m_appState->autoSyncClipboard()) return;
+            if (!m_netCtrl || !m_netCtrl->isConnected()) return;
+            QString txt = QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text() : QString();
+            if (txt.isEmpty() || txt == m_lastSyncedClipText || m_clipboardSensitive) return;
+            m_lastSyncedClipText = txt;
+            QString ip = m_netCtrl->activePhoneIp();
+            bool hasDaemon = m_netCtrl->daemonRunning();
+            QString b64 = QString::fromLatin1(txt.toUtf8().toBase64());
+            std::thread([this, ip, hasDaemon, b64]() {
+                bool ok = false;
+                if (hasDaemon) {
+                    std::string rep, err;
+                    ok = m_netCtrl->sendDaemonRequestSync("CLIP_SET_B64 " + b64.toStdString(), rep, err) &&
+                         rep.find("\"ok\":true") != std::string::npos;
+                }
+                if (!ok && !ip.isEmpty()) {
+                    QJsonObject obj; QString cErr;
+                    syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("CLIP_SET_B64 ") + b64, obj, cErr, 1500);
+                }
+            }).detach();
+        });
     }
     inspectPcClipboard();
+
+    m_clipSyncTimer.setInterval(1600);
+    connect(&m_clipSyncTimer, &QTimer::timeout, this, [this]() {
+        if (!m_appState || !m_appState->autoSyncClipboard()) return;
+        if (!m_netCtrl || !m_netCtrl->isConnected() || !m_netCtrl->daemonRunning()) return;
+        if (m_clipPollBusy.exchange(true)) return;
+        std::thread([this]() {
+            std::string rep, err;
+            QString pulled;
+            if (m_netCtrl->sendDaemonRequestSync("CLIP_GET_B64", rep, err)) {
+                QJsonObject obj = QJsonDocument::fromJson(QByteArray::fromStdString(rep)).object();
+                if (obj.value(QStringLiteral("ok")).toBool(false)) {
+                    pulled = QString::fromUtf8(QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1()));
+                }
+            }
+            m_clipPollBusy.store(false);
+            if (!pulled.isEmpty()) {
+                QMetaObject::invokeMethod(this, [this, pulled]() {
+                    if (pulled == m_lastSyncedClipText) return;
+                    m_lastSyncedClipText = pulled;
+                    m_ignoreNextPcClipEvent = true;
+                    if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(pulled);
+                    inspectPcClipboard();
+                }, Qt::QueuedConnection);
+            }
+        }).detach();
+    });
+    m_clipSyncTimer.start();
 }
 
 QString SyncHubController::downloadsOutDir() const {
@@ -471,63 +526,84 @@ void SyncHubController::startDragOutItem(const QString& fullPath, const QString&
     bool hasAdb = m_netCtrl && m_netCtrl->isConnected();
     if (ip.isEmpty() && !hasAdb) { emit toastRequested(QStringLiteral("Connect phone first")); return; }
 
-    QVariantList targets;
+    QList<VirtualDragItem> virtItems;
+    auto collectMeta = [&](const QString& rPath, const QString& relName, bool dirFlag, int64_t sz, auto& selfRef) -> void {
+        if (!dirFlag) { virtItems.append(VirtualDragItem{relName, rPath, sz}); return; }
+        if (!ip.isEmpty()) {
+            QJsonObject obj; QString cErr;
+            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("LIST_DIR ") + rPath, obj, cErr, 1800)) {
+                for (const QJsonValue& val : obj.value(QStringLiteral("entries")).toArray()) {
+                    QJsonObject e = val.toObject();
+                    QString cn = e.value(QStringLiteral("name")).toString();
+                    selfRef(e.value(QStringLiteral("fullPath")).toString(),
+                            relName + QStringLiteral("/") + cn,
+                            e.value(QStringLiteral("isDir")).toBool(false),
+                            static_cast<int64_t>(e.value(QStringLiteral("size")).toDouble(0)),
+                            selfRef);
+                }
+            }
+        }
+    };
+
     if (m_selectedPaths.contains(fullPath) && m_selectedPaths.size() > 1) {
         for (const QVariant& v : m_fileEntries) {
             auto m = v.toMap();
-            if (m_selectedPaths.contains(m.value(QStringLiteral("fullPath")).toString())) targets.append(m);
+            QString fp = m.value(QStringLiteral("fullPath")).toString();
+            if (m_selectedPaths.contains(fp)) {
+                collectMeta(fp, m.value(QStringLiteral("name")).toString(),
+                            m.value(QStringLiteral("isDir")).toBool(),
+                            m.value(QStringLiteral("sizeBytes")).toLongLong(), collectMeta);
+            }
         }
     } else {
-        QVariantMap single;
-        single.insert(QStringLiteral("fullPath"), fullPath);
-        single.insert(QStringLiteral("name"), name);
-        single.insert(QStringLiteral("isDir"), isDir);
-        targets.append(single);
-    }
-
-    QString tmpDir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("SyncFrame_DragOut"));
-    QDir().mkpath(tmpDir);
-
-    m_transferring = true; m_transferProgress = 0.0; m_transferSpeedText = QStringLiteral("0%");
-    m_transferStatus = QStringLiteral("Preparing %1 item(s) for Windows drop...").arg(targets.size());
-    emit transferChanged();
-
-    QList<QUrl> readyUrls;
-    QString lastErr;
-    QEventLoop waitLoop;
-
-    std::thread worker([&]() {
-        for (const QVariant& v : targets) {
+        int64_t sz = 0;
+        for (const QVariant& v : m_fileEntries) {
             auto m = v.toMap();
-            QString localPath, err;
-            if (pullRemoteRecursive(ip, hasAdb,
-                                    m.value(QStringLiteral("fullPath")).toString(),
-                                    m.value(QStringLiteral("name")).toString(),
-                                    m.value(QStringLiteral("isDir")).toBool(),
-                                    tmpDir, localPath, err)) {
-                readyUrls.append(QUrl::fromLocalFile(localPath));
-            } else { lastErr = err; }
+            if (m.value(QStringLiteral("fullPath")).toString() == fullPath) { sz = m.value(QStringLiteral("sizeBytes")).toLongLong(); break; }
         }
-        QMetaObject::invokeMethod(&waitLoop, &QEventLoop::quit, Qt::QueuedConnection);
-    });
-    waitLoop.exec();
-    if (worker.joinable()) worker.join();
-
-    m_transferring = false; m_transferSpeedText.clear();
-    emit transferChanged();
-
-    if (readyUrls.isEmpty()) {
-        emit toastRequested(QStringLiteral("Drag-out failed: %1").arg(lastErr));
-        return;
+        collectMeta(fullPath, name, isDir, sz, collectMeta);
     }
 
-    auto* drag = new QDrag(this);
-    auto* mime = new QMimeData();
-    mime->setUrls(readyUrls);
-    drag->setMimeData(mime);
-    Qt::DropAction act = drag->exec(Qt::CopyAction);
-    if (act != Qt::IgnoreAction) {
-        emit toastRequested(QStringLiteral("Transferred %1 item(s) to Windows!").arg(readyUrls.size()));
+    if (virtItems.isEmpty()) { emit toastRequested(QStringLiteral("Folder is empty — nothing to drag")); return; }
+
+    bool dropped = Win32VirtualDrag::performVirtualDragOut(
+        virtItems,
+        [this, ip, hasAdb](const QString& remotePath, QByteArray& outBytes) -> bool {
+            QString fn = QFileInfo(remotePath).fileName();
+            auto t0 = std::chrono::steady_clock::now();
+            m_transferring = true; m_transferProgress = 0.0; m_transferSpeedText = QStringLiteral("0%");
+            m_transferStatus = QStringLiteral("Transferring %1 -> Windows...").arg(fn);
+            emit transferChanged();
+
+            bool ok = false; QString errMsg; QEventLoop waitLoop;
+            std::thread t([&]() {
+                if (!ip.isEmpty()) {
+                    ok = syncframe::transport::CompanionClient::pullBinaryToBytes(
+                        ip, QStringLiteral("PULL_FILE ") + remotePath, outBytes,
+                        [this, t0, fn](int64_t d, int64_t tot) {
+                            double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                            updateTransferStats(d, tot, sec, QStringLiteral("Transferring %1").arg(fn));
+                        }, errMsg);
+                }
+                if (!ok && hasAdb) {
+                    std::vector<uint8_t> vec; std::string adbErr;
+                    if (m_netCtrl->pullBytesSync(remotePath.toStdString(), vec, adbErr)) {
+                        outBytes = QByteArray(reinterpret_cast<const char*>(vec.data()), static_cast<int>(vec.size()));
+                        ok = true;
+                    }
+                }
+                QMetaObject::invokeMethod(&waitLoop, &QEventLoop::quit, Qt::QueuedConnection);
+            });
+            waitLoop.exec();
+            if (t.joinable()) t.join();
+
+            m_transferring = false; m_transferProgress = ok ? 1.0 : 0.0; m_transferSpeedText.clear();
+            emit transferChanged();
+            return ok;
+        });
+
+    if (dropped) {
+        emit toastRequested(QStringLiteral("Dropped %1 item(s) directly into Windows!").arg(virtItems.size()));
     }
 }
 

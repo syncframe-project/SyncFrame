@@ -17,7 +17,7 @@ import java.util.concurrent.Executors;
 public final class Server {
 
     public static final String SOCKET_NAME = "syncframe_daemon_v2";
-    public static final String DAEMON_VERSION = "2.0.9-opt";
+    public static final String DAEMON_VERSION = "2.0.10";
 
     private static volatile boolean running = true;
     private static final Object INPUT_LOCK = new Object();
@@ -100,6 +100,21 @@ public final class Server {
                     boolean ok;
                     synchronized (INPUT_LOCK) { ok = inputInjector.setAndroidClipboard(txt); }
                     reply = "{\"ok\":" + ok + "}";
+                } else if (cmd.startsWith("INJECT_TEXT_B64 ")) {
+                    byte[] raw = Base64.decode(cmd.substring(16).trim(), Base64.DEFAULT);
+                    String payload = new String(raw, StandardCharsets.UTF_8);
+                    boolean injected;
+                    synchronized (INPUT_LOCK) { injected = inputInjector.injectUnicodeText(payload); }
+                    reply = "{\"ok\":" + injected + ",\"chars\":" + payload.length() + "}";
+                } else if (cmd.startsWith("INJECT_KEY_META ")) {
+                    String[] parts = cmd.substring(16).trim().split("\\s+");
+                    boolean injected = false;
+                    if (parts.length >= 2) {
+                        int kc = Integer.parseInt(parts[0]);
+                        int meta = Integer.parseInt(parts[1]);
+                        synchronized (INPUT_LOCK) { injected = inputInjector.injectKeyCodeWithMeta(kc, meta); }
+                    }
+                    reply = "{\"ok\":" + injected + "}";
                 } else if (cmd.startsWith("INJECT_TEXT ")) {
                     String payload = cmd.substring(12);
                     boolean injected;
@@ -118,7 +133,7 @@ public final class Server {
                         float nx = Float.parseFloat(parts[1]);
                         float ny = Float.parseFloat(parts[2]);
                         synchronized (INPUT_LOCK) {
-                            injected = inputInjector.injectTouch(act, nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight());
+                            injected = inputInjector.injectTouch(act, nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight());
                         }
                     }
                     reply = "{\"ok\":" + injected + "}";
@@ -130,7 +145,7 @@ public final class Server {
                         float ny = Float.parseFloat(parts[1]);
                         float dy = Float.parseFloat(parts[2]);
                         synchronized (INPUT_LOCK) {
-                            injected = inputInjector.injectScroll(nx * streamer.getScreenWidth(), ny * streamer.getScreenHeight(), dy);
+                            injected = inputInjector.injectScroll(nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight(), dy);
                         }
                     }
                     reply = "{\"ok\":" + injected + "}";

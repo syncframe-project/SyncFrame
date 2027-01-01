@@ -24,7 +24,7 @@ std::vector<uint8_t> VideoStreamFraming::encodeUnit(const VideoAccessUnit& u) {
     out[0] = 'S'; out[1] = 'F'; out[2] = 'V'; out[3] = '3';
     out[4] = static_cast<uint8_t>(u.codec);
     out[5] = u.flags;
-    out[6] = 0; out[7] = 0;
+    out[6] = static_cast<uint8_t>(u.rotation & 0x03u); out[7] = 0;
     writeBe32(out.data() + 8, static_cast<uint32_t>(u.nalBytes.size()));
     writeBe64(out.data() + 12, u.ptsUs);
     writeBe16(out.data() + 20, u.width);
@@ -44,6 +44,7 @@ bool VideoStreamFraming::decodeSingle(const uint8_t* data, size_t len, VideoAcce
     uint8_t cid = data[4];
     outUnit.codec = (cid == 3) ? VideoCodecId::Av1 : ((cid == 2) ? VideoCodecId::Hevc : VideoCodecId::H264);
     outUnit.flags = data[5];
+    outUnit.rotation = static_cast<uint8_t>(data[6] & 0x03u);
     outUnit.ptsUs = readBe64(data + 12);
     outUnit.width = readBe16(data + 20);
     outUnit.height = readBe16(data + 22);

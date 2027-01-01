@@ -6,14 +6,14 @@ import SyncFrame.Video 2.0
 
 Window {
     id: win
-    property bool isLandscape: (mirrorState.rotationQuarterTurns % 2) === 1
+    property bool isLandscape: mirrorState.isLandscapeStream || ((mirrorState.rotationQuarterTurns % 2) === 1)
     property bool pinOnTop: false
     property bool showPersianPop: false
     property bool showCalibration: false
 
-    width: isLandscape ? 830 : 444
-    height: isLandscape ? 464 : 810
-    minimumWidth: 320; minimumHeight: 420
+    width: isLandscape ? 880 : 444
+    height: isLandscape ? 468 : 810
+    minimumWidth: 320; minimumHeight: 340
     visible: true
     color: "transparent"
     title: netState.deviceModel + " — SyncFrame Mirror"
@@ -27,11 +27,10 @@ Window {
         if (netState.isConnected && netState.daemonRunning) {
             mirrorState.startMirror("mirror");
         }
+        videoCanvas.forceActiveFocus();
     }
-    onClosing: {
-        mirrorState.stopMirror();
-        closedRequested();
-    }
+    onPinOnTopChanged: { if (visible) Qt.callLater(function() { appState.registerGlassWindow(win, true, true); }); }
+    onClosing: { mirrorState.stopMirror(); closedRequested(); }
 
     LuminaTheme { id: lumina }
     LuminaMotion { id: luminaMotion }
@@ -40,7 +39,6 @@ Window {
         anchors.fill: parent
         spacing: 8
 
-        // LEFT: Clean Frameless Phone Screen Container ONLY!
         AcrylicShell {
             id: phoneShell
             Layout.fillWidth: true
@@ -52,18 +50,23 @@ Window {
                 anchors.fill: parent
                 spacing: 0
 
-                // Slim Draggable Phone Titlebar (28px — exact v0.5.1 compact feel!)
                 Item {
                     Layout.fillWidth: true; Layout.preferredHeight: 30
                     MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
                     RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 8; spacing: 6
+                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 6
                         Rectangle { width: 7; height: 7; radius: 4; color: mirrorState.isStreaming ? "#10B981" : "#F59E0B" }
                         Text {
                             LayoutMirroring.enabled: false
                             text: (netState.deviceModel !== "-" ? netState.deviceModel : "Android") + "  •  " + mirrorState.streamFps + " FPS"
                             color: "#E2E8F0"; font.family: "Consolas"; font.pixelSize: 10; font.weight: Font.Bold
                             Layout.fillWidth: true; elide: Text.ElideRight
+                        }
+                        Rectangle {
+                            visible: mirrorState.persianKeyboardMode
+                            implicitWidth: kbTag.implicitWidth + 10; implicitHeight: 16; radius: 8
+                            color: lumina.primaryContainer
+                            Text { id: kbTag; anchors.centerIn: parent; text: "FA ISIRI"; color: "#FFFFFF"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
                         }
                         Text {
                             LayoutMirroring.enabled: false
@@ -73,7 +76,6 @@ Window {
                     }
                 }
 
-                // Live GPU H.265/AV1 YUV Video Surface (`channelId: "mirror"`)
                 Rectangle {
                     id: videoCanvas
                     Layout.fillWidth: true
@@ -83,6 +85,14 @@ Window {
                     radius: 14
                     color: "#030407"
                     clip: true
+                    focus: true
+
+                    Keys.onPressed: function(event) {
+                        if (win.showPersianPop && faField.activeFocus) return;
+                        if (mirrorState.handlePhysicalKeyPress(event.key, event.modifiers, event.text)) {
+                            event.accepted = true;
+                        }
+                    }
 
                     MirrorVideoItem {
                         id: mirrorItem
@@ -92,19 +102,13 @@ Window {
                         Behavior on rotation { enabled: !luminaMotion.reduced; SpringAnimation { spring: luminaMotion.jellySpring; damping: luminaMotion.jellyDamping } }
                     }
 
-                    // Placeholder when not streaming
                     ColumnLayout {
                         anchors.centerIn: parent; width: parent.width - 40; spacing: 10
                         visible: !mirrorItem.hasFrame
                         LuminaIcon { Layout.alignment: Qt.AlignHCenter; name: "mirror"; width: 42; height: 42; color: lumina.primary }
-                        Text {
-                            Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                            text: mirrorState.mirrorStatus
-                            color: "#CBD5E1"; font.family: lumina.fontFamily; font.pixelSize: 11
-                        }
+                        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: mirrorState.mirrorStatus; color: "#CBD5E1"; font.family: lumina.fontFamily; font.pixelSize: 11 }
                         LuminaButton {
-                            Layout.alignment: Qt.AlignHCenter
-                            theme: lumina; motion: luminaMotion; active: true
+                            Layout.alignment: Qt.AlignHCenter; theme: lumina; motion: luminaMotion; active: true
                             text: (!netState.isConnected || !netState.daemonRunning)
                                 ? (appState.isRtl ? "اتصال و اجرای دیمن" : "Connect & Start Daemon")
                                 : (appState.isRtl ? "شروع آینه H.265/AV1" : "Start H.265/AV1 Mirror")
@@ -115,11 +119,11 @@ Window {
                         }
                     }
 
-                    // Direct Low-Latency Mouse -> Persistent Touch & Scroll
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         onPressed: function(mouse) {
+                            videoCanvas.forceActiveFocus();
                             if (mouse.button === Qt.RightButton) { mirrorState.sendKey(4); return; }
                             if (mouse.button === Qt.MiddleButton) { mirrorState.sendKey(3); return; }
                             mirrorState.handlePointerEvent(0, mouse.x, mouse.y, width, height);
@@ -133,7 +137,6 @@ Window {
                         onWheel: function(wheel) { mirrorState.handleWheelScroll(wheel.x, wheel.y, width, height, wheel.angleDelta.y); }
                     }
 
-                    // 120Hz Glowing Laser Pointer Overlay
                     Item {
                         anchors.fill: parent; visible: mirrorState.laserActive
                         Repeater {
@@ -151,7 +154,6 @@ Window {
                         }
                     }
 
-                    // Floating Persian Quick-Type Strip (Anchored neatly at bottom of phone!)
                     Rectangle {
                         visible: win.showPersianPop
                         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8
@@ -160,16 +162,15 @@ Window {
                             anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6; spacing: 6
                             TextField {
                                 id: faField; Layout.fillWidth: true
-                                placeholderText: appState.isRtl ? "تایپ فارسی (گ پ ژ چ) + Enter..." : "Persian / Unicode + Enter..."
+                                placeholderText: appState.isRtl ? "متن فارسی/انگلیسی + Enter..." : "Type text & Enter..."
                                 color: "#FFFFFF"; placeholderTextColor: "#94A3B8"; font.family: lumina.fontFamily; font.pixelSize: 11
                                 background: Rectangle { color: "transparent" }
-                                onAccepted: { mirrorState.sendPersianText(faField.text); faField.text = ""; }
+                                onAccepted: { mirrorState.sendPersianText(faField.text); faField.text = ""; videoCanvas.forceActiveFocus(); }
                             }
-                            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: true; text: "↵"; onClicked: { mirrorState.sendPersianText(faField.text); faField.text = ""; } }
+                            LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: true; text: "↵"; onClicked: { mirrorState.sendPersianText(faField.text); faField.text = ""; videoCanvas.forceActiveFocus(); } }
                         }
                     }
 
-                    // Magic Input 4-Point Calibration Mini-Overlay
                     Rectangle {
                         anchors.fill: parent; visible: win.showCalibration; color: Qt.rgba(0.02, 0.03, 0.06, 0.80)
                         ColumnLayout {
@@ -178,19 +179,17 @@ Window {
                             RowLayout {
                                 Layout.alignment: Qt.AlignHCenter; spacing: 8
                                 LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: true; text: appState.isRtl ? "کالیبره ۱:۱" : "Calibrate 1:1"; onClicked: { mirrorState.applyFourPointCalibration(0,0,1,0,1,1,0,1); win.showCalibration = false; } }
-                                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; text: "✕"; onClicked: win.showCalibration = false }
+                                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; onClicked: win.showCalibration = false }
                             }
                         }
                     }
                 }
             }
 
-            // Corner Resize Handle
             LuminaToastBanner { theme: lumina; bottomOffset: 14 }
             MouseArea { z: 200; anchors.right: parent.right; anchors.bottom: parent.bottom; width: 16; height: 16; cursorShape: Qt.SizeFDiagCursor; onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge) }
         }
 
-        // RIGHT: Sleek Slim Vertical Side Toolbar (46px — EXACT v0.5.1 Compact Side Dock!)
         AcrylicShell {
             Layout.preferredWidth: 46
             Layout.fillHeight: true
@@ -204,27 +203,25 @@ Window {
 
                 Repeater {
                     model: [
-                        { id: "launcher", ico: "home",     tipFa: "بازگشت به خانه",   tipEn: "Back to Home",       act: false },
-                        { id: "volUp",    ico: "volUp",    tipFa: "افزایش صدا",       tipEn: "Volume Up",          act: false },
-                        { id: "volDn",    ico: "volDown",  tipFa: "کاهش صدا",         tipEn: "Volume Down",        act: false },
-                        { id: "screen",   ico: "power",    tipFa: "خاموش/روشن صفحه",  tipEn: "Screen Off / On",    act: netState.phonePanelOff },
-                        { id: "back",     ico: "back",     tipFa: "بازگشت (Back)",    tipEn: "Back",               act: false },
-                        { id: "home",     ico: "mirror",   tipFa: "خانه گوشی",        tipEn: "Phone Home",         act: false },
-                        { id: "recents",  ico: "recents",  tipFa: "برنامه‌های اخیر",  tipEn: "Recent Apps",        act: false },
-                        { id: "rotate",   ico: "rotate",   tipFa: "چرخش صفحه",        tipEn: "Rotate Display",     act: false },
-                        { id: "persian",  ico: "keyboard", tipFa: "تایپ سریع فارسی",  tipEn: "Persian Quick-Type", act: win.showPersianPop },
-                        { id: "magic",    ico: "magic",    tipFa: "Magic Input",      tipEn: "Magic Input",        act: mirrorState.magicInputActive },
-                        { id: "laser",    ico: "laser",    tipFa: "نشانگر لیزری",     tipEn: "Laser Pointer",      act: mirrorState.laserActive },
-                        { id: "pin",      ico: "pin",      tipFa: "پین روی پنجره‌ها", tipEn: "Always on Top",      act: win.pinOnTop }
+                        { id: "launcher", ico: "home",     tipFa: "بازگشت به خانه",                   tipEn: "Back to Home",                act: false },
+                        { id: "volUp",    ico: "volUp",    tipFa: "افزایش صدا",                       tipEn: "Volume Up",                   act: false },
+                        { id: "volDn",    ico: "volDown",  tipFa: "کاهش صدا",                         tipEn: "Volume Down",                 act: false },
+                        { id: "screen",   ico: "power",    tipFa: "خاموش/روشن صفحه گوشی",              tipEn: "Phone Screen Off / On",       act: netState.phonePanelOff },
+                        { id: "back",     ico: "back",     tipFa: "بازگشت (Back)",                    tipEn: "Back",                        act: false },
+                        { id: "home",     ico: "mirror",   tipFa: "خانه گوشی",                        tipEn: "Phone Home",                  act: false },
+                        { id: "recents",  ico: "recents",  tipFa: "برنامه‌های اخیر",                  tipEn: "Recent Apps",                 act: false },
+                        { id: "rotate",   ico: "rotate",   tipFa: "چرخش دستی صفحه",                   tipEn: "Manual Rotate",               act: false },
+                        { id: "persian",  ico: "keyboard", tipFa: "کیبورد فیزیکی فارسی (ISIRI • گ پ)", tipEn: "Hardware Persian ISIRI-9147", act: mirrorState.persianKeyboardMode },
+                        { id: "magic",    ico: "magic",    tipFa: "Magic Input",                      tipEn: "Magic Input",                 act: mirrorState.magicInputActive },
+                        { id: "laser",    ico: "laser",    tipFa: "نشانگر لیزری",                     tipEn: "Laser Pointer",               act: mirrorState.laserActive },
+                        { id: "pin",      ico: "pin",      tipFa: "پین روی پنجره‌ها",                 tipEn: "Always on Top",               act: win.pinOnTop }
                     ]
                     delegate: Rectangle {
                         id: tbBtn
                         required property var modelData
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
-                        color: modelData.act
-                            ? lumina.primaryContainer
-                            : (tbMa.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent")
+                        color: modelData.act ? lumina.primaryContainer : (tbMa.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent")
                         border.width: modelData.act ? 1 : 0
                         border.color: lumina.primary
 
@@ -250,7 +247,7 @@ Window {
                                 else if (id === "home") mirrorState.sendKey(3);
                                 else if (id === "recents") mirrorState.sendKey(187);
                                 else if (id === "rotate") mirrorState.rotateDisplay();
-                                else if (id === "persian") win.showPersianPop = !win.showPersianPop;
+                                else if (id === "persian") { mirrorState.persianKeyboardMode = !mirrorState.persianKeyboardMode; videoCanvas.forceActiveFocus(); }
                                 else if (id === "magic") { mirrorState.toggleMagicInput(); if (mirrorState.magicInputActive) win.showCalibration = true; }
                                 else if (id === "laser") mirrorState.laserActive = !mirrorState.laserActive;
                                 else if (id === "pin") win.pinOnTop = !win.pinOnTop;
@@ -261,7 +258,6 @@ Window {
 
                 Item { Layout.fillHeight: true }
 
-                // Close Mirror Button (Red pill at bottom of side dock — just like v0.5.1!)
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
                     color: clMa.containsMouse ? "#DC2626" : Qt.rgba(0.86, 0.15, 0.15, 0.25)

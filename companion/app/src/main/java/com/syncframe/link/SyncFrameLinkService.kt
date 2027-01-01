@@ -49,7 +49,9 @@ class SyncFrameLinkService : Service() {
         const val ACTION_DISCONNECT = "com.syncframe.link.ACTION_DISCONNECT"
         @Volatile var isRunning = false
         @Volatile var activeClients = 0
-        @Volatile var lastEvent = "Ready on port $PORT"
+        @Volatile var lastEvent = "Waiting for Windows PC on :$PORT"
+        @Volatile var lastPcPingMs: Long = 0L
+        fun isPcConnectedNow(): Boolean = lastPcPingMs > 0L && (System.currentTimeMillis() - lastPcPingMs) < 9000L
 
         fun getLocalWifiIp(): String {
             try {
@@ -147,6 +149,8 @@ class SyncFrameLinkService : Service() {
                 while (isRunning) {
                     val sock = ss.accept()
                     sock.tcpNoDelay = true
+                    sock.sendBufferSize = 1048576
+                    sock.receiveBufferSize = 1048576
                     sock.soTimeout = 15000
                     pool.execute { handleClient(sock) }
                 }
@@ -181,17 +185,33 @@ class SyncFrameLinkService : Service() {
     private fun handleClient(sock: Socket) {
         activeClients++
         try {
-            val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 65536))
-            val dos = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 65536))
+            val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 524288))
+            val dos = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 524288))
 
             val reqLine = readLineUtf8(dis)?.trim() ?: return
+            if (reqLine != "PC_BYE") {
+                lastPcPingMs = System.currentTimeMillis()
+                mainHandler.post { ThemeBridge.pcConnected.value = true }
+            }
             when {
+                reqLine == "HEARTBEAT" -> {
+                    writeLineUtf8(dos, """{"ok":true,"alive":true}""")
+                }
+                reqLine == "PC_BYE" -> {
+                    lastPcPingMs = 0L
+                    webcamStreamer.stop()
+                    try { activeWebcamSocket?.close() } catch (_: Throwable) {}
+                    activeWebcamSocket = null
+                    lastEvent = "Disconnected from Windows PC"
+                    mainHandler.post { ThemeBridge.pcConnected.value = false }
+                    writeLineUtf8(dos, """{"ok":true,"bye":true}""")
+                }
                 reqLine == "HELLO" -> {
                     val bm = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                     val lvl = bm?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                     val temp = (bm?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
                     val media = SyncFrameNotificationListener.queryActiveMedia(this)
-                    val json = """{"ok":true,"version":"2.0.9","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
+                    val json = """{"ok":true,"version":"2.0.10","model":"${esc(Build.MODEL)}","sdk":${Build.VERSION.SDK_INT},"battery":$lvl,"tempC":$temp,"notifsReady":${SyncFrameNotificationListener.isConnectedToSystem},"mediaTitle":"${esc(media.title)}","mediaArtist":"${esc(media.artist)}","mediaPlaying":${media.isPlaying}}"""
                     writeLineUtf8(dos, json)
                 }
 
@@ -217,7 +237,7 @@ class SyncFrameLinkService : Service() {
                     } else {
                         writeLineUtf8(dos, """{"ok":true,"size":${f.length()},"name":"${esc(f.name)}"}""")
                         FileInputStream(f).use { fis ->
-                            val buf = ByteArray(65536)
+                            val buf = ByteArray(524288)
                             while (true) {
                                 val n = fis.read(buf)
                                 if (n <= 0) break
@@ -241,7 +261,7 @@ class SyncFrameLinkService : Service() {
                         outFile.parentFile?.mkdirs()
                         writeLineUtf8(dos, """{"ok":true,"ready":true}""")
                         FileOutputStream(outFile).use { fos ->
-                            val buf = ByteArray(65536)
+                            val buf = ByteArray(524288)
                             var rem = size
                             while (rem > 0) {
                                 val want = minOf(buf.size.toLong(), rem).toInt()
@@ -334,7 +354,7 @@ class SyncFrameLinkService : Service() {
                     } else {
                         writeLineUtf8(dos, """{"ok":true,"size":${newest.length()},"name":"${esc(newest.name)}"}""")
                         FileInputStream(newest).use { fis ->
-                            val buf = ByteArray(65536)
+                            val buf = ByteArray(524288)
                             while (true) {
                                 val n = fis.read(buf)
                                 if (n <= 0) break
@@ -400,11 +420,12 @@ class SyncFrameLinkService : Service() {
 
                 reqLine.startsWith("SYNC_THEME ") -> {
                     val parts = reqLine.substring(11).trim().split(" ")
-                    val dm = parts.getOrNull(0) ?: "LiquidGlass"
+                    val dm = parts.getOrNull(0) ?: "FrostyGlass"
                     val ph = parts.getOrNull(1) ?: "#F72585"
                     val sh = parts.getOrNull(2) ?: "#7209B7"
                     val lg = parts.getOrNull(3) ?: ThemeBridge.language.value
-                    mainHandler.post { ThemeBridge.apply(this, dm, ph, sh, lg, persist = true) }
+                    val bl = parts.getOrNull(4)?.toFloatOrNull() ?: ThemeBridge.blurLevel.value
+                    mainHandler.post { ThemeBridge.apply(this, dm, ph, sh, lg, bl, persist = true) }
                     lastEvent = "Theme synced ($dm • $ph)"
                     writeLineUtf8(dos, """{"ok":true,"synced":true}""")
                 }

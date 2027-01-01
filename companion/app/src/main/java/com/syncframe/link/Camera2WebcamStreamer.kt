@@ -33,6 +33,7 @@ class Camera2WebcamStreamer(private val context: Context) {
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var requestBuilder: CaptureRequest.Builder? = null
+    private var activeCamHandler: Handler? = null
     private var sensorRect: Rect? = null
     private var maxZoom = 4.0f
 
@@ -41,21 +42,19 @@ class Camera2WebcamStreamer(private val context: Context) {
         useFront = front
         torchEnabled = torch && !front
         zoomRatio = zoom.coerceIn(1.0f, maxZoom)
-        if (lensChanged) {
-            stop()
-            return
-        }
-        applyLiveRequestParams()
+        if (lensChanged) { stop(); return }
+        val h = activeCamHandler
+        if (h != null) h.post { applyLiveRequestParams() }
+        else applyLiveRequestParams()
     }
 
     private fun applyLiveRequestParams() {
         val bld = requestBuilder ?: return
         val sess = captureSession ?: return
+        val h = activeCamHandler
         try {
-            bld.set(
-                CaptureRequest.FLASH_MODE,
-                if (torchEnabled) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF
-            )
+            bld.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            bld.set(CaptureRequest.FLASH_MODE, if (torchEnabled) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
             val sr = sensorRect
             if (sr != null && zoomRatio > 1.01f) {
                 val cropW = (sr.width() / zoomRatio).toInt().coerceAtLeast(16)
@@ -66,7 +65,7 @@ class Camera2WebcamStreamer(private val context: Context) {
             } else if (sr != null) {
                 bld.set(CaptureRequest.SCALER_CROP_REGION, sr)
             }
-            sess.setRepeatingRequest(bld.build(), null, null)
+            sess.setRepeatingRequest(bld.build(), null, h)
         } catch (_: Throwable) {}
     }
 
@@ -77,9 +76,7 @@ class Camera2WebcamStreamer(private val context: Context) {
         val choices = map?.getOutputSizes(MediaCodec::class.java)
             ?.filter { it.width <= 1920 && it.height <= 1080 && it.width >= 640 && it.height >= 360 }
             ?: emptyList()
-        if (choices.isEmpty()) {
-            return Size(((reqW.coerceIn(640, 1920)) / 16) * 16, ((reqH.coerceIn(360, 1080)) / 16) * 16)
-        }
+        if (choices.isEmpty()) return Size(1280, 720)
         val exact = choices.firstOrNull { it.width == reqW && it.height == reqH }
         if (exact != null) return exact
         return choices.minByOrNull { abs(it.width - reqW) * 2 + abs(it.height - reqH) * 2 } ?: Size(1280, 720)
@@ -105,8 +102,8 @@ class Camera2WebcamStreamer(private val context: Context) {
             maxZoom = (chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f).coerceIn(1.0f, 8.0f)
 
             val chosenSize = chooseSupportedVideoSize(chars, width, height)
-            val encW = (chosenSize.width / 16) * 16
-            val encH = (chosenSize.height / 16) * 16
+            val encW = chosenSize.width
+            val encH = chosenSize.height
             val bitrate = if (encW >= 1920) 8_000_000 else 5_000_000
 
             var codecId = 2
@@ -136,6 +133,7 @@ class Camera2WebcamStreamer(private val context: Context) {
 
             val camThread = HandlerThread("SyncFrameCam2").apply { start() }
             val camHandler = Handler(camThread.looper)
+            activeCamHandler = camHandler
             val openLatch = CountDownLatch(1)
             val closeLatch = CountDownLatch(1)
             var cameraOpened = false
@@ -157,9 +155,7 @@ class Camera2WebcamStreamer(private val context: Context) {
                             camera.createCaptureSession(listOf(inputSurface), object : CameraCaptureSession.StateCallback() {
                                 override fun onConfigured(session: CameraCaptureSession) {
                                     captureSession = session
-                                    try { applyLiveRequestParams() } catch (_: Throwable) {
-                                        try { session.setRepeatingRequest(bld.build(), null, camHandler) } catch (_: Throwable) {}
-                                    }
+                                    applyLiveRequestParams()
                                     openLatch.countDown()
                                 }
                                 override fun onConfigureFailed(session: CameraCaptureSession) { running = false; openLatch.countDown() }
@@ -167,14 +163,8 @@ class Camera2WebcamStreamer(private val context: Context) {
                         } catch (_: Throwable) { running = false; openLatch.countDown() }
                     }
                     override fun onClosed(camera: CameraDevice) { closeLatch.countDown() }
-                    override fun onDisconnected(camera: CameraDevice) {
-                        running = false; openLatch.countDown()
-                        try { camera.close() } catch (_: Throwable) { closeLatch.countDown() }
-                    }
-                    override fun onError(camera: CameraDevice, error: Int) {
-                        running = false; openLatch.countDown()
-                        try { camera.close() } catch (_: Throwable) { closeLatch.countDown() }
-                    }
+                    override fun onDisconnected(camera: CameraDevice) { running = false; openLatch.countDown(); try { camera.close() } catch (_: Throwable) { closeLatch.countDown() } }
+                    override fun onError(camera: CameraDevice, error: Int) { running = false; openLatch.countDown(); try { camera.close() } catch (_: Throwable) { closeLatch.countDown() } }
                 }, camHandler)
 
                 if (!openLatch.await(5, TimeUnit.SECONDS)) running = false
@@ -207,6 +197,7 @@ class Camera2WebcamStreamer(private val context: Context) {
             } catch (_: Throwable) {
             } finally {
                 running = false
+                activeCamHandler = null
                 try { captureSession?.stopRepeating() } catch (_: Throwable) {}
                 try { captureSession?.close() } catch (_: Throwable) {}
                 try { cameraDevice?.close() } catch (_: Throwable) {}

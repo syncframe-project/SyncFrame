@@ -12,8 +12,8 @@ static void check(bool c, const std::string& l) { if (c) { ++gPass; std::cout <<
 int main() {
     std::cout << "=== SyncFrame 2.0 Phase 3 SFV3 (HEVC/AV1) & Magic Input Tests (C++20) ===\n";
     {
-        VideoAccessUnit u1{VideoCodecId::Hevc, 1, 123456ULL, 1080, 2400, {0x00, 0x00, 0x00, 0x01, 0x40, 0x01}};
-        VideoAccessUnit u2{VideoCodecId::Av1,  2, 140122ULL, 1440, 3200, {0x12, 0x00, 0x0A, 0x0B}};
+        VideoAccessUnit u1{VideoCodecId::Hevc, 1, 0, 123456ULL, 1080, 2400, {0x00, 0x00, 0x00, 0x01, 0x40, 0x01}};
+        VideoAccessUnit u2{VideoCodecId::Av1,  2, 1, 140122ULL, 1440, 3200, {0x12, 0x00, 0x0A, 0x0B}};
         auto b1 = VideoStreamFraming::encodeUnit(u1), b2 = VideoStreamFraming::encodeUnit(u2);
         VideoStreamAssembler asmbl;
         uint8_t noise[4] = {0xAA, 0xBB, 0xCC, 0xDD};

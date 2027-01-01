@@ -21,31 +21,44 @@ namespace syncframe::core {
 
 #ifdef _WIN32
 namespace {
+struct AccentPolicy { int accentState; int accentFlags; int gradientColor; int animationId; };
+struct WindowCompositionAttributeData { int attribute; void* data; size_t sizeOfData; };
+using SetWcaFn = BOOL(WINAPI*)(HWND, WindowCompositionAttributeData*);
+
 HWND gNotifyHwnd = nullptr;
 bool gTrayAdded = false;
 constexpr UINT kTrayIconId = 2026;
 constexpr UINT_PTR kGlassSubclassId = 0x53463201;
 
+void applyDarkClearAcrylic(HWND hwnd, bool enableGlass, double blurLevel) {
+    HMODULE hUser = GetModuleHandleW(L"user32.dll");
+    if (!hUser) return;
+    auto setWca = reinterpret_cast<SetWcaFn>(GetProcAddress(hUser, "SetWindowCompositionAttribute"));
+    if (!setWca) return;
+
+    DWORD noneBackdrop = 0;
+    DwmSetWindowAttribute(hwnd, 38, &noneBackdrop, sizeof(noneBackdrop));
+
+    AccentPolicy acc{};
+    if (!enableGlass) {
+        acc.accentState = 0;
+    } else {
+        double bl = std::clamp(blurLevel, 0.0, 1.0);
+        int alpha = std::clamp(static_cast<int>(std::lround(14.0 + bl * 38.0)), 12, 56);
+        int r = 4, g = 6, b = 10;
+        int abgr = (alpha << 24) | (b << 16) | (g << 8) | r;
+        acc.accentState = (bl <= 0.03) ? 2 : 4;
+        acc.accentFlags = 2;
+        acc.gradientColor = abgr;
+    }
+    WindowCompositionAttributeData data{19, &acc, sizeof(acc)};
+    setWca(hwnd, &data);
+}
+
 LRESULT CALLBACK GlassBorderlessSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                              UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
     const bool resizable = (dwRefData != 0);
-
-    if (msg == WM_NCCALCSIZE && wParam == TRUE) {
-        if (IsZoomed(hwnd)) {
-            auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
-            int pad = GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
-            params->rgrc[0].left   += pad;
-            params->rgrc[0].top    += pad;
-            params->rgrc[0].right  -= pad;
-            params->rgrc[0].bottom -= pad;
-        }
-        return 0;
-    }
-
-    if (msg == WM_ERASEBKGND) {
-        return 1;
-    }
-
+    if (msg == WM_ERASEBKGND) return 1;
     if (msg == WM_NCHITTEST && resizable && !IsZoomed(hwnd)) {
         POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
         RECT rc{};
@@ -64,10 +77,7 @@ LRESULT CALLBACK GlassBorderlessSubclassProc(HWND hwnd, UINT msg, WPARAM wParam,
         if (top)             return HTTOP;
         if (bottom)          return HTBOTTOM;
     }
-
-    if (msg == WM_NCDESTROY) {
-        RemoveWindowSubclass(hwnd, GlassBorderlessSubclassProc, uIdSubclass);
-    }
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, GlassBorderlessSubclassProc, uIdSubclass);
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 } // namespace
@@ -81,32 +91,29 @@ void Win32GlassHelper::applyNativeWindowStyle(QWindow* window, bool enableGlass,
 
     if (window->visibility() != QWindow::FullScreen) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        LONG_PTR desired = (style & ~WS_POPUP) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        if (resizable) desired |= (WS_THICKFRAME | WS_MAXIMIZEBOX);
-        else desired &= ~WS_MAXIMIZEBOX;
+        LONG_PTR desired = (style & ~(WS_CAPTION | WS_SYSMENU | WS_DLGFRAME | WS_BORDER)) | WS_POPUP | WS_MINIMIZEBOX;
+        if (resizable) desired |= WS_THICKFRAME;
+        else desired &= ~WS_THICKFRAME;
         if (style != desired) {
             SetWindowLongPtrW(hwnd, GWL_STYLE, desired);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
         }
         SetWindowSubclass(hwnd, GlassBorderlessSubclassProc, kGlassSubclassId, resizable ? 1 : 0);
-        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
     }
 
     BOOL darkMode = TRUE;
-    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
+    DwmSetWindowAttribute(hwnd, 20, &darkMode, sizeof(darkMode));
     DWORD cornerPref = (window->visibility() == QWindow::FullScreen) ? 1u : 2u;
-    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPref, sizeof(cornerPref));
-
+    DwmSetWindowAttribute(hwnd, 33, &cornerPref, sizeof(cornerPref));
     MARGINS margins = {-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 
-    // Official Windows 11 Start-Menu / Taskbar Acrylic (DWMSBT_TRANSIENTWINDOW = 3) vs Opaque (1)
-    DWORD backdrop = (enableGlass && blurLevel > 0.02) ? 3u : 1u;
-    DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdrop, sizeof(backdrop));
+    applyDarkClearAcrylic(hwnd, enableGlass, blurLevel);
 
-    ChangeWindowMessageFilterEx(hwnd, 0x0233 /* WM_DROPFILES */, MSGFLT_ALLOW, nullptr);
-    ChangeWindowMessageFilterEx(hwnd, 0x004A /* WM_COPYDATA */, MSGFLT_ALLOW, nullptr);
-    ChangeWindowMessageFilterEx(hwnd, 0x0049 /* WM_COPYGLOBALDATA */, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, 0x0233, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, 0x004A, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, 0x0049, MSGFLT_ALLOW, nullptr);
 #else
     Q_UNUSED(window); Q_UNUSED(enableGlass); Q_UNUSED(blurLevel); Q_UNUSED(resizable);
 #endif
@@ -157,9 +164,7 @@ void Win32GlassHelper::cleanupTrayNotification() {
 #endif
 }
 
-void Win32GlassHelper::openLocalFolder(const QString& folderPath) {
-    QDesktopServices::openUrl(QUrl::fromLocalFile(folderPath));
-}
+void Win32GlassHelper::openLocalFolder(const QString& folderPath) { QDesktopServices::openUrl(QUrl::fromLocalFile(folderPath)); }
 
 double Win32GlassHelper::queryProcessRamMb() {
 #ifdef _WIN32

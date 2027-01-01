@@ -3,6 +3,7 @@
 #include "VideoDecoder.hpp"
 #include "VideoStreamFraming.hpp"
 #include "../input/MagicHomographySolver.hpp"
+#include "../core/AppState.hpp"
 #include "../transport/ConnectivityController.hpp"
 
 #include <QObject>
@@ -26,6 +27,8 @@ class MirrorController : public QObject {
     Q_PROPERTY(int rotationQuarterTurns READ rotationQuarterTurns NOTIFY mirrorChanged)
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY statsChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY statsChanged)
+    Q_PROPERTY(bool isLandscapeStream READ isLandscapeStream NOTIFY statsChanged)
+    Q_PROPERTY(bool persianKeyboardMode READ persianKeyboardMode WRITE setPersianKeyboardMode NOTIFY mirrorChanged)
 
     Q_PROPERTY(bool magicInputActive READ magicInputActive NOTIFY exclusiveChanged)
     Q_PROPERTY(bool magicCalibrated READ magicCalibrated NOTIFY exclusiveChanged)
@@ -35,7 +38,7 @@ class MirrorController : public QObject {
     Q_PROPERTY(double laserNormY READ laserNormY NOTIFY laserMoved)
 
 public:
-    explicit MirrorController(syncframe::transport::ConnectivityController* netCtrl, QObject* parent = nullptr);
+    explicit MirrorController(syncframe::transport::ConnectivityController* netCtrl, syncframe::core::AppState* appState, QObject* parent = nullptr);
     ~MirrorController() override;
 
     bool isStreaming() const { return m_streaming.load(); }
@@ -46,6 +49,9 @@ public:
     int rotationQuarterTurns() const { return m_rotTurns; }
     int videoWidth() const { return m_videoW; }
     int videoHeight() const { return m_videoH; }
+    bool isLandscapeStream() const { return m_videoW > m_videoH; }
+    bool persianKeyboardMode() const { return m_persianKbMode; }
+    void setPersianKeyboardMode(bool v);
 
     bool magicInputActive() const { return m_magicActive; }
     bool magicCalibrated() const { return m_homography.isCalibrated(); }
@@ -60,6 +66,7 @@ public:
     Q_INVOKABLE void rotateDisplay();
     Q_INVOKABLE void sendKey(int androidKeyCode);
     Q_INVOKABLE void sendPersianText(const QString& text);
+    Q_INVOKABLE bool handlePhysicalKeyPress(int qtKey, int qtModifiers, const QString& text);
     Q_INVOKABLE void handlePointerEvent(int action, double mouseX, double mouseY, double viewW, double viewH);
     Q_INVOKABLE void handleWheelScroll(double mouseX, double mouseY, double viewW, double viewH, double deltaY);
     Q_INVOKABLE void togglePhonePanelOff();
@@ -85,6 +92,7 @@ private:
     void enqueueControlCommand(const std::string& cmd, bool coalesceMove = false);
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
+    syncframe::core::AppState* m_appState = nullptr;
     std::mutex m_workerMutex;
     std::thread m_worker;
     std::atomic<uint64_t> m_sessionId{0};
@@ -101,6 +109,8 @@ private:
     int m_videoW = 1080;
     int m_videoH = 2400;
     bool m_localPanelOff = false;
+    bool m_autoDimmedPanel = false;
+    bool m_persianKbMode = false;
 
     QUdpSocket m_magicUdp;
     syncframe::input::MagicHomographySolver m_homography;

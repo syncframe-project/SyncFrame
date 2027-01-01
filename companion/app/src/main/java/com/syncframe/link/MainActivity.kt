@@ -15,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +72,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isFa = ThemeBridge.language.value != "EN"
+            val isGlass = ThemeBridge.designMode.value != "Material3"
+            val pColor by animateColorAsState(ThemeBridge.primaryColor.value, tween(340), label = "p")
+            val sColor by animateColorAsState(ThemeBridge.secondaryColor.value, tween(340), label = "s")
+            val blurLvl = ThemeBridge.blurLevel.value
+
             var serviceOn by remember { mutableStateOf(SyncFrameLinkService.isRunning) }
+            var pcOnline by remember { mutableStateOf(SyncFrameLinkService.isPcConnectedNow()) }
             var wifiIp by remember { mutableStateOf(SyncFrameLinkService.getLocalWifiIp()) }
             var statusTxt by remember { mutableStateOf(SyncFrameLinkService.lastEvent) }
             var notifOk by remember { mutableStateOf(SyncFrameNotificationListener.isConnectedToSystem) }
@@ -78,61 +86,51 @@ class MainActivity : ComponentActivity() {
             var camOk by remember { mutableStateOf(hasCameraPerm()) }
             var dndOk by remember { mutableStateOf(hasDndPerm()) }
 
-            val isGlass = ThemeBridge.designMode.value != "Material3"
-            val pColor by animateColorAsState(ThemeBridge.primaryColor.value, tween(380), label = "p")
-            val sColor by animateColorAsState(ThemeBridge.secondaryColor.value, tween(380), label = "s")
-
             LaunchedEffect(isActivityResumed.value) {
                 while (isActivityResumed.value) {
                     serviceOn = SyncFrameLinkService.isRunning
+                    val livePc = SyncFrameLinkService.isPcConnectedNow()
+                    pcOnline = livePc
+                    ThemeBridge.pcConnected.value = livePc
                     wifiIp = SyncFrameLinkService.getLocalWifiIp()
                     statusTxt = SyncFrameLinkService.lastEvent
                     notifOk = SyncFrameNotificationListener.isConnectedToSystem
                     storageOk = hasStoragePerm()
                     camOk = hasCameraPerm()
                     dndOk = hasDndPerm()
-                    delay(1800)
+                    delay(800)
                 }
             }
 
-            val surfaceBg = if (isGlass) Color(0xFF070912) else Color(
-                red = 0.075f + pColor.red * 0.045f,
-                green = 0.072f + pColor.green * 0.045f,
-                blue = 0.095f + pColor.blue * 0.045f,
-                alpha = 1.0f
+            val surfaceBg by animateColorAsState(
+                if (isGlass) Color(0xFF04050A)
+                else Color(0.072f + pColor.red * 0.048f, 0.070f + pColor.green * 0.048f, 0.094f + pColor.blue * 0.048f, 1f),
+                tween(300), label = "sbg"
             )
-            val cardBg = if (isGlass) Color(
-                red = 0.06f + pColor.red * 0.05f,
-                green = 0.08f + pColor.green * 0.05f,
-                blue = 0.14f + pColor.blue * 0.05f,
-                alpha = 0.36f
-            ) else Color(
-                red = 0.115f + pColor.red * 0.085f,
-                green = 0.110f + pColor.green * 0.085f,
-                blue = 0.145f + pColor.blue * 0.085f,
-                alpha = 1.0f
+            val cardBg by animateColorAsState(
+                if (isGlass) Color(0.065f + pColor.red * 0.04f, 0.078f + pColor.green * 0.04f, 0.125f + pColor.blue * 0.04f, 0.28f + blurLvl * 0.26f)
+                else Color(0.115f + pColor.red * 0.088f, 0.110f + pColor.green * 0.088f, 0.145f + pColor.blue * 0.088f, 1f),
+                tween(300), label = "cbg"
             )
-            val cardRadius = if (isGlass) 20.dp else 28.dp
-            val cardBorder = if (isGlass) pColor.copy(alpha = 0.26f) else pColor.copy(alpha = 0.38f)
+            val cardRadius by animateDpAsState(if (isGlass) 20.dp else 28.dp, spring(dampingRatio = 0.55f), label = "crad")
 
             CompositionLocalProvider(LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 MaterialTheme(colorScheme = darkColorScheme(primary = pColor, secondary = sColor, background = surfaceBg)) {
                     Box(modifier = Modifier.fillMaxSize().background(surfaceBg)) {
-                        // Ambient Dual-Tone Monet Glow Orbs (Glass mode signature!)
                         if (isGlass) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 drawCircle(
                                     brush = Brush.radialGradient(
-                                        colors = listOf(pColor.copy(alpha = 0.26f), Color.Transparent),
-                                        center = Offset(size.width * 0.18f, size.height * 0.12f),
-                                        radius = size.width * 0.72f
+                                        colors = listOf(pColor.copy(alpha = 0.32f), Color.Transparent),
+                                        center = Offset(size.width * 0.16f, size.height * 0.10f),
+                                        radius = size.width * 0.78f
                                     )
                                 )
                                 drawCircle(
                                     brush = Brush.radialGradient(
-                                        colors = listOf(sColor.copy(alpha = 0.22f), Color.Transparent),
-                                        center = Offset(size.width * 0.85f, size.height * 0.78f),
-                                        radius = size.width * 0.76f
+                                        colors = listOf(sColor.copy(alpha = 0.28f), Color.Transparent),
+                                        center = Offset(size.width * 0.86f, size.height * 0.76f),
+                                        radius = size.width * 0.82f
                                     )
                                 )
                             }
@@ -147,14 +145,13 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = 18.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // TOP BRAND HEADER with Official SyncFrame Logo!
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                 Box(
                                     modifier = Modifier
                                         .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Brush.linearGradient(listOf(pColor.copy(alpha = 0.25f), sColor.copy(alpha = 0.25f))))
-                                        .border(1.dp, pColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                        .clip(RoundedCornerShape(if (isGlass) 15.dp else 18.dp))
+                                        .background(if (isGlass) Brush.linearGradient(listOf(pColor.copy(alpha = 0.26f), sColor.copy(alpha = 0.26f))) else Brush.linearGradient(listOf(pColor, sColor)))
+                                        .border(1.dp, pColor.copy(alpha = 0.60f), RoundedCornerShape(if (isGlass) 15.dp else 18.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Image(
@@ -166,67 +163,86 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("SyncFrame Link", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                        Spacer(Modifier.width(8.dp))
+                                        Text("SyncFrame Link", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.width(7.dp))
                                         Box(
                                             modifier = Modifier.clip(RoundedCornerShape(50))
-                                                .background(pColor.copy(alpha = 0.26f))
+                                                .background(pColor.copy(alpha = 0.28f))
                                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
-                                            Text("2.0.9", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text("2.0.10", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Text(
-                                        if (isGlass) (if (isFa) "پوسته Frosty Glass • سینک رنگ با ویندوز" else "Frosty Glass • Synced with PC")
-                                        else (if (isFa) "پوسته Material 3 Expressive" else "Material 3 Expressive"),
-                                        color = Color(0xFFB4BFD4), fontSize = 11.sp
+                                        if (isGlass) (if (isFa) "فراستی گلس (Frosty Glass)" else "Frosty Glass • Synced")
+                                        else (if (isFa) "متریال ۳ اکسپرسیو (Material 3)" else "Material 3 Expressive"),
+                                        color = pColor, fontSize = 11.sp, fontWeight = FontWeight.Medium
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(cardBg)
-                                        .border(1.dp, cardBorder, RoundedCornerShape(50))
-                                        .clickable { ThemeBridge.apply(this@MainActivity, ThemeBridge.designMode.value, ThemeBridge.primaryHex.value, ThemeBridge.secondaryHex.value, if (isFa) "EN" else "FA", true) }
-                                        .padding(horizontal = 13.dp, vertical = 7.dp)
+                                        .border(1.dp, pColor.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                        .clickable {
+                                            val nextMode = if (isGlass) "Material3" else "FrostyGlass"
+                                            ThemeBridge.apply(this@MainActivity, nextMode, ThemeBridge.primaryHex.value, ThemeBridge.secondaryHex.value, ThemeBridge.language.value, blurLvl, true)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
-                                    Text(if (isFa) "EN" else "فارسی", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (isGlass) "Glass" else "M3", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(cardBg)
+                                        .border(1.dp, pColor.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                        .clickable {
+                                            ThemeBridge.apply(this@MainActivity, ThemeBridge.designMode.value, ThemeBridge.primaryHex.value, ThemeBridge.secondaryHex.value, if (isFa) "EN" else "FA", blurLvl, true)
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                                ) {
+                                    Text(if (isFa) "EN" else "FA", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
 
-                            // HERO CONNECTION & DISCONNECT CARD
-                            val statusColor by animateColorAsState(if (serviceOn) pColor else Color(0xFFF59E0B), label = "st")
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(cardRadius))
-                                    .background(cardBg)
-                                    .border(1.dp, if (serviceOn) statusColor.copy(alpha = 0.50f) else cardBorder, RoundedCornerShape(cardRadius))
-                                    .padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            val liveDotColor by animateColorAsState(
+                                if (pcOnline) Color(0xFF10B981) else (if (serviceOn) pColor else Color(0xFFEF4444)),
+                                tween(240), label = "dot"
+                            )
+                            GlassOrM3Card(
+                                isGlass = isGlass, cardBg = cardBg, radius = cardRadius,
+                                primary = pColor, secondary = sColor, highlighted = pcOnline
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor))
+                                    Box(Modifier.size(10.dp).clip(CircleShape).background(liveDotColor))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        if (serviceOn) (if (isFa) "آماده اتصال به SyncFrame ویندوز" else "Ready for Windows SyncFrame")
-                                        else (if (isFa) "سرویس متوقف شده" else "Companion Service Stopped"),
+                                        if (pcOnline) (if (isFa) "متصل به SyncFrame ویندوز" else "Connected to Windows PC")
+                                        else if (serviceOn) (if (isFa) "آماده — در انتظار اتصال ویندوز" else "Waiting for Windows PC")
+                                        else (if (isFa) "سرویس متوقف شده" else "Service Stopped"),
                                         color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Box(
                                         modifier = Modifier.clip(RoundedCornerShape(50))
-                                            .background(statusColor.copy(alpha = 0.22f))
+                                            .background(liveDotColor.copy(alpha = 0.22f))
                                             .padding(horizontal = 10.dp, vertical = 3.dp)
                                     ) {
-                                        Text(if (serviceOn) "ONLINE" else "OFFLINE", color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            if (pcOnline) (if (isFa) "متصل" else "CONNECTED")
+                                            else if (serviceOn) (if (isFa) "آماده" else "READY")
+                                            else (if (isFa) "خاموش" else "OFF"),
+                                            color = liveDotColor, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
 
                                 Box(
                                     modifier = Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color(0x55000000))
+                                        .clip(RoundedCornerShape(if (isGlass) 13.dp else 18.dp))
+                                        .background(Color(0x44000000))
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
                                     Column {
@@ -242,16 +258,14 @@ class MainActivity : ComponentActivity() {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     JellyActionButton(
                                         text = if (isFa) "شروع / بروزرسانی" else "Start / Refresh",
-                                        containerColor = pColor,
-                                        isGlass = isGlass,
+                                        containerColor = pColor, isGlass = isGlass,
                                         modifier = Modifier.weight(1f),
                                         onClick = { startLinkService() }
                                     )
                                     if (serviceOn) {
                                         JellyActionButton(
                                             text = if (isFa) "قطع سرویس" else "Disconnect",
-                                            containerColor = Color(0xFFDC2626),
-                                            isGlass = isGlass,
+                                            containerColor = Color(0xFFDC2626), isGlass = isGlass,
                                             modifier = Modifier.weight(0.75f),
                                             onClick = { stopLinkService() }
                                         )
@@ -259,7 +273,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // PERMISSIONS HUB WITH BESPOKE VECTOR ICONS
                             Text(
                                 if (isFa) "مجوزها و سرویس‌های فعال" else "Permissions & Active Capabilities",
                                 color = Color(0xFFCBD5E1), fontSize = 13.sp, fontWeight = FontWeight.Bold
@@ -267,41 +280,37 @@ class MainActivity : ComponentActivity() {
 
                             PermissionCard(
                                 iconType = "camera",
-                                title = if (isFa) "دوربین سنسور خام (Camera2 H.265)" else "Raw Sensor Webcam (Camera2 H.265)",
-                                subtitle = if (camOk) (if (isFa) "فعال — آماده استریم تمیز OBS و Meet" else "Active — ready for OBS & Meet") else (if (isFa) "برای وب‌کم واقعی مجوز دوربین بده" else "Grant camera permission for webcam"),
-                                granted = camOk,
-                                btnText = if (isFa) "فعال‌سازی" else "Grant",
-                                accent = pColor, cardBg = cardBg, cardBorder = cardBorder, cardRadius = cardRadius,
+                                title = if (isFa) "دوربین سنسور خام (Camera2 1080p)" else "Raw Sensor Webcam (Camera2 1080p)",
+                                subtitle = if (camOk) (if (isFa) "فعال — آماده استریم 720p/1080p و فلاش" else "Active — ready for 720p/1080p & Torch") else (if (isFa) "برای وب‌کم واقعی مجوز دوربین بده" else "Grant camera permission"),
+                                granted = camOk, btnText = if (isFa) "فعال‌سازی" else "Grant",
+                                isGlass = isGlass, primary = pColor, secondary = sColor, cardBg = cardBg, cardRadius = cardRadius,
                                 onClick = { requestCorePermissions() }
                             )
 
                             PermissionCard(
                                 iconType = "files",
-                                title = if (isFa) "مدیریت کامل فایل‌ها (Drag & Drop)" else "All Files Access (Drag & Drop)",
-                                subtitle = if (storageOk) (if (isFa) "فعال — انتقال آنی روی پورت ۵۳۵۶۰" else "Active — instant transfer on :53560") else (if (isFa) "برای مرور و کشیدن فایل‌ها فعال کن" else "Enable for instant file explorer"),
-                                granted = storageOk,
-                                btnText = if (isFa) "تنظیمات" else "Open",
-                                accent = pColor, cardBg = cardBg, cardBorder = cardBorder, cardRadius = cardRadius,
+                                title = if (isFa) "مدیریت فایل پرسرعت (Drag & Drop)" else "High-Speed Files (Drag & Drop)",
+                                subtitle = if (storageOk) (if (isFa) "فعال — بافر ۱ مگابایتی پورت ۵۳۵۶۰" else "Active — 1MB buffered :53560") else (if (isFa) "برای انتقال پرسرعت فایل‌ها فعال کن" else "Enable All Files access"),
+                                granted = storageOk, btnText = if (isFa) "تنظیمات" else "Open",
+                                isGlass = isGlass, primary = pColor, secondary = sColor, cardBg = cardBg, cardRadius = cardRadius,
                                 onClick = { openAllFilesPermission() }
                             )
 
                             PermissionCard(
                                 iconType = "notif",
-                                title = if (isFa) "اعلان‌های زنده، کد OTP و مدیاپلیر" else "Live Notifications, OTP & Media",
-                                subtitle = if (notifOk) (if (isFa) "متصل به سرویس اعلان اندروید" else "Connected to Android notification stream") else (if (isFa) "دسترسی اعلان را برای نمایش OTP فعال کن" else "Enable notification access for OTP & media"),
-                                granted = notifOk,
-                                btnText = if (isFa) "تنظیمات" else "Open",
-                                accent = pColor, cardBg = cardBg, cardBorder = cardBorder, cardRadius = cardRadius,
+                                title = if (isFa) "اعلان‌های زنده، OTP و مدیاپلیر" else "Live Notifications, OTP & Media",
+                                subtitle = if (notifOk) (if (isFa) "متصل به سرویس اعلان اندروید" else "Connected to Android notifications") else (if (isFa) "دسترسی اعلان را فعال کن" else "Enable notification access"),
+                                granted = notifOk, btnText = if (isFa) "تنظیمات" else "Open",
+                                isGlass = isGlass, primary = pColor, secondary = sColor, cardBg = cardBg, cardRadius = cardRadius,
                                 onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                             )
 
                             PermissionCard(
                                 iconType = "dnd",
                                 title = if (isFa) "کنترل حالت سکوت (DND)" else "Do Not Disturb Control",
-                                subtitle = if (dndOk) (if (isFa) "فعال — کنترل از Sync Hub ویندوز" else "Active — controllable from Windows") else (if (isFa) "اختیاری برای کلید DND در سینک" else "Optional for Sync Hub DND toggle"),
-                                granted = dndOk,
-                                btnText = if (isFa) "تنظیمات" else "Open",
-                                accent = pColor, cardBg = cardBg, cardBorder = cardBorder, cardRadius = cardRadius,
+                                subtitle = if (dndOk) (if (isFa) "فعال — کنترل مستقیم از ویندوز" else "Active — controllable from PC") else (if (isFa) "اختیاری برای دکمه DND" else "Optional for Sync DND toggle"),
+                                granted = dndOk, btnText = if (isFa) "تنظیمات" else "Open",
+                                isGlass = isGlass, primary = pColor, secondary = sColor, cardBg = cardBg, cardRadius = cardRadius,
                                 onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                             )
                         }
@@ -312,19 +321,62 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun GlassOrM3Card(
+        isGlass: Boolean, cardBg: Color, radius: Dp, primary: Color, secondary: Color,
+        highlighted: Boolean, content: @Composable ColumnScope.() -> Unit
+    ) {
+        val rimBrush = if (isGlass) {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.34f),
+                    primary.copy(alpha = if (highlighted) 0.72f else 0.42f),
+                    secondary.copy(alpha = 0.32f)
+                )
+            )
+        } else {
+            Brush.linearGradient(listOf(primary.copy(alpha = if (highlighted) 0.65f else 0.30f), primary.copy(alpha = 0.25f)))
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(radius))
+                .background(cardBg)
+                .border(if (isGlass) 1.2.dp else 1.dp, rimBrush, RoundedCornerShape(radius))
+        ) {
+            if (isGlass) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)))
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content
+            )
+        }
+    }
+
+    @Composable
     private fun JellyActionButton(text: String, containerColor: Color, isGlass: Boolean, modifier: Modifier, onClick: () -> Unit) {
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         val scale by animateFloatAsState(
-            targetValue = if (pressed) 0.94f else 1.0f,
-            animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
+            targetValue = if (pressed) (if (isGlass) 0.94f else 0.92f) else 1.0f,
+            animationSpec = spring(dampingRatio = if (isGlass) 0.42f else 0.30f, stiffness = if (isGlass) Spring.StiffnessMedium else 460f),
             label = "btnScale"
+        )
+        val corner by animateDpAsState(
+            targetValue = if (isGlass) 50.dp else (if (pressed) 10.dp else 22.dp),
+            animationSpec = spring(dampingRatio = 0.45f),
+            label = "btnRad"
         )
         Box(
             modifier = modifier
                 .scale(scale)
-                .clip(RoundedCornerShape(if (isGlass) 50 else if (pressed) 10 else 16))
-                .background(containerColor)
+                .clip(RoundedCornerShape(corner))
+                .background(if (isGlass) containerColor.copy(alpha = 0.85f) else containerColor)
+                .border(if (isGlass) 1.dp else 0.dp, Color.White.copy(alpha = if (isGlass) 0.28f else 0f), RoundedCornerShape(corner))
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .padding(vertical = 11.dp),
             contentAlignment = Alignment.Center
@@ -336,12 +388,21 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun PermissionCard(
         iconType: String, title: String, subtitle: String, granted: Boolean, btnText: String,
-        accent: Color, cardBg: Color, cardBorder: Color, cardRadius: androidx.compose.ui.unit.Dp,
+        isGlass: Boolean, primary: Color, secondary: Color, cardBg: Color, cardRadius: Dp,
         onClick: () -> Unit
     ) {
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
-        val scale by animateFloatAsState(if (pressed) 0.97f else 1.0f, spring(dampingRatio = 0.45f), label = "cScale")
+        val scale by animateFloatAsState(
+            if (pressed) 0.97f else 1.0f,
+            spring(dampingRatio = if (isGlass) 0.45f else 0.32f),
+            label = "cScale"
+        )
+        val borderBrush = if (isGlass) {
+            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.26f), primary.copy(alpha = if (granted) 0.65f else 0.30f), secondary.copy(alpha = 0.24f)))
+        } else {
+            Brush.linearGradient(listOf(primary.copy(alpha = if (granted) 0.60f else 0.26f), primary.copy(alpha = 0.24f)))
+        }
 
         Row(
             modifier = Modifier
@@ -349,17 +410,17 @@ class MainActivity : ComponentActivity() {
                 .scale(scale)
                 .clip(RoundedCornerShape(cardRadius))
                 .background(cardBg)
-                .border(1.dp, if (granted) accent.copy(alpha = 0.55f) else cardBorder, RoundedCornerShape(cardRadius))
+                .border(1.dp, borderBrush, RoundedCornerShape(cardRadius))
                 .clickable(interactionSource = interaction, indication = null) { if (!granted) onClick() }
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
-                    .background(if (granted) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.20f)),
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(if (isGlass) 13.dp else 18.dp))
+                    .background(primary.copy(alpha = if (granted) 0.28f else 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                VectorBadgeIcon(iconType, if (granted) accent else accent)
+                VectorBadgeIcon(iconType, primary)
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -370,13 +431,13 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(8.dp))
             if (granted) {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(primary.copy(alpha = 0.24f)).padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("✓", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("✓", color = primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(accent).clickable(onClick = onClick)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(primary).clickable(onClick = onClick)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(btnText, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -388,8 +449,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun VectorBadgeIcon(type: String, tint: Color) {
         Canvas(modifier = Modifier.size(20.dp)) {
-            val w = size.width
-            val h = size.height
+            val w = size.width; val h = size.height
             val st = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
             when (type) {
                 "camera" -> {
@@ -434,20 +494,16 @@ class MainActivity : ComponentActivity() {
 
     private fun openAllFilesPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
-            } catch (_: Throwable) {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
+            try { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+            catch (_: Throwable) { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
         }
     }
 
-    private fun startLinkService() {
-        val intent = Intent(this, SyncFrameLinkService::class.java)
-        ContextCompat.startForegroundService(this, intent)
-    }
+    private fun startLinkService() { ContextCompat.startForegroundService(this, Intent(this, SyncFrameLinkService::class.java)) }
 
     private fun stopLinkService() {
+        SyncFrameLinkService.lastPcPingMs = 0L
+        ThemeBridge.pcConnected.value = false
         stopService(Intent(this, SyncFrameLinkService::class.java))
     }
 }

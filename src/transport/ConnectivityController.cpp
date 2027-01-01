@@ -85,6 +85,28 @@ ConnectivityController::ConnectivityController(syncframe::core::WallpaperImagePr
             connectWireless(m_lastHost, m_lastPort);
         }
     });
+
+    m_heartbeatTimer.setInterval(4000);
+    connect(&m_heartbeatTimer, &QTimer::timeout, this, [this]() {
+        if (!isConnected()) return;
+        QString ip = activePhoneIp();
+        if (ip.isEmpty()) return;
+        std::thread([this, ip]() {
+            QJsonObject obj; QString err;
+            bool ok = CompanionClient::requestJson(ip, QStringLiteral("HEARTBEAT"), obj, err, 1400);
+            if (ok != m_companionOnline) {
+                QMetaObject::invokeMethod(this, [this, ok]() {
+                    m_companionOnline = ok;
+                    emit stateChanged();
+                    if (ok && m_appState) {
+                        syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(),
+                                             m_appState->secondaryHex(), m_appState->language(), m_appState->glassBlurLevel());
+                    }
+                }, Qt::QueuedConnection);
+            }
+        }).detach();
+    });
+    m_heartbeatTimer.start();
 }
 
 ConnectivityController::~ConnectivityController() {
@@ -260,6 +282,10 @@ void ConnectivityController::finalizeConnectedDeviceOnWorker(const std::string& 
         emit stateChanged();
         emit daemonChanged();
         emit toastRequested(QStringLiteral("Connected natively to %1").arg(m_deviceModel));
+        if (!m_daemonRunning && daemonBinaryPresent()) {
+            appendLog(QStringLiteral("Auto-starting Android Daemon (UID 2000)..."));
+            deployAndStartDaemon();
+        }
         if (appInstalled) {
             probeCompanionApp();
         } else if (m_autoInstallCompanion && companionApkPresent()) {
@@ -396,6 +422,7 @@ void ConnectivityController::connectWireless(const QString& host, int port) {
 }
 
 void ConnectivityController::disconnectDevice() {
+    notifyCompanionShutdown();
     m_userDisconnected = true;
     m_reconnectTimer.stop();
     m_transport.disconnect();
@@ -688,7 +715,7 @@ void ConnectivityController::probeCompanionApp() {
                 int bat = obj.value(QStringLiteral("battery")).toInt(-1);
                 double tc = obj.value(QStringLiteral("tempC")).toDouble(0.0);
                 if (bat >= 0) { m_daemonBattery = bat; m_daemonTempC = tc; emit daemonChanged(); }
-                if (m_appState) syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(), m_appState->secondaryHex(), m_appState->language());
+                if (m_appState) syncThemeToCompanion(m_appState->designMode(), m_appState->primaryHex(), m_appState->secondaryHex(), m_appState->language(), m_appState->glassBlurLevel());
                 appendLog(QStringLiteral("SyncFrame Link 2.0 App ONLINE (v%1, notifs=%2)")
                               .arg(obj.value(QStringLiteral("version")).toString())
                               .arg(obj.value(QStringLiteral("notifsReady")).toBool() ? "OK" : "NeedPerm"));
@@ -707,10 +734,17 @@ void ConnectivityController::clearDiagLog() {
     appendLog(QStringLiteral("Diagnostic log cleared."));
 }
 
-void ConnectivityController::syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language) {
+void ConnectivityController::notifyCompanionShutdown() {
     QString ip = activePhoneIp();
     if (ip.isEmpty()) return;
-    QString cmd = QStringLiteral("SYNC_THEME %1 %2 %3 %4").arg(designMode, primaryHex, secondaryHex, language);
+    QJsonObject dummy; QString err;
+    CompanionClient::requestJson(ip, QStringLiteral("PC_BYE"), dummy, err, 600);
+}
+
+void ConnectivityController::syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language, double blurLevel) {
+    QString ip = activePhoneIp();
+    if (ip.isEmpty()) return;
+    QString cmd = QStringLiteral("SYNC_THEME %1 %2 %3 %4 %5").arg(designMode, primaryHex, secondaryHex, language).arg(blurLevel, 0, 'f', 2);
     std::thread([this, ip, cmd]() {
         QJsonObject obj; QString err;
         if (CompanionClient::requestJson(ip, cmd, obj, err, 1500)) {
@@ -826,7 +860,7 @@ void ConnectivityController::installCompanionApk() {
 
 QString ConnectivityController::fullDiagnosticsText() const {
     QString raw = QStringLiteral(
-        "=== SyncFrame 2.0.9 Full Diagnostics ===\n"
+        "=== SyncFrame 2.0.10 Full Diagnostics ===\n"
         "State      : %1 | USB=%2 | TLS1.3=%3 | Latency=%4 ms\n"
         "Companion  : %5 (Port 53560)\n"
         "ADB Key FP : %6 | E2E: %7 (SAS: %8)\n"

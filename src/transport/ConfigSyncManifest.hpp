@@ -5,7 +5,7 @@ namespace syncframe::transport {
 
 struct SyncConfigData {
     int schemaVersion = 3;
-    std::string designMode = "LiquidGlass";
+    std::string designMode = "FrostyGlass";
     std::string language = "FA";
     std::string graphicsMode = "Balanced";
     std::string activeWallpaper = "rostam";
@@ -20,6 +20,8 @@ struct SyncConfigData {
     int lastDevicePort = 5555;
     bool autoConnectLastDevice = true;
     bool autoInstallCompanion = true;
+    bool autoScreenOffOnMirror = true;
+    bool autoSyncClipboard = true;
 };
 
 class ConfigSyncManifest {

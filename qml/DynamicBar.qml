@@ -46,7 +46,7 @@ Item {
 
         LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconGlyph: netState.daemonRunning ? "●" : "◎"; text: appState.isRtl ? "اتصال و دیمن" : "Connect"; active: root.activeSheet === "connect" || netState.isConnected; onClicked: root.toggleSheet("connect") }
         LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconGlyph: "✦"; text: appState.isRtl ? "والپیپر" : "Wallpaper"; active: root.activeSheet === "wallpaper"; onClicked: root.toggleSheet("wallpaper") }
-        LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconGlyph: "◈"; text: appState.isLiquidGlass ? (appState.isRtl ? "شیشه مات" : "Frosty Glass") : "Material 3"; active: true; onClicked: appState.toggleDesignMode() }
+        LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconGlyph: "◈"; text: appState.isLiquidGlass ? (appState.isRtl ? "فراستی گلس" : "Frosty Glass") : "Material 3"; active: true; onClicked: appState.toggleDesignMode() }
         LuminaButton { theme: root.theme; motion: root.motion; compact: true; text: appState.isRtl ? "فارسی" : "EN"; onClicked: appState.toggleLanguage() }
         LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconGlyph: "⚙"; text: appState.isRtl ? "تنظیمات" : "Settings"; active: root.activeSheet === "settings"; onClicked: root.toggleSheet("settings") }
     }

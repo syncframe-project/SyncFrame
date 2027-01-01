@@ -10,6 +10,7 @@
 #include <QScreen>
 #include <algorithm>
 #include <cmath>
+#include <thread>
 
 namespace syncframe::core {
 
@@ -34,6 +35,8 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
         m_lastDevicePort = saved.lastDevicePort > 0 ? saved.lastDevicePort : 5555;
         m_autoConnectLastDevice = saved.autoConnectLastDevice;
         m_autoInstallCompanion = saved.autoInstallCompanion;
+        m_autoScreenOffOnMirror = saved.autoScreenOffOnMirror;
+        m_autoSyncClipboard = saved.autoSyncClipboard;
     }
 
     applyMonetSeed(m_primaryHex.isEmpty() ? QStringLiteral("#F72585") : m_primaryHex, m_secondaryHex);
@@ -61,7 +64,7 @@ AppState::AppState(WallpaperImageProvider* provider, const QString& appBaseDir, 
     m_themeSyncTimer.setSingleShot(true);
     m_themeSyncTimer.setInterval(220);
     connect(&m_themeSyncTimer, &QTimer::timeout, this, [this]() {
-        scheduleThemeSync();
+        emit themeSyncNeeded(m_designMode, m_primaryHex, m_secondaryHex, m_language, m_glassBlurLevel);
     });
 }
 
@@ -99,6 +102,8 @@ void AppState::saveConfigNow() {
     c.lastDevicePort = m_lastDevicePort;
     c.autoConnectLastDevice = m_autoConnectLastDevice;
     c.autoInstallCompanion = m_autoInstallCompanion;
+    c.autoScreenOffOnMirror = m_autoScreenOffOnMirror;
+    c.autoSyncClipboard = m_autoSyncClipboard;
 
     bool ok = syncframe::transport::ConfigSyncManifest::saveAtomic(m_configPath.toUtf8().toStdString(), c);
     if (!ok) {
@@ -127,6 +132,18 @@ void AppState::setAutoConnectLastDevice(bool v) {
 void AppState::setAutoInstallCompanion(bool v) {
     if (m_autoInstallCompanion == v) return;
     m_autoInstallCompanion = v;
+    emit devicePrefsChanged();
+    saveConfigNow();
+}
+void AppState::setAutoScreenOffOnMirror(bool v) {
+    if (m_autoScreenOffOnMirror == v) return;
+    m_autoScreenOffOnMirror = v;
+    emit devicePrefsChanged();
+    saveConfigNow();
+}
+void AppState::setAutoSyncClipboard(bool v) {
+    if (m_autoSyncClipboard == v) return;
+    m_autoSyncClipboard = v;
     emit devicePrefsChanged();
     saveConfigNow();
 }
@@ -187,7 +204,7 @@ void AppState::releaseDexWallpapers() {
 
 void AppState::setDesignMode(const QString& m) {
     QString n = (m.compare(QStringLiteral("Material3"), Qt::CaseInsensitive) == 0)
-        ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass");
+        ? QStringLiteral("Material3") : QStringLiteral("FrostyGlass");
     if (m_designMode == n) return;
     m_designMode = n;
     refreshAllWindowBackdrops();
@@ -217,6 +234,7 @@ void AppState::setGraphicsMode(const QString& m) {
     m_graphicsMode = n;
     emit controlsChanged();
     scheduleSaveConfig();
+    scheduleThemeSync();
 }
 
 void AppState::setGraphicsModeByIndex(int i) {
@@ -238,9 +256,9 @@ void AppState::setFloorReflection(bool v) { if (m_floorReflection == v) return; 
 void AppState::setWallpaperDim(double v) { double c = std::clamp(v, 0.0, 0.65); if (std::abs(m_wallpaperDim - c) < 0.005) return; m_wallpaperDim = c; emit controlsChanged(); scheduleSaveConfig(); }
 
 void AppState::toggleDesignMode() {
-    setDesignMode(isLiquidGlass() ? QStringLiteral("Material3") : QStringLiteral("LiquidGlass"));
+    setDesignMode(isLiquidGlass() ? QStringLiteral("Material3") : QStringLiteral("FrostyGlass"));
     showToast(isRtl()
-        ? (isLiquidGlass() ? QStringLiteral("شیشه مات (Frosty Glass) فعال شد") : QStringLiteral("تم Material 3 Expressive فعال شد"))
+        ? (isLiquidGlass() ? QStringLiteral("فراستی گلس (Frosty Glass) فعال شد") : QStringLiteral("متریال ۳ اکسپرسیو (Material 3) فعال شد"))
         : (isLiquidGlass() ? QStringLiteral("Switched to Frosty Glass") : QStringLiteral("Switched to Material 3 Expressive")));
 }
 
@@ -268,15 +286,30 @@ QString AppState::resolveAssetPath(const QString& rel) const {
 
 void AppState::preloadBuiltInThumbnails() {
     if (!m_provider) return;
-    for (const auto& pr : QList<QPair<QString, QString>>{{QStringLiteral("rostam"), QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall")}, {QStringLiteral("rose"), QStringLiteral("assets/wallpapers/dex_wp_rose.sfwall")}, {QStringLiteral("owl"), QStringLiteral("assets/wallpapers/dex_wp_owl.sfwall")}, {QStringLiteral("logo"), QStringLiteral("assets/wallpapers/dex_wp_logo.sfwall")}}) {
-        SfwallPackage pkg; std::string err;
-        if (SfwallLoader::loadFromFile(resolveAssetPath(pr.second).toStdString(), pkg, err)) {
-            QImage a;
-            if (a.loadFromData(pkg.albedoBytes.data(), static_cast<int>(pkg.albedoBytes.size()))) {
-                m_provider->setThumbnail(pr.first, a.scaled(240, 135, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+    struct ThumbJob { QString key; QString fullPath; };
+    QList<ThumbJob> jobs = {
+        {QStringLiteral("rostam"), resolveAssetPath(QStringLiteral("assets/wallpapers/dex_wp_rostam.sfwall"))},
+        {QStringLiteral("rose"),   resolveAssetPath(QStringLiteral("assets/wallpapers/dex_wp_rose.sfwall"))},
+        {QStringLiteral("owl"),    resolveAssetPath(QStringLiteral("assets/wallpapers/dex_wp_owl.sfwall"))},
+        {QStringLiteral("logo"),   resolveAssetPath(QStringLiteral("assets/wallpapers/dex_wp_logo.sfwall"))}
+    };
+    std::thread([this, jobs]() {
+        for (const auto& job : jobs) {
+            SfwallPackage pkg; std::string err;
+            if (SfwallLoader::loadFromFile(job.fullPath.toStdString(), pkg, err)) {
+                QImage a;
+                if (a.loadFromData(pkg.albedoBytes.data(), static_cast<int>(pkg.albedoBytes.size()))) {
+                    QImage scaled = a.scaled(240, 135, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+                    QMetaObject::invokeMethod(this, [this, k = job.key, scaled]() {
+                        if (!m_provider) return;
+                        m_provider->setThumbnail(k, scaled);
+                        ++m_wallpaperRevision;
+                        emit wallpaperChanged();
+                    }, Qt::QueuedConnection);
+                }
             }
         }
-    }
+    }).detach();
 }
 
 void AppState::selectBuiltInWallpaper(const QString& key) {

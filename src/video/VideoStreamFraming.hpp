@@ -15,6 +15,7 @@ enum class VideoCodecId : uint8_t {
 struct VideoAccessUnit {
     VideoCodecId codec = VideoCodecId::Hevc;
     uint8_t flags = 0; // bit0=config, bit1=keyframe
+    uint8_t rotation = 0; // 0,1,2,3
     uint64_t ptsUs = 0;
     uint16_t width = 0;
     uint16_t height = 0;

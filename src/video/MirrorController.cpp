@@ -3,7 +3,9 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QHash>
 #include <QStandardPaths>
+#include <Qt>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,24 +13,106 @@
 
 namespace syncframe::video {
 
-MirrorController::MirrorController(syncframe::transport::ConnectivityController* netCtrl, QObject* parent)
-    : QObject(parent), m_netCtrl(netCtrl) {
+namespace {
+
+QString mapIsiri9147Char(int qtKey, bool shift) {
+    if (qtKey == Qt::Key_Space && shift) return QString(QChar(0x200C));
+    if (qtKey == Qt::Key_Space) return QStringLiteral(" ");
+
+    static const QHash<int, QString> kNormal = {
+        {Qt::Key_Q, QStringLiteral("ض")}, {Qt::Key_W, QStringLiteral("ص")}, {Qt::Key_E, QStringLiteral("ث")},
+        {Qt::Key_R, QStringLiteral("ق")}, {Qt::Key_T, QStringLiteral("ف")}, {Qt::Key_Y, QStringLiteral("غ")},
+        {Qt::Key_U, QStringLiteral("ع")}, {Qt::Key_I, QStringLiteral("ه")}, {Qt::Key_O, QStringLiteral("خ")},
+        {Qt::Key_P, QStringLiteral("ح")}, {Qt::Key_BracketLeft, QStringLiteral("ج")}, {Qt::Key_BracketRight, QStringLiteral("چ")},
+        {Qt::Key_A, QStringLiteral("ش")}, {Qt::Key_S, QStringLiteral("س")}, {Qt::Key_D, QStringLiteral("ی")},
+        {Qt::Key_F, QStringLiteral("ب")}, {Qt::Key_G, QStringLiteral("ل")}, {Qt::Key_H, QStringLiteral("ا")},
+        {Qt::Key_J, QStringLiteral("ت")}, {Qt::Key_K, QStringLiteral("ن")}, {Qt::Key_L, QStringLiteral("م")},
+        {Qt::Key_Semicolon, QStringLiteral("ک")}, {Qt::Key_Apostrophe, QStringLiteral("گ")}, {Qt::Key_Backslash, QStringLiteral("پ")},
+        {Qt::Key_Z, QStringLiteral("ظ")}, {Qt::Key_X, QStringLiteral("ط")}, {Qt::Key_C, QStringLiteral("ز")},
+        {Qt::Key_V, QStringLiteral("ر")}, {Qt::Key_B, QStringLiteral("ذ")}, {Qt::Key_N, QStringLiteral("د")},
+        {Qt::Key_M, QStringLiteral("ئ")}, {Qt::Key_Comma, QStringLiteral("و")}, {Qt::Key_Period, QStringLiteral(".")},
+        {Qt::Key_Slash, QStringLiteral("/")},
+        {Qt::Key_0, QStringLiteral("۰")}, {Qt::Key_1, QStringLiteral("۱")}, {Qt::Key_2, QStringLiteral("۲")},
+        {Qt::Key_3, QStringLiteral("۳")}, {Qt::Key_4, QStringLiteral("۴")}, {Qt::Key_5, QStringLiteral("۵")},
+        {Qt::Key_6, QStringLiteral("۶")}, {Qt::Key_7, QStringLiteral("۷")}, {Qt::Key_8, QStringLiteral("۸")},
+        {Qt::Key_9, QStringLiteral("۹")}
+    };
+    static const QHash<int, QString> kShift = {
+        {Qt::Key_C, QStringLiteral("ژ")}, {Qt::Key_H, QStringLiteral("آ")}, {Qt::Key_M, QStringLiteral("ء")},
+        {Qt::Key_N, QStringLiteral("أ")}, {Qt::Key_G, QStringLiteral("أ")}, {Qt::Key_V, QStringLiteral("ؤ")},
+        {Qt::Key_D, QStringLiteral("ي")}, {Qt::Key_T, QStringLiteral("،")}, {Qt::Key_Y, QStringLiteral("؛")},
+        {Qt::Key_Slash, QStringLiteral("؟")}, {Qt::Key_B, QString(QChar(0x200C))}
+    };
+    if (shift && kShift.contains(qtKey)) return kShift.value(qtKey);
+    if (kNormal.contains(qtKey)) return kNormal.value(qtKey);
+    return QString();
+}
+
+int qtSpecialKeyToAndroid(int qtKey) {
+    switch (qtKey) {
+        case Qt::Key_Return:
+        case Qt::Key_Enter:     return 66;
+        case Qt::Key_Backspace: return 67;
+        case Qt::Key_Delete:    return 112;
+        case Qt::Key_Escape:    return 4;
+        case Qt::Key_Tab:       return 61;
+        case Qt::Key_Up:        return 19;
+        case Qt::Key_Down:      return 20;
+        case Qt::Key_Left:      return 21;
+        case Qt::Key_Right:     return 22;
+        case Qt::Key_Home:      return 122;
+        case Qt::Key_End:       return 123;
+        case Qt::Key_PageUp:    return 92;
+        case Qt::Key_PageDown:  return 93;
+        default:                return 0;
+    }
+}
+
+int qtAsciiKeyToAndroid(int qtKey) {
+    if (qtKey >= Qt::Key_A && qtKey <= Qt::Key_Z) return 29 + (qtKey - Qt::Key_A);
+    if (qtKey >= Qt::Key_0 && qtKey <= Qt::Key_9) return 7 + (qtKey - Qt::Key_0);
+    switch (qtKey) {
+        case Qt::Key_Space:        return 62;
+        case Qt::Key_Comma:        return 55;
+        case Qt::Key_Period:       return 56;
+        case Qt::Key_Minus:        return 69;
+        case Qt::Key_Equal:        return 70;
+        case Qt::Key_BracketLeft:  return 71;
+        case Qt::Key_BracketRight: return 72;
+        case Qt::Key_Backslash:    return 73;
+        case Qt::Key_Semicolon:    return 74;
+        case Qt::Key_Apostrophe:   return 75;
+        case Qt::Key_Slash:        return 76;
+        case Qt::Key_At:           return 77;
+        case Qt::Key_Plus:         return 81;
+        default:                   return 0;
+    }
+}
+
+} // namespace
+
+MirrorController::MirrorController(syncframe::transport::ConnectivityController* netCtrl,
+                                   syncframe::core::AppState* appState,
+                                   QObject* parent)
+    : QObject(parent), m_netCtrl(netCtrl), m_appState(appState) {
     connect(&m_magicUdp, &QUdpSocket::readyRead, this, &MirrorController::onMagicUdpPacket);
 }
 
-MirrorController::~MirrorController() {
-    stopMirror();
-    m_magicUdp.close();
+MirrorController::~MirrorController() { stopMirror(); m_magicUdp.close(); }
+
+void MirrorController::setPersianKeyboardMode(bool v) {
+    if (m_persianKbMode == v) return;
+    m_persianKbMode = v;
+    emit mirrorChanged();
+    emit toastRequested(v ? QStringLiteral("Physical Keyboard: Persian ISIRI-9147 (گ پ ژ چ)")
+                          : QStringLiteral("Physical Keyboard: System Layout (EN / Windows FA)"));
 }
 
 void MirrorController::joinWorkerThread() {
     m_stopFlag = true;
     ++m_sessionId;
     std::thread old;
-    {
-        std::lock_guard<std::mutex> lk(m_workerMutex);
-        old = std::move(m_worker);
-    }
+    { std::lock_guard<std::mutex> lk(m_workerMutex); old = std::move(m_worker); }
     if (old.joinable()) old.join();
 }
 
@@ -61,11 +145,18 @@ void MirrorController::startMirror(const QString& targetChannel) {
     {
         std::lock_guard<std::mutex> lk(m_cmdMutex);
         m_cmdQueue.clear();
+        if (chan == QStringLiteral("mirror") && m_appState && m_appState->autoScreenOffOnMirror()) {
+            m_cmdQueue.push_back("SCREEN_OFF");
+            m_localPanelOff = true;
+            m_autoDimmedPanel = true;
+        } else {
+            m_localPanelOff = m_netCtrl->phonePanelOff();
+            m_autoDimmedPanel = false;
+        }
     }
 
     const uint64_t mySession = ++m_sessionId;
     m_targetChannel = chan;
-    m_localPanelOff = m_netCtrl->phonePanelOff();
     m_stopFlag = false;
     m_streaming = true;
     m_streamFps = 0;
@@ -94,23 +185,16 @@ void MirrorController::startMirror(const QString& targetChannel) {
                     if (m_sessionId.load() != mySession) return;
                     QImage rgba;
                     if (decoder.decodeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, rgba)) {
-                        // Zero-backlog coalescing frame push directly to MirrorVideoItem!
-                        if (auto* item = MirrorVideoItem::instanceForChannel(chan)) {
-                            item->presentFrameThreadSafe(rgba);
-                        }
-
+                        if (auto* item = MirrorVideoItem::instanceForChannel(chan)) item->presentFrameThreadSafe(rgba);
                         if (!announcedBackend || lastCodec != au.codec) {
-                            announcedBackend = true;
-                            lastCodec = au.codec;
+                            announcedBackend = true; lastCodec = au.codec;
                             QString decName = QString::fromStdString(decoder.activeDecoderName());
                             QMetaObject::invokeMethod(this, [this, mySession, decName]() {
                                 if (m_sessionId.load() != mySession) return;
-                                m_decoderBackend = decName;
-                                m_mirrorStatus = QStringLiteral("Live ") + decName;
+                                m_decoderBackend = decName; m_mirrorStatus = QStringLiteral("Live ") + decName;
                                 emit mirrorChanged();
                             }, Qt::QueuedConnection);
                         }
-
                         ++frameCount;
                         int fw = rgba.width(), fh = rgba.height();
                         auto now = std::chrono::steady_clock::now();
@@ -118,8 +202,7 @@ void MirrorController::startMirror(const QString& targetChannel) {
                         int nextFps = -1;
                         if (elapsedMs >= 1000) {
                             nextFps = static_cast<int>(std::lround(frameCount * 1000.0 / static_cast<double>(elapsedMs)));
-                            frameCount = 0;
-                            fpsWinStart = now;
+                            frameCount = 0; fpsWinStart = now;
                         }
                         if (nextFps >= 0 || fw != m_videoW || fh != m_videoH) {
                             QMetaObject::invokeMethod(this, [this, mySession, fw, fh, nextFps]() {
@@ -136,42 +219,82 @@ void MirrorController::startMirror(const QString& targetChannel) {
             [&](std::string& outCmd) -> bool {
                 std::lock_guard<std::mutex> lkCmd(m_cmdMutex);
                 if (m_cmdQueue.empty()) return false;
-                outCmd = std::move(m_cmdQueue.front());
-                m_cmdQueue.pop_front();
+                outCmd = std::move(m_cmdQueue.front()); m_cmdQueue.pop_front();
                 return true;
             },
             err);
 
         QMetaObject::invokeMethod(this, [this, mySession, err]() {
             if (m_sessionId.load() != mySession) return;
-            m_streaming = false;
-            m_streamFps = 0;
-            m_mirrorStatus = m_stopFlag.load()
-                ? QStringLiteral("Mirror stopped")
-                : QStringLiteral("Mirror ended: %1").arg(QString::fromStdString(err));
-            emit mirrorChanged();
-            emit statsChanged();
+            m_streaming = false; m_streamFps = 0;
+            m_mirrorStatus = m_stopFlag.load() ? QStringLiteral("Mirror stopped") : QStringLiteral("Mirror ended: %1").arg(QString::fromStdString(err));
+            emit mirrorChanged(); emit statsChanged();
         }, Qt::QueuedConnection);
     });
 }
 
 void MirrorController::stopMirror() {
+    bool shouldRestorePanel = m_autoDimmedPanel || m_localPanelOff;
+    m_autoDimmedPanel = false; m_localPanelOff = false;
     joinWorkerThread();
-    m_streaming = false;
-    m_streamFps = 0;
-    if (auto* item = MirrorVideoItem::instanceForChannel(m_targetChannel)) {
-        item->clearFrame();
+    m_streaming = false; m_streamFps = 0;
+    if (auto* item = MirrorVideoItem::instanceForChannel(m_targetChannel)) item->clearFrame();
+    if (shouldRestorePanel && m_netCtrl && m_netCtrl->isConnected() && m_netCtrl->daemonRunning()) {
+        m_netCtrl->sendDaemonCommandDirect(QStringLiteral("SCREEN_ON"));
     }
-    emit mirrorChanged();
-    emit statsChanged();
+    emit mirrorChanged(); emit statsChanged();
 }
 
 void MirrorController::rotateDisplay() { m_rotTurns = (m_rotTurns + 1) % 4; emit mirrorChanged(); }
 void MirrorController::sendKey(int androidKeyCode) { enqueueControlCommand("INJECT_KEY " + std::to_string(androidKeyCode), false); }
 
 void MirrorController::sendPersianText(const QString& text) {
-    if (text.trimmed().isEmpty()) return;
-    enqueueControlCommand(syncframe::daemon::DaemonProtocol::buildInjectTextCommand(text.toUtf8().toStdString()), false);
+    if (text.isEmpty()) return;
+    QByteArray b64 = text.toUtf8().toBase64();
+    enqueueControlCommand("INJECT_TEXT_B64 " + std::string(b64.constData(), static_cast<size_t>(b64.size())), false);
+}
+
+bool MirrorController::handlePhysicalKeyPress(int qtKey, int qtModifiers, const QString& text) {
+    if (!m_netCtrl || !m_netCtrl->isConnected()) return false;
+    const bool ctrl  = (qtModifiers & Qt::ControlModifier) != 0;
+    const bool shift = (qtModifiers & Qt::ShiftModifier) != 0;
+    const bool alt   = (qtModifiers & Qt::AltModifier) != 0;
+
+    if (ctrl && shift && qtKey == Qt::Key_P) { setPersianKeyboardMode(!m_persianKbMode); return true; }
+
+    int specialKc = qtSpecialKeyToAndroid(qtKey);
+    if (specialKc > 0) { enqueueControlCommand("INJECT_KEY " + std::to_string(specialKc), false); return true; }
+
+    if (ctrl && !alt) {
+        int kc = qtAsciiKeyToAndroid(qtKey);
+        if (kc > 0) {
+            constexpr int kMetaCtrl = 0x1000 | 0x2000;
+            enqueueControlCommand("INJECT_KEY_META " + std::to_string(kc) + " " + std::to_string(kMetaCtrl), false);
+            return true;
+        }
+    }
+
+    if (m_persianKbMode && !ctrl && !alt) {
+        QString faChar = mapIsiri9147Char(qtKey, shift);
+        if (!faChar.isEmpty()) { sendPersianText(faChar); return true; }
+    }
+
+    if (!text.isEmpty() && !ctrl && !alt) {
+        QChar ch = text.at(0);
+        if (ch.unicode() >= 128 || ch.unicode() == 0x200C) { sendPersianText(text); return true; }
+        if (ch.isPrint()) {
+            int kc = qtAsciiKeyToAndroid(qtKey);
+            if (kc > 0) {
+                int meta = (shift || ch.isUpper()) ? (0x01 | 0x40) : 0;
+                if (meta != 0) enqueueControlCommand("INJECT_KEY_META " + std::to_string(kc) + " " + std::to_string(meta), false);
+                else enqueueControlCommand("INJECT_KEY " + std::to_string(kc), false);
+                return true;
+            }
+            sendPersianText(text);
+            return true;
+        }
+    }
+    return false;
 }
 
 void MirrorController::handlePointerEvent(int action, double mouseX, double mouseY, double viewW, double viewH) {
@@ -195,7 +318,6 @@ void MirrorController::handleWheelScroll(double mouseX, double mouseY, double vi
 void MirrorController::togglePhonePanelOff() {
     if (!m_netCtrl) return;
     if (m_streaming.load()) {
-        // Route straight through multiplexed persistent control channel (ZERO m_ioMutex stall!)
         m_localPanelOff = !m_localPanelOff;
         enqueueControlCommand(m_localPanelOff ? "SCREEN_OFF" : "SCREEN_ON", false);
         emit toastRequested(m_localPanelOff ? QStringLiteral("Sent Screen OFF via live stream") : QStringLiteral("Sent Screen ON via live stream"));

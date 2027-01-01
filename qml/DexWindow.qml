@@ -108,8 +108,8 @@ Window {
                             if (modelData.id === "mirror") win.openMirrorRequested();
                             else if (modelData.id === "synchub") win.openSyncHubRequested();
                             else if (modelData.id === "settings") {
-                                var pt = dIcon.mapToItem(rootLayout, dIcon.width * 0.5, dIcon.height);
-                                win.toggleSettingsRequested(0, win.x + pt.x, win.y + pt.y);
+                                if (win.openSheet === "settings" && dexSettingsSheet.currentTab === 0) win.openSheet = "";
+                                else { dexSettingsSheet.selectTab(0); win.openSheet = "settings"; }
                             } else win.openSheet = (win.openSheet === "wallpaper") ? "" : "wallpaper";
                         }
                     }
@@ -123,6 +123,16 @@ Window {
             y: Math.max(24, rootLayout.height - height - 86)
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
             open: win.openSheet === "wallpaper"
+            onCloseRequested: win.openSheet = ""
+        }
+
+        DexSettingsSheet {
+            id: dexSettingsSheet
+            anchorMode: "bottom"
+            x: (rootLayout.width - width) * 0.5
+            y: Math.max(24, rootLayout.height - height - 86)
+            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+            open: win.openSheet === "settings"
             onCloseRequested: win.openSheet = ""
         }
 
@@ -178,9 +188,15 @@ Window {
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
             activeSheet: win.openSheet
             onToggleSheet: function(name) {
-                if (name === "connect") win.toggleSettingsRequested(2, win.x + rootLayout.width * 0.5, win.y + rootLayout.height - 680);
-                else if (name === "settings") win.toggleSettingsRequested(0, win.x + rootLayout.width * 0.5, win.y + rootLayout.height - 680);
-                else win.openSheet = (win.openSheet === name) ? "" : name;
+                if (name === "connect") {
+                    if (win.openSheet === "settings" && dexSettingsSheet.currentTab === 2) win.openSheet = "";
+                    else { dexSettingsSheet.selectTab(2); win.openSheet = "settings"; }
+                } else if (name === "settings") {
+                    if (win.openSheet === "settings" && dexSettingsSheet.currentTab === 0) win.openSheet = "";
+                    else { dexSettingsSheet.selectTab(0); win.openSheet = "settings"; }
+                } else {
+                    win.openSheet = (win.openSheet === name) ? "" : name;
+                }
             }
             onReturnHomeRequested: win.close()
         }
@@ -213,9 +229,8 @@ Window {
                         onClicked: win.showMinimized()
                     }
                     LuminaButton {
-                        theme: lumina; motion: luminaMotion; compact: true; danger: true; iconName: "exit"
-                        text: appState.isRtl ? "خروج" : "Exit"
-                        tipText: appState.isRtl ? "خروج از حالت تمام‌صفحه DeX به منوی اصلی" : "Exit Fullscreen DeX to Launcher"
+                        theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; danger: true; iconName: "exit"
+                        tipText: appState.isRtl ? "خروج از DeX" : "Exit DeX"
                         onClicked: win.close()
                     }
                 }

@@ -1,7 +1,10 @@
 #pragma once
 
 #include "ContinuityEngines.hpp"
+#include "../core/AppState.hpp"
 #include "../transport/ConnectivityController.hpp"
+#include <QTimer>
+#include <atomic>
 
 #include <QObject>
 #include <QSet>
@@ -44,7 +47,7 @@ class SyncHubController : public QObject {
     Q_PROPERTY(QString callAudioRoute READ callAudioRoute NOTIFY quickControlsChanged)
 
 public:
-    explicit SyncHubController(syncframe::transport::ConnectivityController* netCtrl, QObject* parent = nullptr);
+    explicit SyncHubController(syncframe::transport::ConnectivityController* netCtrl, syncframe::core::AppState* appState, QObject* parent = nullptr);
     void attachWindow(QWindow* win) { m_window = win; }
 
     QString currentPath() const { return m_currentPath; }
@@ -128,6 +131,11 @@ private:
     void updateTransferStats(int64_t bytesDone, int64_t totalBytes, double elapsedSec, const QString& label);
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
+    syncframe::core::AppState* m_appState = nullptr;
+    QTimer m_clipSyncTimer;
+    QString m_lastSyncedClipText;
+    std::atomic<bool> m_clipPollBusy{false};
+    bool m_ignoreNextPcClipEvent = false;
     QWindow* m_window = nullptr;
 
     QString m_currentPath = QStringLiteral("/sdcard");

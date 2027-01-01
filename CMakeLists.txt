@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SyncFrame2 VERSION 2.0.9 LANGUAGES CXX)
+project(SyncFrame2 VERSION 2.0.10 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,7 @@ set(SYNCFRAME_QML_FILES
     qml/FileExplorerWindow.qml
     qml/WebcamWindow.qml
     qml/DexWindow.qml
+    qml/DexSettingsSheet.qml
     qml/LuminaTheme.qml
     qml/LuminaMotion.qml
     qml/CrystalWallpaperCanvas.qml
@@ -103,6 +104,7 @@ set(CORE_SOURCES
     src/video/MirrorController.hpp src/video/MirrorController.cpp
     src/video/WebcamController.hpp src/video/WebcamController.cpp
     src/sync/ContinuityEngines.hpp src/sync/ContinuityEngines.cpp
+    src/sync/Win32VirtualDrag.hpp src/sync/Win32VirtualDrag.cpp
     src/sync/SyncHubController.hpp src/sync/SyncHubController.cpp
     src/transport/AdbPacket.hpp src/transport/AdbPacket.cpp
     src/transport/AdbCrypto.hpp src/transport/AdbCrypto.cpp
@@ -136,6 +138,7 @@ qt_add_shaders(SyncFrameCore "syncframe_shaders" PREFIX "/shaders" BASE "shaders
         shaders/liquid_glass.frag
         shaders/lumina_pill.frag
         shaders/backdrop_blur.frag
+        shaders/frosty_shell.frag
 )
 
 set_target_properties(SyncFrameCore PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
@@ -152,5 +155,5 @@ else()
 endif()
 
 if(WIN32)
-    target_link_libraries(SyncFrameCore PRIVATE dwmapi psapi comdlg32 comctl32 ws2_32 setupapi winusb)
+    target_link_libraries(SyncFrameCore PRIVATE dwmapi psapi comdlg32 comctl32 ole32 shlwapi ws2_32 setupapi winusb)
 endif()

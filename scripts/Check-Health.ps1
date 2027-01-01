@@ -238,7 +238,7 @@ foreach ($kf in $ktFiles) {
     }
 
     if ($kf.Name -eq "MainActivity.kt") {
-        $idxHelper = $raw.IndexOf("private fun JellyActionButton(")
+        $idxHelper = $raw.IndexOf("private fun GlassOrM3Card(")
         if ($idxHelper -gt 0) {
             $helperTail = $raw.Substring($idxHelper)
             foreach ($leaked in @("pColor", "sColor", "surfaceBg")) {

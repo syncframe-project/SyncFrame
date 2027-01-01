@@ -46,6 +46,8 @@ class AppState : public QObject {
     Q_PROPERTY(int lastDevicePort READ lastDevicePort NOTIFY devicePrefsChanged)
     Q_PROPERTY(bool autoConnectLastDevice READ autoConnectLastDevice WRITE setAutoConnectLastDevice NOTIFY devicePrefsChanged)
     Q_PROPERTY(bool autoInstallCompanion READ autoInstallCompanion WRITE setAutoInstallCompanion NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool autoScreenOffOnMirror READ autoScreenOffOnMirror WRITE setAutoScreenOffOnMirror NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool autoSyncClipboard READ autoSyncClipboard WRITE setAutoSyncClipboard NOTIFY devicePrefsChanged)
     Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
 
     Q_PROPERTY(double ramUsageMb READ ramUsageMb NOTIFY telemetryChanged)
@@ -60,7 +62,7 @@ public:
     void detachImageProvider() { m_provider = nullptr; }
 
     QString designMode() const { return m_designMode; }
-    bool isLiquidGlass() const { return m_designMode == QStringLiteral("LiquidGlass"); }
+    bool isLiquidGlass() const { return m_designMode != QStringLiteral("Material3"); }
     void setDesignMode(const QString& mode);
     QString language() const { return m_language; }
     bool isRtl() const { return m_language == QStringLiteral("FA"); }
@@ -101,6 +103,10 @@ public:
     void setAutoConnectLastDevice(bool v);
     bool autoInstallCompanion() const { return m_autoInstallCompanion; }
     void setAutoInstallCompanion(bool v);
+    bool autoScreenOffOnMirror() const { return m_autoScreenOffOnMirror; }
+    void setAutoScreenOffOnMirror(bool v);
+    bool autoSyncClipboard() const { return m_autoSyncClipboard; }
+    void setAutoSyncClipboard(bool v);
     QString configFilePath() const { return m_configPath; }
 
     void rememberLastDevice(const QString& ip, int port);
@@ -134,7 +140,7 @@ signals:
     void devicePrefsChanged();
     void telemetryChanged();
     void toastChanged();
-    void themeSyncNeeded(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language);
+    void themeSyncNeeded(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language, double blurLevel);
     void diagnosticEvent(const QString& msg);
 
 private:
@@ -155,7 +161,7 @@ private:
     bool m_thumbsLoaded = false;
     bool m_initialized = false;
 
-    QString m_designMode = QStringLiteral("LiquidGlass");
+    QString m_designMode = QStringLiteral("FrostyGlass");
     QString m_language = QStringLiteral("FA");
     QString m_graphicsMode = QStringLiteral("Balanced");
 
@@ -181,6 +187,8 @@ private:
     int m_lastDevicePort = 5555;
     bool m_autoConnectLastDevice = true;
     bool m_autoInstallCompanion = true;
+    bool m_autoScreenOffOnMirror = true;
+    bool m_autoSyncClipboard = true;
 
     double m_ramUsageMb = 0.0;
     int m_fps = 0, m_frameCounter = 0;

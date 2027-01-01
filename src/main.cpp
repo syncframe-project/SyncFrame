@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SyncFrame2"));
     app.setOrganizationName(QStringLiteral("SyncFrame"));
-    app.setApplicationVersion(QStringLiteral("2.0.9"));
+    app.setApplicationVersion(QStringLiteral("2.0.10"));
     app.setQuitOnLastWindowClosed(false);
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {
@@ -146,9 +146,10 @@ int main(int argc, char* argv[]) {
 
     syncframe::core::AppState appState(imgProv, appDir, dataDir);
     syncframe::transport::ConnectivityController netState(imgProv, &appState, appDir, dataDir);
-    syncframe::video::MirrorController mirrorState(&netState);
+    syncframe::video::MirrorController mirrorState(&netState, &appState);
     syncframe::video::WebcamController webcamState(&netState, &mirrorState);
-    syncframe::sync::SyncHubController syncState(&netState);
+    syncframe::sync::SyncHubController syncState(&netState, &appState);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &netState, &syncframe::transport::ConnectivityController::notifyCompanionShutdown);
 
     QObject::connect(&netState, &syncframe::transport::ConnectivityController::toastRequested, &appState, &syncframe::core::AppState::showToast);
     QObject::connect(&mirrorState, &syncframe::video::MirrorController::toastRequested, &appState, &syncframe::core::AppState::showToast);

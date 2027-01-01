@@ -80,7 +80,9 @@ std::string ConfigSyncManifest::serializeJson(const SyncConfigData& c) {
         << "  \"lastDeviceIp\": \"" << esc(c.lastDeviceIp) << "\",\n"
         << "  \"lastDevicePort\": " << c.lastDevicePort << ",\n"
         << "  \"autoConnectLastDevice\": " << (c.autoConnectLastDevice ? "true" : "false") << ",\n"
-        << "  \"autoInstallCompanion\": " << (c.autoInstallCompanion ? "true" : "false") << "\n"
+        << "  \"autoInstallCompanion\": " << (c.autoInstallCompanion ? "true" : "false") << ",\n"
+        << "  \"autoScreenOffOnMirror\": " << (c.autoScreenOffOnMirror ? "true" : "false") << ",\n"
+        << "  \"autoSyncClipboard\": " << (c.autoSyncClipboard ? "true" : "false") << "\n"
         << "}\n";
     return oss.str();
 }
@@ -88,7 +90,7 @@ std::string ConfigSyncManifest::serializeJson(const SyncConfigData& c) {
 SyncConfigData ConfigSyncManifest::deserializeJson(const std::string& j) {
     SyncConfigData c;
     c.schemaVersion = static_cast<int>(gNum(j, "schemaVersion", 3));
-    c.designMode = gStr(j, "designMode", "LiquidGlass");
+    c.designMode = gStr(j, "designMode", "FrostyGlass");
     c.language = gStr(j, "language", "FA");
     c.graphicsMode = gStr(j, "graphicsMode", "Balanced");
     c.activeWallpaper = gStr(j, "activeWallpaper", "rostam");
@@ -103,6 +105,8 @@ SyncConfigData ConfigSyncManifest::deserializeJson(const std::string& j) {
     c.lastDevicePort = static_cast<int>(gNum(j, "lastDevicePort", 5555));
     c.autoConnectLastDevice = gBool(j, "autoConnectLastDevice", true);
     c.autoInstallCompanion = gBool(j, "autoInstallCompanion", true);
+    c.autoScreenOffOnMirror = gBool(j, "autoScreenOffOnMirror", true);
+    c.autoSyncClipboard = gBool(j, "autoSyncClipboard", true);
     return c;
 }
 

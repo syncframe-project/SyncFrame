@@ -129,7 +129,8 @@ public:
     Q_INVOKABLE void runE2eSecurityCheck();
     Q_INVOKABLE QString copyMaskedDiagnostics();
     Q_INVOKABLE void probeCompanionApp();
-    Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language);
+    Q_INVOKABLE void syncThemeToCompanion(const QString& designMode, const QString& primaryHex, const QString& secondaryHex, const QString& language, double blurLevel);
+    Q_INVOKABLE void notifyCompanionShutdown();
     Q_INVOKABLE void tryAutoConnectLastDevice();
     Q_INVOKABLE void testDaemonPing();
     Q_INVOKABLE void clearDiagLog();
@@ -186,6 +187,7 @@ private:
     SessionFsm m_fsm;
     QTimer m_usbTimer;
     QTimer m_reconnectTimer;
+    QTimer m_heartbeatTimer;
 
     QString m_lastHost;
     int m_lastPort = 0;

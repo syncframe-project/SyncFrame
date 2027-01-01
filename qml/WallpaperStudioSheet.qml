@@ -54,7 +54,7 @@ LuminaMorphSheet {
                                 anchors.fill: parent; anchors.margins: 6; spacing: 4
                                 Rectangle {
                                     Layout.fillWidth: true; Layout.fillHeight: true; radius: 10; color: "#000000"; clip: true
-                                    Image { anchors.fill: parent; source: "image://sfwall/thumb_" + modelData.key; fillMode: Image.PreserveAspectCrop; smooth: true }
+                                    Image { anchors.fill: parent; source: "image://sfwall/thumb_" + modelData.key + "?v=" + appState.wallpaperRevision; fillMode: Image.PreserveAspectCrop; smooth: true }
                                 }
                                 Text { Layout.fillWidth: true; text: (isActive ? "✓ " : "") + (appState.isRtl ? modelData.fa : modelData.en); color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: isActive ? Font.Bold : Font.Medium; horizontalAlignment: Text.AlignHCenter }
                             }

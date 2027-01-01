@@ -122,6 +122,27 @@ std::vector<UsbAdbDeviceInfo> AdbTransport::scanConnectedUsbAdbDevices() {
     return list;
 }
 
+int AdbTransport::pollReadableMs(int timeoutMs) {
+#ifdef SYNCFRAME_HAS_OPENSSL
+    if (m_impl->ssl && SSL_pending(m_impl->ssl) > 0) return 1;
+#endif
+#ifdef _WIN32
+    if (m_impl->winUsb) {
+        return 1; // WinUSB uses short pipe timeout policy during mux reader loop
+    }
+    if (m_impl->sock == INVALID_SOCKET) return -1;
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(m_impl->sock, &rfds);
+    timeval tv{ timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
+    int r = ::select(0, &rfds, nullptr, nullptr, &tv);
+    return (r > 0) ? 1 : ((r == 0) ? 0 : -1);
+#else
+    (void)timeoutMs;
+    return -1;
+#endif
+}
+
 void AdbTransport::startMuxReader() {
     stopMuxReader();
     m_muxRunning = true;

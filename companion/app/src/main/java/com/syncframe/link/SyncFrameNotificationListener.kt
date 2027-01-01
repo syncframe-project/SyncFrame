@@ -2,10 +2,18 @@ package com.syncframe.link
 
 import android.app.Notification
 import android.app.RemoteInput
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.KeyEvent
 import java.util.concurrent.CopyOnWriteArrayList
 
 data class CapturedNotif(
@@ -17,12 +25,52 @@ data class CapturedNotif(
     val timeMs: Long
 )
 
+data class LiveMediaInfo(
+    val title: String = "",
+    val artist: String = "",
+    val isPlaying: Boolean = false
+)
+
 class SyncFrameNotificationListener : NotificationListenerService() {
 
     companion object {
         @Volatile var isConnectedToSystem: Boolean = false
         @Volatile var activeInstance: SyncFrameNotificationListener? = null
         val recentNotifications = CopyOnWriteArrayList<CapturedNotif>()
+
+        fun queryActiveMedia(context: Context): LiveMediaInfo {
+            return try {
+                val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return LiveMediaInfo()
+                val comp = ComponentName(context, SyncFrameNotificationListener::class.java)
+                val controllers: List<MediaController> = msm.getActiveSessions(comp)
+                val active = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                    ?: controllers.firstOrNull()
+                    ?: return LiveMediaInfo()
+                val meta = active.metadata
+                val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
+                val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+                val playing = active.playbackState?.state == PlaybackState.STATE_PLAYING
+                LiveMediaInfo(title, artist, playing)
+            } catch (_: Throwable) {
+                LiveMediaInfo()
+            }
+        }
+
+        fun sendMediaAction(context: Context, action: String): Boolean {
+            val keyCode = when (action.uppercase()) {
+                "NEXT" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                "PREV" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            }
+            return try {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+                am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
 
         fun dismissByKey(key: String): Boolean {
             val inst = activeInstance ?: return false
@@ -51,16 +99,35 @@ class SyncFrameNotificationListener : NotificationListenerService() {
         }
     }
 
-    override fun onListenerConnected() { super.onListenerConnected(); isConnectedToSystem = true; activeInstance = this; refreshSnapshot() }
-    override fun onListenerDisconnected() { super.onListenerDisconnected(); isConnectedToSystem = false; if (activeInstance === this) activeInstance = null }
-    override fun onNotificationPosted(sbn: StatusBarNotification?) { super.onNotificationPosted(sbn); refreshSnapshot() }
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) { super.onNotificationRemoved(sbn); refreshSnapshot() }
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        isConnectedToSystem = true
+        activeInstance = this
+        refreshSnapshot()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isConnectedToSystem = false
+        if (activeInstance === this) activeInstance = null
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        refreshSnapshot()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        refreshSnapshot()
+    }
 
     fun refreshSnapshot() {
         try {
             val list = ArrayList<CapturedNotif>()
             val active = activeNotifications ?: return
             for (sbn in active) {
+                if (sbn.packageName == packageName) continue
                 val n = sbn.notification ?: continue
                 if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) continue
                 val ex = n.extras ?: continue

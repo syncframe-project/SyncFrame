@@ -303,9 +303,7 @@ class MainActivity : ComponentActivity() {
                             if (activeTab == 3) {
                                 GlassOrM3Card(isGlass = isGlass, cardBg = cardBg, radius = cardRadius, primary = pColor, secondary = sColor, highlighted = false) {
                                     Text(if (isFa) "تنظیمات SyncFrame Link 1.0.0" else "SyncFrame Link 1.0.0 Settings", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text(if (isFa) "رمزنگاری: ECDH-P256 + HKDF-SHA256 + AES-256-GCM
-پورت سرویس: ۵۳۵۶۰ • مجیک موس: UDP ۵۳۵۵۵" else "Encryption: ECDH-P256 + HKDF-SHA256 + AES-256-GCM
-Service Port: 53560 • MagicUDP: 53555", color = Color(0xFFB4BFD4), fontSize = 11.sp)
+                                    Text(if (isFa) "رمزنگاری: ECDH-P256 + HKDF-SHA256 + AES-256-GCM\nپورت سرویس: ۵۳۵۶۰ • مجیک موس: UDP ۵۳۵۵۵" else "Encryption: ECDH-P256 + HKDF-SHA256 + AES-256-GCM\nService Port: 53560 • MagicUDP: 53555", color = Color(0xFFB4BFD4), fontSize = 11.sp)
                                 }
                             }
 

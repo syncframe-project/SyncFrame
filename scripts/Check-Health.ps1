@@ -226,6 +226,17 @@ foreach ($kf in $ktFiles) {
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $ln = $lines[$i]
         $num = $i + 1
+        if ($ln -notmatch '"""') {
+            $inQ = $false; $esc = $false
+            for ($ci = 0; $ci -lt $ln.Length; $ci++) {
+                $ch = $ln[$ci]
+                if ($esc) { $esc = $false; continue }
+                if ($ch -eq '\') { $esc = $true; continue }
+                if (-not $inQ -and $ch -eq '/' -and ($ci + 1) -lt $ln.Length -and $ln[$ci + 1] -eq '/') { break }
+                if ($ch -eq '"') { $inQ = -not $inQ }
+            }
+            if ($inQ) { Add-Err "${rel}:${num} : Unclosed single-line string literal (raw newline inside quotes)" }
+        }
         if ($ln -match '\bfontSize\s*=\s*\d+(?!\d|\s*\.\s*sp\b)') {
             Add-Err "${rel}:${num} : fontSize uses raw Int instead of .sp TextUnit"
         }

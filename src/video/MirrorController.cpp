@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 #include <Qt>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>

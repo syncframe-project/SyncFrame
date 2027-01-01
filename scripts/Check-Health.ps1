@@ -197,6 +197,9 @@ foreach ($qf in $qmlFiles) {
     $raw = Get-Content -Raw -Encoding UTF8 $qf.FullName
     $clean = Strip-CLike $raw
     Check-Delimiters $rel $clean
+    if ($clean -match ':\s*[A-Z][A-Za-z0-9_]*\s*\{[^{}]*\}\s*;') {
+        Add-Err "$rel : Semicolon after QML object binding (fails qmlcachegen)"
+    }
     if ($clean -match 'origin\.[xy]\s*:\s*(?:width|height)\b') {
         Add-Err "$rel : Scale origin references unqualified width/height (must use explicit item id)"
     }

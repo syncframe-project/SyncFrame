@@ -18,6 +18,7 @@ extern "C" {
 #include <QSet>
 #include <QVariantMap>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <thread>
 

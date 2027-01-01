@@ -152,7 +152,13 @@ Window {
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 6
                             LuminaIcon { name: "search"; width: 13; height: 13; color: lumina.textSecondary }
-                            TextField { id: aSrch; Layout.fillWidth: true; placeholderText: appState.isRtl ? "جستجو..." : "Search FLAC/MP3..."; color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: lumina.fontFamily; font.pixelSize: 11; background: Rectangle { color: "transparent" }; onTextChanged: audioState.searchQuery = text }
+                            TextField {
+                                id: aSrch; Layout.fillWidth: true
+                                placeholderText: appState.isRtl ? "جستجو..." : "Search FLAC/MP3..."
+                                color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: lumina.fontFamily; font.pixelSize: 11
+                                background: Rectangle { color: "transparent" }
+                                onTextChanged: audioState.searchQuery = text
+                            }
                         }
                     }
 

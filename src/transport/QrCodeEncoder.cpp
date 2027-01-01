@@ -1,4 +1,5 @@
 #include "QrCodeEncoder.hpp"
+#include <cmath>
 #include <algorithm>
 #include <cstdlib>
 

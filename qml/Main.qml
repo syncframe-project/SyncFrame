@@ -374,6 +374,12 @@ Window {
             }
         }
 
+        OnboardingSheet {
+            id: onboardingWizard
+            theme: lumina; motion: luminaMotion
+            open: !appState.onboardingCompleted
+        }
+
         LuminaToastBanner { theme: lumina; bottomOffset: 50 }
     }
 

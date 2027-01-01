@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QCoreApplication>
+#include <QDesktopServices>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -61,6 +63,7 @@ DexController::DexController(syncframe::transport::ConnectivityController* netCt
     addCat(QStringLiteral("quick_note"), QStringLiteral("یادداشت سریع"), QStringLiteral("Quick Sticky Note"),
            QStringLiteral("یادداشت شیشه‌ای ماندگار روی دسکتاپ"), QStringLiteral("Persistent frosted sticky note on desktop"), QStringLiteral("note"));
 
+    refreshPluginWidgets();
     loadDexLayout();
     if (m_activeWidgets.isEmpty()) initDefaultWidgets();
 
@@ -212,6 +215,7 @@ void DexController::enterDexSession() {
 
 void DexController::leaveDexSession() {
     m_liveWidgetTimer.stop();
+    if (m_mirrorCtrl) m_mirrorCtrl->stopAllDexSlots();
     if (!m_runningWindows.isEmpty()) {
         if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_CLEAR"));
         if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
@@ -427,25 +431,32 @@ void DexController::launchAndroidApp(const QString& pkg, const QString& label, c
             break;
         }
     }
-    if (!found) {
+    int assignedSlot = 0;
+    if (found) {
+        for (const QVariant& v : m_runningWindows) {
+            auto m = v.toMap();
+            if (m.value(QStringLiteral("pkg")).toString() == pkg) { assignedSlot = m.value(QStringLiteral("slot"), 0).toInt(); break; }
+        }
+    } else {
+        bool used[3] = {false, false, false};
+        for (const QVariant& v : m_runningWindows) {
+            int s = v.toMap().value(QStringLiteral("slot"), 0).toInt();
+            if (s >= 0 && s < 3) used[s] = true;
+        }
+        for (int s = 0; s < 3; ++s) { if (!used[s]) { assignedSlot = s; break; } }
         QVariantMap w;
         w.insert(QStringLiteral("pkg"), pkg);
         w.insert(QStringLiteral("label"), label.isEmpty() ? pkg : label);
         w.insert(QStringLiteral("iconUrl"), iconUrl);
+        w.insert(QStringLiteral("slot"), assignedSlot);
+        w.insert(QStringLiteral("channelId"), QStringLiteral("dex_app_%1").arg(assignedSlot));
         w.insert(QStringLiteral("minimized"), false);
         m_runningWindows.append(w);
     }
     m_activeWinPkg = pkg;
     emit windowsChanged();
-
-    // Launch app cleanly on phone & route live GPU video stream into DexAppWindow ("dex_app" channel)!
-    if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
-        // Send LAUNCH_APP through daemon directly via multiplexed or concurrent multi-threaded daemon socket
-        m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP ") + pkg);
-    } else {
-        m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP ") + pkg);
-        if (m_mirrorCtrl) m_mirrorCtrl->startMirror(QStringLiteral("dex_app"));
-    }
+    if (m_mirrorCtrl) m_mirrorCtrl->startDexSlot(assignedSlot);
+    m_netCtrl->sendDaemonCommandDirect(QStringLiteral("LAUNCH_APP %1 %2").arg(pkg).arg(assignedSlot));
 }
 
 void DexController::focusDexWindow(const QString& pkg) {
@@ -479,13 +490,33 @@ void DexController::toggleMinimizeDexWindow(const QString& pkg) {
     }
 }
 
+void DexController::minimizeDexWindow(const QString& pkg) {
+    for (int i = 0; i < m_runningWindows.size(); ++i) {
+        auto m = m_runningWindows[i].toMap();
+        if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+            m.insert(QStringLiteral("minimized"), true);
+            m_runningWindows[i] = m;
+            if (m_activeWinPkg == pkg) m_activeWinPkg.clear();
+            emit windowsChanged();
+            return;
+        }
+    }
+}
+
 void DexController::closeDexWindow(const QString& pkg) {
+    int closedSlot = -1;
     if (m_netCtrl && m_netCtrl->daemonRunning() && !pkg.isEmpty()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("STOP_APP ") + pkg);
     for (int i = 0; i < m_runningWindows.size(); ++i) {
-        if (m_runningWindows[i].toMap().value(QStringLiteral("pkg")).toString() == pkg) {
+        auto m = m_runningWindows[i].toMap();
+        if (m.value(QStringLiteral("pkg")).toString() == pkg) {
+            closedSlot = m.value(QStringLiteral("slot"), 0).toInt();
             m_runningWindows.removeAt(i);
             break;
         }
+    }
+    if (closedSlot >= 0) {
+        if (m_mirrorCtrl) m_mirrorCtrl->stopDexSlot(closedSlot);
+        if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_CLEAR %1").arg(closedSlot));
     }
     if (m_activeWinPkg == pkg) {
         m_activeWinPkg = m_runningWindows.isEmpty() ? QString() : m_runningWindows.last().toMap().value(QStringLiteral("pkg")).toString();
@@ -550,6 +581,16 @@ void DexController::toggleDesktopWidget(const QString& widgetId, const QString& 
     m.insert(QStringLiteral("title"), title);
     m.insert(QStringLiteral("kind"), kind.isEmpty() ? QStringLiteral("lumina") : kind);
     if (widgetId.startsWith(QStringLiteral("phone:"))) { m.insert(QStringLiteral("previewKey"), QString::number(qHash(widgetId.mid(6)))); }
+    if (widgetId.startsWith(QStringLiteral("plugin:"))) {
+        for (const QVariant& pv : m_pluginWidgets) {
+            auto pm = pv.toMap();
+            if (pm.value(QStringLiteral("id")).toString() == widgetId) {
+                m.insert(QStringLiteral("items"), pm.value(QStringLiteral("items")));
+                m.insert(QStringLiteral("subtitle"), pm.value(QStringLiteral("subtitle")));
+                break;
+            }
+        }
+    }
     // Cascade clean non-overlapping spawn position
     double nx = 0.68 - (m_activeWidgets.size() % 2) * 0.24;
     double ny = 0.06 + (m_activeWidgets.size() % 3) * 0.24;
@@ -607,6 +648,30 @@ void DexController::setDesktopWidgetScale(const QString& widgetId, int sizeTier)
             return;
         }
     }
+}
+
+void DexController::resizeDexSlotDisplay(int slot, int widthPx, int heightPx) {
+    if (!m_netCtrl || !m_netCtrl->daemonRunning()) return;
+    int w = std::clamp((widthPx / 16) * 16, 480, 1920);
+    int h = std::clamp((heightPx / 16) * 16, 360, 1440);
+    int baseDpi = m_appState ? m_appState->dexAppDpi() : 160;
+    int dpi = (w >= 960) ? baseDpi : ((w >= 640) ? std::min(220, baseDpi + 24) : std::min(250, baseDpi + 48));
+    m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_RESIZE %1 %2 %3 %4").arg(slot).arg(w).arg(h).arg(dpi));
+}
+
+void DexController::refreshPluginWidgets() {
+    QString appDir = QCoreApplication::applicationDirPath();
+    std::vector<std::string> dirs = {
+        QDir(appDir).filePath(QStringLiteral("assets/plugins/widgets")).toStdString(),
+        QDir(appDir).filePath(QStringLiteral("../assets/plugins/widgets")).toStdString(),
+        QDir(m_dataDir).filePath(QStringLiteral("plugins/widgets")).toStdString()
+    };
+    m_pluginWidgets = WidgetPluginService::toVariantList(WidgetPluginService::loadFromDirectories(dirs));
+    emit widgetsChanged();
+}
+
+void DexController::openPluginUrl(const QString& url) {
+    if (url.startsWith(QStringLiteral("http://")) || url.startsWith(QStringLiteral("https://"))) QDesktopServices::openUrl(QUrl(url));
 }
 
 void DexController::resizeDexAppDisplay(int widthPx, int heightPx) {

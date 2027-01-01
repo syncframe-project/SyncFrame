@@ -93,7 +93,8 @@ std::string ConfigSyncManifest::serializeJson(const SyncConfigData& c) {
         << "  \"otpAutoClear60s\": " << (c.otpAutoClear60s ? "true" : "false") << ",\n"
         << "  \"forwardNotifsToWindows\": " << (c.forwardNotifsToWindows ? "true" : "false") << ",\n"
         << "  \"widgetRefreshSec\": " << c.widgetRefreshSec << ",\n"
-        << "  \"mediaHotkeysEnabled\": " << (c.mediaHotkeysEnabled ? "true" : "false") << "\n"
+        << "  \"mediaHotkeysEnabled\": " << (c.mediaHotkeysEnabled ? "true" : "false") << ",\n"
+        << "  \"onboardingCompleted\": " << (c.onboardingCompleted ? "true" : "false") << "\n"
         << "}\n";
     return oss.str();
 }
@@ -129,6 +130,7 @@ SyncConfigData ConfigSyncManifest::deserializeJson(const std::string& j) {
     c.forwardNotifsToWindows = gBool(j, "forwardNotifsToWindows", true);
     c.widgetRefreshSec = static_cast<int>(gNum(j, "widgetRefreshSec", 10.0));
     c.mediaHotkeysEnabled = gBool(j, "mediaHotkeysEnabled", true);
+    c.onboardingCompleted = gBool(j, "onboardingCompleted", false);
     return c;
 }
 

@@ -122,12 +122,108 @@ std::vector<UsbAdbDeviceInfo> AdbTransport::scanConnectedUsbAdbDevices() {
     return list;
 }
 
+void AdbTransport::startMuxReader() {
+    stopMuxReader();
+    m_muxRunning = true;
+#ifdef _WIN32
+    if (m_impl->winUsb) {
+        ULONG fastTmo = 30;
+        WinUsb_SetPipePolicy(m_impl->winUsb, m_impl->bulkInPipe, PIPE_TRANSFER_TIMEOUT, sizeof(fastTmo), &fastTmo);
+    }
+#endif
+    m_muxThread = std::thread([this]() {
+        while (m_muxRunning.load() && m_connected.load()) {
+            if (!m_usbActive.load()) {
+                int pr = pollReadableMs(15);
+                if (pr == 0) continue;
+                if (pr < 0) break;
+            }
+            AdbPacket pkt;
+            if (!recvPacketRaw(pkt)) {
+                if (!m_muxRunning.load() || !m_connected.load()) break;
+#ifdef _WIN32
+                if (m_impl->winUsb && GetLastError() == ERROR_SEM_TIMEOUT) continue;
+#endif
+                break;
+            }
+            std::shared_ptr<MuxChannel> ch;
+            {
+                std::lock_guard<std::mutex> mlk(m_muxMapMutex);
+                auto it = m_muxChannels.find(pkt.header.arg1);
+                if (it != m_muxChannels.end()) ch = it->second;
+            }
+            if (ch) {
+                std::lock_guard<std::mutex> clk(ch->mtx);
+                if (ch->queue.size() < 2048) ch->queue.push_back(std::move(pkt));
+                ch->cv.notify_one();
+            } else if (pkt.cmd() == AdbCommand::WRTE && pkt.header.arg0 != 0) {
+                sendPacket(AdbWire::makePacket(AdbCommand::CLSE, pkt.header.arg1, pkt.header.arg0));
+            }
+        }
+        std::lock_guard<std::mutex> mlk(m_muxMapMutex);
+        for (auto& kv : m_muxChannels) {
+            std::lock_guard<std::mutex> clk(kv.second->mtx);
+            kv.second->closed = true;
+            kv.second->cv.notify_all();
+        }
+    });
+}
+
+void AdbTransport::stopMuxReader() {
+    m_muxRunning = false;
+    {
+        std::lock_guard<std::mutex> mlk(m_muxMapMutex);
+        for (auto& kv : m_muxChannels) {
+            std::lock_guard<std::mutex> clk(kv.second->mtx);
+            kv.second->closed = true;
+            kv.second->cv.notify_all();
+        }
+    }
+    if (m_muxThread.joinable()) m_muxThread.join();
+    std::lock_guard<std::mutex> mlk(m_muxMapMutex);
+    m_muxChannels.clear();
+}
+
+std::shared_ptr<AdbTransport::MuxChannel> AdbTransport::registerChannel(uint32_t lid) {
+    auto ch = std::make_shared<MuxChannel>();
+    std::lock_guard<std::mutex> mlk(m_muxMapMutex);
+    m_muxChannels[lid] = ch;
+    return ch;
+}
+
+void AdbTransport::unregisterChannel(uint32_t lid) {
+    std::lock_guard<std::mutex> mlk(m_muxMapMutex);
+    auto it = m_muxChannels.find(lid);
+    if (it != m_muxChannels.end()) {
+        std::lock_guard<std::mutex> clk(it->second->mtx);
+        it->second->closed = true;
+        it->second->cv.notify_all();
+        m_muxChannels.erase(it);
+    }
+}
+
+bool AdbTransport::popChannelPacket(const std::shared_ptr<MuxChannel>& ch, AdbPacket& outPkt, int timeoutMs) {
+    if (!ch) return false;
+    std::unique_lock<std::mutex> clk(ch->mtx);
+    if (ch->queue.empty() && !ch->closed) {
+        ch->cv.wait_for(clk, std::chrono::milliseconds(timeoutMs), [&]() { return !ch->queue.empty() || ch->closed; });
+    }
+    if (ch->queue.empty()) return false;
+    outPkt = std::move(ch->queue.front());
+    ch->queue.pop_front();
+    return true;
+}
+
 void AdbTransport::disconnect() {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
     m_connected = false;
+    m_muxRunning = false;
+    {
+        std::lock_guard<std::mutex> lk(m_ioMutex);
+        m_impl->closeAll();
+    }
+    stopMuxReader();
     m_usbActive = false;
     m_tlsActive = false;
-    m_impl->closeAll();
 }
 
 bool AdbTransport::writeRaw(const uint8_t* data, size_t len) {
@@ -224,7 +320,7 @@ bool AdbTransport::sendPacket(const AdbPacket& pkt) {
     return writeRaw(b.data(), b.size());
 }
 
-bool AdbTransport::recvPacket(AdbPacket& outPkt) {
+bool AdbTransport::recvPacketRaw(AdbPacket& outPkt) {
     uint8_t hb[AdbWire::kHeaderSize];
     if (!readExact(hb, sizeof(hb)) || !AdbWire::parseHeader(hb, sizeof(hb), outPkt.header)) return false;
     outPkt.payload.resize(outPkt.header.dataLength);
@@ -265,7 +361,7 @@ bool AdbTransport::performAdbHandshake(const AdbCrypto& crypto, bool allowTlsUpg
     bool sentSig = false;
     for (int step = 0; step < 6; ++step) {
         AdbPacket resp;
-        if (!recvPacket(resp)) {
+        if (!recvPacketRaw(resp)) {
             outError = "Device closed ADB handshake (tap 'Allow USB Debugging' on phone screen and retry)";
             return false;
         }
@@ -275,6 +371,7 @@ bool AdbTransport::performAdbHandshake(const AdbCrypto& crypto, bool allowTlsUpg
             outBanner = m_remoteBanner;
             m_connected = true;
             m_lastLatencyMs = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+            startMuxReader();
             return true;
         }
         if (allowTlsUpgrade && resp.cmd() == AdbCommand::STLS) {
@@ -442,332 +539,289 @@ bool AdbTransport::connectTcpOrTls(const std::string& host, uint16_t port, const
 }
 
 bool AdbTransport::runShellCommand(const std::string& cmd, std::string& outOutput, std::string& outError) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
     outOutput.clear();
-    if (!m_connected) { outError = "Not connected"; return false; }
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
 
     auto t0 = std::chrono::steady_clock::now();
-    uint32_t lid = m_nextLocalId++, rid = 0;
+    uint32_t lid = m_nextLocalId.fetch_add(1), rid = 0;
+    auto ch = registerChannel(lid);
     if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "shell:" + cmd, true))) {
-        m_connected = false; outError = "OPEN shell failed"; return false;
+        unregisterChannel(lid); outError = "OPEN shell failed"; return false;
     }
-    while (true) {
+
+    bool ok = false;
+    while (m_connected.load()) {
         AdbPacket pkt;
-        if (!recvPacket(pkt)) { m_connected = false; outError = "Disconnected"; return false; }
-        if (pkt.cmd() == AdbCommand::OKAY && pkt.header.arg1 == lid) rid = pkt.header.arg0;
-        else if (pkt.cmd() == AdbCommand::WRTE && pkt.header.arg1 == lid) {
-            rid = pkt.header.arg0;
-            outOutput.append(reinterpret_cast<const char*>(pkt.payload.data()), pkt.payload.size());
-            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
-        } else if (pkt.cmd() == AdbCommand::CLSE && pkt.header.arg1 == lid) {
-            if (rid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
+        if (!popChannelPacket(ch, pkt, 5000)) {
+            if (!m_connected.load() || ch->closed) { outError = "Shell timed out / closed"; break; }
             break;
         }
+        if (pkt.cmd() == AdbCommand::OKAY) { rid = pkt.header.arg0; ok = true; }
+        else if (pkt.cmd() == AdbCommand::WRTE) {
+            rid = pkt.header.arg0; ok = true;
+            outOutput.append(reinterpret_cast<const char*>(pkt.payload.data()), pkt.payload.size());
+            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
+        } else if (pkt.cmd() == AdbCommand::CLSE) {
+            if (rid != 0) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
+            ok = true; break;
+        }
     }
+    unregisterChannel(lid);
     m_lastLatencyMs = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
-    return true;
+    return ok;
 }
 
 bool AdbTransport::enableTcpIp5555(std::string& outReply, std::string& outError) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
     outReply.clear();
-    if (!m_connected) { outError = "Connect phone via USB first"; return false; }
-
-    uint32_t lid = m_nextLocalId++, rid = 0;
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
+    uint32_t lid = m_nextLocalId.fetch_add(1), rid = 0;
+    auto ch = registerChannel(lid);
     if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "tcpip:5555", true))) {
-        outError = "Failed to send tcpip:5555";
-        return false;
+        unregisterChannel(lid); outError = "OPEN tcpip:5555 failed"; return false;
     }
-    while (true) {
+    bool gotAny = false;
+    while (m_connected.load()) {
         AdbPacket pkt;
-        if (!recvPacket(pkt)) break;
-        if (pkt.cmd() == AdbCommand::OKAY && pkt.header.arg1 == lid) rid = pkt.header.arg0;
-        else if (pkt.cmd() == AdbCommand::WRTE && pkt.header.arg1 == lid) {
-            rid = pkt.header.arg0;
-            outReply.append(reinterpret_cast<const char*>(pkt.payload.data()), pkt.payload.size());
+        if (!popChannelPacket(ch, pkt, 3500)) break;
+        if (pkt.cmd() == AdbCommand::OKAY) { rid = pkt.header.arg0; gotAny = true; }
+        else if (pkt.cmd() == AdbCommand::WRTE) {
+            rid = pkt.header.arg0; gotAny = true;
+            outReply += pkt.payloadAsString();
             sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
-        } else if (pkt.cmd() == AdbCommand::CLSE && pkt.header.arg1 == lid) {
+        } else if (pkt.cmd() == AdbCommand::CLSE) {
             if (rid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
             break;
         }
     }
-    return !outReply.empty() || true;
-}
-
-bool AdbTransport::pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError, uint32_t posixMode) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
-    if (!m_connected) { outError = "Not connected"; return false; }
-
-    uint32_t lid = m_nextLocalId++, rid = 0;
-    if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "sync:", true))) { outError = "OPEN sync: failed"; return false; }
-    AdbPacket okP;
-    while (true) {
-        if (!recvPacket(okP)) { outError = "sync: OKAY wait failed"; return false; }
-        if (okP.cmd() == AdbCommand::OKAY && okP.header.arg1 == lid) { rid = okP.header.arg0; break; }
-        if (okP.cmd() == AdbCommand::CLSE && okP.header.arg1 == lid) { outError = "sync: rejected"; return false; }
-    }
-    auto wr = [&](const std::vector<uint8_t>& b) -> bool {
-        if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, b))) return false;
-        AdbPacket a;
-        while (recvPacket(a)) {
-            if (a.cmd() == AdbCommand::OKAY && a.header.arg1 == lid) return true;
-            if (a.cmd() == AdbCommand::CLSE && a.header.arg1 == lid) return false;
-        }
-        return false;
-    };
-    if (!wr(AdbWire::makeSyncRequest("SEND", remotePath + "," + std::to_string(posixMode)))) { outError = "SEND failed"; return false; }
-    size_t lim = std::min<size_t>(65536, std::max<size_t>(4096, m_maxPayload - 16)), off = 0;
-    while (off < data.size()) {
-        uint32_t tk = static_cast<uint32_t>(std::min(lim, data.size() - off));
-        if (!wr(AdbWire::makeSyncDataChunk(data.data() + off, tk))) { outError = "DATA failed"; return false; }
-        off += tk;
-    }
-    if (!wr(AdbWire::makeSyncDone(static_cast<uint32_t>(std::time(nullptr))))) { outError = "DONE failed"; return false; }
-    bool syncOk = false;
-    AdbPacket rp;
-    while (recvPacket(rp)) {
-        if (rp.cmd() == AdbCommand::WRTE && rp.header.arg1 == lid) {
-            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
-            if (rp.payload.size() >= 4 && std::memcmp(rp.payload.data(), "OKAY", 4) == 0) syncOk = true;
-            else outError = "SYNC FAIL: " + rp.payloadAsString();
-            break;
-        }
-        if (rp.cmd() == AdbCommand::CLSE && rp.header.arg1 == lid) break;
-    }
-    sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncQuit()));
-    sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
-    return syncOk;
+    unregisterChannel(lid);
+    return gotAny;
 }
 
 bool AdbTransport::sendLocalAbstractRequest(const std::string& socketName,
                                             const std::string& requestLine,
                                             std::string& outResponseLine,
                                             std::string& outError) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
     outResponseLine.clear();
-    if (!m_connected) { outError = "Not connected"; return false; }
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
 
     auto t0 = std::chrono::steady_clock::now();
-    uint32_t lid = m_nextLocalId++, rid = 0;
+    uint32_t lid = m_nextLocalId.fetch_add(1), rid = 0;
+    auto ch = registerChannel(lid);
     if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "localabstract:" + socketName, true))) {
-        outError = "Failed to open localabstract:" + socketName;
-        return false;
+        unregisterChannel(lid); outError = "Failed to OPEN localabstract:" + socketName; return false;
     }
 
-    AdbPacket pkt;
-    while (true) {
-        if (!recvPacket(pkt)) { outError = "Daemon socket wait failed"; return false; }
-        if (pkt.cmd() == AdbCommand::OKAY && pkt.header.arg1 == lid) { rid = pkt.header.arg0; break; }
-        if (pkt.cmd() == AdbCommand::CLSE && pkt.header.arg1 == lid) { outError = "Daemon not listening on " + socketName; return false; }
-    }
-
-    std::string req = requestLine + "\n";
-    if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, req, false))) {
-        outError = "Failed writing to daemon socket";
-        return false;
-    }
-
-    bool gotLine = false;
-    while (recvPacket(pkt)) {
-        if (pkt.cmd() == AdbCommand::OKAY && pkt.header.arg1 == lid) continue;
-        if (pkt.cmd() == AdbCommand::WRTE && pkt.header.arg1 == lid) {
+    bool opened = false, sentReq = false;
+    while (m_connected.load()) {
+        AdbPacket pkt;
+        if (!popChannelPacket(ch, pkt, 3500)) { outError = "Daemon reply timed out"; break; }
+        if (pkt.cmd() == AdbCommand::OKAY) {
+            rid = pkt.header.arg0;
+            if (!opened) {
+                opened = true;
+                std::string payload = requestLine;
+                if (payload.empty() || payload.back() != '\n') payload.push_back('\n');
+                if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, payload, false))) { outError = "Failed to write request"; break; }
+                sentReq = true;
+            }
+        } else if (pkt.cmd() == AdbCommand::WRTE) {
+            rid = pkt.header.arg0;
             sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
             outResponseLine.append(reinterpret_cast<const char*>(pkt.payload.data()), pkt.payload.size());
             if (outResponseLine.find('\n') != std::string::npos) {
-                gotLine = true;
-                break;
+                sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid)); break;
             }
-        } else if (pkt.cmd() == AdbCommand::CLSE && pkt.header.arg1 == lid) {
+        } else if (pkt.cmd() == AdbCommand::CLSE) {
+            if (rid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
             break;
         }
     }
-
-    sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
-    while (!outResponseLine.empty() && (outResponseLine.back() == '\n' || outResponseLine.back() == '\r')) {
-        outResponseLine.pop_back();
-    }
+    unregisterChannel(lid);
+    while (!outResponseLine.empty() && (outResponseLine.back() == '\n' || outResponseLine.back() == '\r')) outResponseLine.pop_back();
     m_lastLatencyMs = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
-    if (!gotLine && outResponseLine.empty()) {
-        outError = "Empty daemon response";
-        return false;
-    }
-    return true;
+    if (!opened && outError.empty()) outError = "Daemon socket refused (start daemon first)";
+    return sentReq && !outResponseLine.empty();
 }
 
-
-int AdbTransport::pollReadableMs(int timeoutMs) {
-#ifdef SYNCFRAME_HAS_OPENSSL
-    if (m_impl->ssl && SSL_pending(m_impl->ssl) > 0) return 1;
-#endif
-#ifdef _WIN32
-    if (m_impl->winUsb) {
-        return 1; // WinUSB uses short pipe timeout policy during mirror loop
-    }
-    if (m_impl->sock == INVALID_SOCKET) return -1;
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(m_impl->sock, &rfds);
-    timeval tv{ timeoutMs / 1000, (timeoutMs % 1000) * 1000 };
-    int r = ::select(0, &rfds, nullptr, nullptr, &tv);
-    return (r > 0) ? 1 : ((r == 0) ? 0 : -1);
-#else
-    (void)timeoutMs;
-    return -1;
-#endif
-}
-
-bool AdbTransport::pullBytes(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outError) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
-    outData.clear();
-    if (!m_connected) { outError = "Not connected"; return false; }
-
-    uint32_t lid = m_nextLocalId++, rid = 0;
+bool AdbTransport::pushBytes(const std::vector<uint8_t>& data, const std::string& remotePath, std::string& outError, uint32_t posixMode) {
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
+    uint32_t lid = m_nextLocalId.fetch_add(1), rid = 0;
+    auto ch = registerChannel(lid);
     if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "sync:", true))) {
-        outError = "OPEN sync: failed";
-        return false;
-    }
-    AdbPacket okP;
-    while (true) {
-        if (!recvPacket(okP)) { outError = "sync: OKAY wait failed"; return false; }
-        if (okP.cmd() == AdbCommand::OKAY && okP.header.arg1 == lid) { rid = okP.header.arg0; break; }
-        if (okP.cmd() == AdbCommand::CLSE && okP.header.arg1 == lid) { outError = "sync: rejected"; return false; }
+        unregisterChannel(lid); outError = "OPEN sync: failed"; return false;
     }
 
-    // Send RECV "<remotePath>"
-    if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncRequest("RECV", remotePath)))) {
-        outError = "SYNC RECV send failed";
-        return false;
-    }
-
-    std::vector<uint8_t> streamBuf;
-    bool finished = false;
-    bool failed = false;
-
-    auto readLe32 = [](const uint8_t* p) -> uint32_t {
-        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
-    };
-
-    AdbPacket pkt;
-    while (!finished && !failed && recvPacket(pkt)) {
-        if (pkt.header.arg1 != lid) continue;
-        if (pkt.cmd() == AdbCommand::OKAY) continue;
-        if (pkt.cmd() == AdbCommand::CLSE) break;
-        if (pkt.cmd() == AdbCommand::WRTE) {
-            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
-            streamBuf.insert(streamBuf.end(), pkt.payload.begin(), pkt.payload.end());
-
-            // Parse SYNC DATA / DONE / FAIL chunks from streamBuf
-            size_t pos = 0;
-            while (streamBuf.size() - pos >= 8) {
-                const uint8_t* h = streamBuf.data() + pos;
-                uint32_t len = readLe32(h + 4);
-                if (std::memcmp(h, "DATA", 4) == 0) {
-                    if (streamBuf.size() - pos < 8 + len) break;
-                    outData.insert(outData.end(), h + 8, h + 8 + len);
-                    pos += 8 + len;
-                } else if (std::memcmp(h, "DONE", 4) == 0) {
-                    pos += 8;
-                    finished = true;
-                    break;
-                } else if (std::memcmp(h, "FAIL", 4) == 0) {
-                    if (streamBuf.size() - pos < 8 + len) break;
-                    outError = "SYNC RECV FAIL: " + std::string(reinterpret_cast<const char*>(h + 8), len);
-                    failed = true;
-                    break;
-                } else {
-                    outError = "Unknown ADB SYNC chunk";
-                    failed = true;
-                    break;
-                }
-            }
-            if (pos > 0) streamBuf.erase(streamBuf.begin(), streamBuf.begin() + static_cast<ptrdiff_t>(pos));
-        }
-    }
-
-    sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncQuit()));
-    sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
-    return finished && !failed;
-}
-
-bool AdbTransport::pushFileStream(const std::string& localPath,
-                                  const std::string& remotePath,
-                                  const std::function<void(int64_t, int64_t)>& progressCb,
-                                  std::string& outError,
-                                  uint32_t posixMode) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
-    if (!m_connected) { outError = "Not connected"; return false; }
-
-    std::u8string u8(reinterpret_cast<const char8_t*>(localPath.data()), localPath.size());
-    std::filesystem::path fsPath(u8);
-    std::error_code ec;
-    int64_t totalSize = static_cast<int64_t>(std::filesystem::file_size(fsPath, ec));
-    if (ec) totalSize = 0;
-
-    std::ifstream ifs(fsPath, std::ios::binary);
-    if (!ifs.is_open()) { outError = "Cannot open local file"; return false; }
-
-    uint32_t lid = m_nextLocalId++, rid = 0;
-    if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "sync:", true))) {
-        outError = "OPEN sync: failed";
-        return false;
-    }
-    AdbPacket okP;
-    while (true) {
-        if (!recvPacket(okP)) { outError = "sync: OKAY wait failed"; return false; }
-        if (okP.cmd() == AdbCommand::OKAY && okP.header.arg1 == lid) { rid = okP.header.arg0; break; }
-        if (okP.cmd() == AdbCommand::CLSE && okP.header.arg1 == lid) { outError = "sync: rejected"; return false; }
-    }
-
-    auto wr = [&](const std::vector<uint8_t>& b) -> bool {
-        if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, b))) return false;
-        AdbPacket a;
-        while (recvPacket(a)) {
-            if (a.cmd() == AdbCommand::OKAY && a.header.arg1 == lid) return true;
-            if (a.cmd() == AdbCommand::CLSE && a.header.arg1 == lid) return false;
+    auto waitOkay = [&]() -> bool {
+        while (m_connected.load()) {
+            AdbPacket p;
+            if (!popChannelPacket(ch, p, 5000)) return false;
+            if (p.cmd() == AdbCommand::OKAY) { rid = p.header.arg0; return true; }
+            if (p.cmd() == AdbCommand::CLSE) return false;
         }
         return false;
     };
+    if (!waitOkay()) { unregisterChannel(lid); outError = "sync: rejected"; return false; }
 
-    if (!wr(AdbWire::makeSyncRequest("SEND", remotePath + "," + std::to_string(posixMode)))) {
-        outError = "SEND rejected";
-        return false;
-    }
-
-    const size_t chunkLimit = std::min<size_t>(65536, std::max<size_t>(4096, m_maxPayload - 16));
-    std::vector<uint8_t> readBuf(chunkLimit);
-    int64_t sentBytes = 0;
-
-    while (ifs) {
-        ifs.read(reinterpret_cast<char*>(readBuf.data()), static_cast<std::streamsize>(chunkLimit));
-        std::streamsize got = ifs.gcount();
-        if (got <= 0) break;
-        if (!wr(AdbWire::makeSyncDataChunk(readBuf.data(), static_cast<uint32_t>(got)))) {
-            outError = "DATA chunk failed";
-            return false;
+    auto sendSyncChunk = [&](const std::vector<uint8_t>& chunk) -> bool {
+        size_t off = 0;
+        while (off < chunk.size()) {
+            size_t n = std::min<size_t>(m_maxPayload, chunk.size() - off);
+            std::vector<uint8_t> sub(chunk.begin() + static_cast<ptrdiff_t>(off), chunk.begin() + static_cast<ptrdiff_t>(off + n));
+            if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, sub))) return false;
+            if (!waitOkay()) return false;
+            off += n;
         }
-        sentBytes += static_cast<int64_t>(got);
-        if (progressCb) progressCb(sentBytes, std::max<int64_t>(1, totalSize));
-    }
+        return true;
+    };
 
-    if (!wr(AdbWire::makeSyncDone(static_cast<uint32_t>(std::time(nullptr))))) {
-        outError = "DONE failed";
-        return false;
+    if (!sendSyncChunk(AdbWire::makeSyncRequest("SEND", remotePath + "," + std::to_string(posixMode)))) { unregisterChannel(lid); outError = "SYNC SEND header failed"; return false; }
+    size_t pos = 0;
+    while (pos < data.size()) {
+        uint32_t n = static_cast<uint32_t>(std::min<size_t>(65536, data.size() - pos));
+        if (!sendSyncChunk(AdbWire::makeSyncDataChunk(data.data() + pos, n))) { unregisterChannel(lid); outError = "SYNC DATA failed"; return false; }
+        pos += n;
     }
+    if (!sendSyncChunk(AdbWire::makeSyncDone(static_cast<uint32_t>(std::time(nullptr))))) { unregisterChannel(lid); outError = "SYNC DONE failed"; return false; }
 
     bool syncOk = false;
-    AdbPacket rp;
-    while (recvPacket(rp)) {
-        if (rp.cmd() == AdbCommand::WRTE && rp.header.arg1 == lid) {
+    while (m_connected.load()) {
+        AdbPacket rp;
+        if (!popChannelPacket(ch, rp, 5000)) break;
+        if (rp.cmd() == AdbCommand::WRTE) {
             sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
             if (rp.payload.size() >= 4 && std::memcmp(rp.payload.data(), "OKAY", 4) == 0) syncOk = true;
             else outError = "SYNC FAIL: " + rp.payloadAsString();
             break;
         }
-        if (rp.cmd() == AdbCommand::CLSE && rp.header.arg1 == lid) break;
+        if (rp.cmd() == AdbCommand::CLSE) break;
     }
     sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncQuit()));
     sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
+    unregisterChannel(lid);
     return syncOk;
+}
+
+bool AdbTransport::pushFileStream(const std::string& localPath, const std::string& remotePath,
+                                  const std::function<void(int64_t, int64_t)>& progressCb,
+                                  std::string& outError, uint32_t posixMode) {
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
+    std::u8string u8(reinterpret_cast<const char8_t*>(localPath.data()), localPath.size());
+    std::filesystem::path fsPath(u8);
+    std::ifstream ifs(fsPath, std::ios::binary);
+    if (!ifs) { outError = "Cannot open local file"; return false; }
+    std::error_code ec;
+    int64_t totalSize = static_cast<int64_t>(std::filesystem::file_size(fsPath, ec));
+
+    uint32_t lid = m_nextLocalId.fetch_add(1), rid = 0;
+    auto ch = registerChannel(lid);
+    if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "sync:", true))) {
+        unregisterChannel(lid); outError = "OPEN sync: failed"; return false;
+    }
+    auto waitOkay = [&]() -> bool {
+        while (m_connected.load()) {
+            AdbPacket p;
+            if (!popChannelPacket(ch, p, 8000)) return false;
+            if (p.cmd() == AdbCommand::OKAY) { rid = p.header.arg0; return true; }
+            if (p.cmd() == AdbCommand::CLSE) return false;
+        }
+        return false;
+    };
+    if (!waitOkay()) { unregisterChannel(lid); outError = "sync: rejected"; return false; }
+
+    auto sendSyncChunk = [&](const std::vector<uint8_t>& chunk) -> bool {
+        size_t off = 0;
+        while (off < chunk.size()) {
+            size_t n = std::min<size_t>(m_maxPayload, chunk.size() - off);
+            std::vector<uint8_t> sub(chunk.begin() + static_cast<ptrdiff_t>(off), chunk.begin() + static_cast<ptrdiff_t>(off + n));
+            if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, sub))) return false;
+            if (!waitOkay()) return false;
+            off += n;
+        }
+        return true;
+    };
+
+    if (!sendSyncChunk(AdbWire::makeSyncRequest("SEND", remotePath + "," + std::to_string(posixMode)))) { unregisterChannel(lid); outError = "SYNC SEND header failed"; return false; }
+    std::vector<uint8_t> buf(65536);
+    int64_t sent = 0;
+    while (ifs) {
+        ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+        std::streamsize got = ifs.gcount();
+        if (got <= 0) break;
+        if (!sendSyncChunk(AdbWire::makeSyncDataChunk(buf.data(), static_cast<uint32_t>(got)))) { unregisterChannel(lid); outError = "SYNC DATA failed"; return false; }
+        sent += got;
+        if (progressCb) progressCb(sent, std::max<int64_t>(1, totalSize));
+    }
+    if (!sendSyncChunk(AdbWire::makeSyncDone(static_cast<uint32_t>(std::time(nullptr))))) { unregisterChannel(lid); outError = "SYNC DONE failed"; return false; }
+
+    bool syncOk = false;
+    while (m_connected.load()) {
+        AdbPacket rp;
+        if (!popChannelPacket(ch, rp, 8000)) break;
+        if (rp.cmd() == AdbCommand::WRTE) {
+            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
+            if (rp.payload.size() >= 4 && std::memcmp(rp.payload.data(), "OKAY", 4) == 0) syncOk = true;
+            else outError = "SYNC FAIL: " + rp.payloadAsString();
+            break;
+        }
+        if (rp.cmd() == AdbCommand::CLSE) break;
+    }
+    sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncQuit()));
+    sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
+    unregisterChannel(lid);
+    return syncOk;
+}
+
+bool AdbTransport::pullBytes(const std::string& remotePath, std::vector<uint8_t>& outData, std::string& outError) {
+    outData.clear();
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
+    uint32_t lid = m_nextLocalId.fetch_add(1), rid = 0;
+    auto ch = registerChannel(lid);
+    if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, lid, 0, "sync:", true))) {
+        unregisterChannel(lid); outError = "OPEN sync: failed"; return false;
+    }
+    bool opened = false;
+    while (m_connected.load()) {
+        AdbPacket p;
+        if (!popChannelPacket(ch, p, 5000)) break;
+        if (p.cmd() == AdbCommand::OKAY) { rid = p.header.arg0; opened = true; break; }
+        if (p.cmd() == AdbCommand::CLSE) break;
+    }
+    if (!opened) { unregisterChannel(lid); outError = "sync: rejected"; return false; }
+
+    if (!sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncRequest("RECV", remotePath)))) {
+        unregisterChannel(lid); outError = "RECV send failed"; return false;
+    }
+
+    std::vector<uint8_t> streamBuf;
+    bool done = false;
+    while (m_connected.load() && !done) {
+        AdbPacket p;
+        if (!popChannelPacket(ch, p, 8000)) break;
+        if (p.cmd() == AdbCommand::WRTE) {
+            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, lid, rid));
+            streamBuf.insert(streamBuf.end(), p.payload.begin(), p.payload.end());
+            size_t pos = 0;
+            while (pos + 8 <= streamBuf.size()) {
+                const uint8_t* h = streamBuf.data() + pos;
+                uint32_t sz = static_cast<uint32_t>(h[4]) | (static_cast<uint32_t>(h[5]) << 8) |
+                              (static_cast<uint32_t>(h[6]) << 16) | (static_cast<uint32_t>(h[7]) << 24);
+                if (std::memcmp(h, "DATA", 4) == 0) {
+                    if (pos + 8 + sz > streamBuf.size()) break;
+                    outData.insert(outData.end(), h + 8, h + 8 + sz);
+                    pos += 8 + sz;
+                } else if (std::memcmp(h, "DONE", 4) == 0) {
+                    done = true; pos += 8; break;
+                } else if (std::memcmp(h, "FAIL", 4) == 0) {
+                    outError = "SYNC RECV FAIL"; done = true; pos += 8; break;
+                } else { break; }
+            }
+            if (pos > 0) streamBuf.erase(streamBuf.begin(), streamBuf.begin() + static_cast<ptrdiff_t>(pos));
+        } else if (p.cmd() == AdbCommand::CLSE) { break; }
+    }
+    sendPacket(AdbWire::makePacket(AdbCommand::WRTE, lid, rid, AdbWire::makeSyncQuit()));
+    sendPacket(AdbWire::makePacket(AdbCommand::CLSE, lid, rid));
+    unregisterChannel(lid);
+    return done && outError.empty();
 }
 
 bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
@@ -776,33 +830,28 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
                                               const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
                                               const std::function<bool(std::string&)>& popControlCmd,
                                               std::string& outError) {
-    std::lock_guard<std::mutex> lk(m_ioMutex);
-    if (!m_connected) { outError = "Not connected"; return false; }
+    if (!m_connected.load()) { outError = "Not connected"; return false; }
 
-    // Open BOTH video stream AND a PERSISTENT control stream simultaneously -> <5ms touch latency!
-    uint32_t vidLid = m_nextLocalId++;
-    uint32_t vidRid = 0;
-    uint32_t ctrlLid = m_nextLocalId++;
-    uint32_t ctrlRid = 0;
+    uint32_t vidLid = m_nextLocalId.fetch_add(1), vidRid = 0;
+    auto vidCh = registerChannel(vidLid);
+
+    uint32_t ctrlLid = 0, ctrlRid = 0;
+    std::shared_ptr<MuxChannel> ctrlCh;
     bool ctrlReadyForWrite = false;
+    bool useCtrl = !ctrlSocket.empty() && static_cast<bool>(popControlCmd);
 
     if (!sendPacket(AdbWire::makePacket(AdbCommand::OPEN, vidLid, 0, "localabstract:" + videoSocket, true))) {
-        outError = "Failed to open video stream";
-        return false;
+        unregisterChannel(vidLid); outError = "Failed to open video stream"; return false;
     }
-    sendPacket(AdbWire::makePacket(AdbCommand::OPEN, ctrlLid, 0, "localabstract:" + ctrlSocket, true));
-
-#ifdef _WIN32
-    if (m_impl->winUsb) {
-        ULONG fastTmo = 25;
-        WinUsb_SetPipePolicy(m_impl->winUsb, m_impl->bulkInPipe, PIPE_TRANSFER_TIMEOUT, sizeof(fastTmo), &fastTmo);
+    if (useCtrl) {
+        ctrlLid = m_nextLocalId.fetch_add(1);
+        ctrlCh = registerChannel(ctrlLid);
+        sendPacket(AdbWire::makePacket(AdbCommand::OPEN, ctrlLid, 0, "localabstract:" + ctrlSocket, true));
     }
-#endif
 
     auto flushNextControl = [&]() {
-        if (!ctrlReadyForWrite || ctrlRid == 0 || !popControlCmd) return;
-        std::string batch;
-        std::string cmd;
+        if (!useCtrl || !ctrlReadyForWrite || ctrlRid == 0) return;
+        std::string batch, cmd;
         int count = 0;
         while (count < 16 && popControlCmd(cmd)) {
             if (!cmd.empty()) { batch += cmd; batch.push_back('\n'); ++count; }
@@ -813,65 +862,46 @@ bool AdbTransport::runMultiplexedVideoSession(const std::string& videoSocket,
         }
     };
 
-    while (!stopFlag.load()) {
-        flushNextControl();
-
-        if (!m_usbActive.load()) {
-            int pr = pollReadableMs(8); // 8ms responsive poll -> silky 120Hz touch + zero idle timeout!
-            if (pr == 0) continue;
-            if (pr < 0) { outError = "Socket error during video stream"; break; }
+    while (!stopFlag.load() && m_connected.load()) {
+        if (useCtrl && ctrlCh) {
+            AdbPacket cp;
+            while (popChannelPacket(ctrlCh, cp, 0)) {
+                if (cp.cmd() == AdbCommand::OKAY) { ctrlRid = cp.header.arg0; ctrlReadyForWrite = true; }
+                else if (cp.cmd() == AdbCommand::WRTE) { ctrlRid = cp.header.arg0; sendPacket(AdbWire::makePacket(AdbCommand::OKAY, ctrlLid, ctrlRid)); }
+                else if (cp.cmd() == AdbCommand::CLSE) {
+                    ctrlRid = 0; ctrlReadyForWrite = false;
+                    unregisterChannel(ctrlLid);
+                    ctrlLid = m_nextLocalId.fetch_add(1);
+                    ctrlCh = registerChannel(ctrlLid);
+                    sendPacket(AdbWire::makePacket(AdbCommand::OPEN, ctrlLid, 0, "localabstract:" + ctrlSocket, true));
+                    break;
+                }
+            }
+            flushNextControl();
         }
 
         AdbPacket pkt;
-        if (!recvPacket(pkt)) {
-            if (stopFlag.load()) break;
-#ifdef _WIN32
-            if (m_impl->winUsb && GetLastError() == ERROR_SEM_TIMEOUT) continue;
-#endif
-            outError = "Video stream closed";
-            break;
+        if (!popChannelPacket(vidCh, pkt, 10)) {
+            if (vidCh->closed) { outError = "Video stream closed"; break; }
+            continue;
         }
-
-        if (pkt.header.arg1 == vidLid) {
-            if (pkt.cmd() == AdbCommand::OKAY) {
-                vidRid = pkt.header.arg0;
-            } else if (pkt.cmd() == AdbCommand::WRTE) {
-                vidRid = pkt.header.arg0;
-                sendPacket(AdbWire::makePacket(AdbCommand::OKAY, vidLid, vidRid));
-                if (onVideoBytes && !pkt.payload.empty()) {
-                    onVideoBytes(pkt.payload.data(), pkt.payload.size());
-                }
-            } else if (pkt.cmd() == AdbCommand::CLSE) {
-                if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
-                outError = "Daemon ended video stream";
-                break;
-            }
-        } else if (pkt.header.arg1 == ctrlLid) {
-            if (pkt.cmd() == AdbCommand::OKAY) {
-                ctrlRid = pkt.header.arg0;
-                ctrlReadyForWrite = true; // Persistent channel ready for next instant WRTE!
-                flushNextControl();
-            } else if (pkt.cmd() == AdbCommand::WRTE) {
-                ctrlRid = pkt.header.arg0;
-                sendPacket(AdbWire::makePacket(AdbCommand::OKAY, ctrlLid, ctrlRid));
-                // Keep persistent control socket OPEN (do NOT close!)
-            } else if (pkt.cmd() == AdbCommand::CLSE) {
-                ctrlRid = 0; ctrlReadyForWrite = false;
-                // Reopen persistent control socket automatically if daemon reset it
-                ctrlLid = m_nextLocalId++;
-                sendPacket(AdbWire::makePacket(AdbCommand::OPEN, ctrlLid, 0, "localabstract:" + ctrlSocket, true));
-            }
+        if (pkt.cmd() == AdbCommand::OKAY) { vidRid = pkt.header.arg0; }
+        else if (pkt.cmd() == AdbCommand::WRTE) {
+            vidRid = pkt.header.arg0;
+            sendPacket(AdbWire::makePacket(AdbCommand::OKAY, vidLid, vidRid));
+            if (onVideoBytes && !pkt.payload.empty()) onVideoBytes(pkt.payload.data(), pkt.payload.size());
+        } else if (pkt.cmd() == AdbCommand::CLSE) {
+            if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
+            outError = "Daemon ended stream"; break;
         }
     }
 
-#ifdef _WIN32
-    if (m_impl->winUsb) {
-        ULONG normTmo = 6000;
-        WinUsb_SetPipePolicy(m_impl->winUsb, m_impl->bulkInPipe, PIPE_TRANSFER_TIMEOUT, sizeof(normTmo), &normTmo);
-    }
-#endif
     if (vidRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, vidLid, vidRid));
-    if (ctrlRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, ctrlLid, ctrlRid));
+    unregisterChannel(vidLid);
+    if (useCtrl) {
+        if (ctrlRid) sendPacket(AdbWire::makePacket(AdbCommand::CLSE, ctrlLid, ctrlRid));
+        unregisterChannel(ctrlLid);
+    }
     return stopFlag.load();
 }
 

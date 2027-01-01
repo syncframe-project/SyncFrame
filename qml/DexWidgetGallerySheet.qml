@@ -26,8 +26,8 @@ LuminaMorphSheet {
         SlidingPillToggle {
             Layout.fillWidth: true; theme: root.theme; motion: root.motion
             options: appState.isRtl
-                ? ["ویجت‌های پیش‌فرض (Lumina)", "ویجت‌های گوشی (" + dexState.filteredPhoneWidgets.length + ")"]
-                : ["Built-in Widgets", "Phone Widgets (" + dexState.filteredPhoneWidgets.length + ")"]
+                ? ["ویجت‌های Lumina", "گوشی (" + dexState.filteredPhoneWidgets.length + ")", "پلاگین (" + dexState.pluginWidgets.length + ")"]
+                : ["Lumina", "Phone (" + dexState.filteredPhoneWidgets.length + ")", "Plugins (" + dexState.pluginWidgets.length + ")"]
             selectedIndex: root.wgTab
             onSelected: function(idx) { root.wgTab = idx; wgPager.setCurrentIndex(idx); }
         }
@@ -152,6 +152,40 @@ LuminaMorphSheet {
                                         onClicked: dexState.toggleDesktopWidget(modelData.id, modelData.title, "phone")
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PAGE 2: COMMUNITY JSON WIDGET PLUGINS (assets/plugins/widgets/*.json)
+            Item {
+                Text {
+                    anchors.centerIn: parent; visible: dexState.pluginWidgets.length === 0
+                    text: appState.isRtl ? "فایل JSON پلاگین در assets/plugins/widgets قرار دهید" : "Drop JSON plugins into assets/plugins/widgets/"
+                    color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 11
+                }
+                ListView {
+                    anchors.fill: parent; clip: true; spacing: 8
+                    model: dexState.pluginWidgets
+                    delegate: Rectangle {
+                        required property var modelData
+                        property bool isAdded: dexState.isWidgetActive(modelData.id)
+                        width: ListView.view.width; height: 64; radius: 14
+                        color: isAdded ? Qt.rgba(root.theme.primary.r, root.theme.primary.g, root.theme.primary.b, 0.22) : Qt.rgba(1, 1, 1, 0.05)
+                        border.width: 1; border.color: isAdded ? root.theme.primary : Qt.rgba(1, 1, 1, 0.12)
+                        RowLayout {
+                            anchors.fill: parent; anchors.margins: 10; spacing: 10
+                            LuminaIcon { name: "widgets"; width: 22; height: 22; color: root.theme.primary }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 2
+                                Text { text: modelData.title; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold }
+                                Text { text: modelData.subtitle; color: root.theme.textSecondary; font.family: root.theme.fontFamily; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
+                            }
+                            LuminaButton {
+                                theme: root.theme; motion: root.motion; compact: true; active: isAdded
+                                text: isAdded ? (appState.isRtl ? "حذف" : "Remove") : (appState.isRtl ? "افزودن" : "Add")
+                                onClicked: dexState.toggleDesktopWidget(modelData.id, modelData.title, "plugin")
                             }
                         }
                     }

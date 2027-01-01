@@ -255,6 +255,28 @@ Item {
             }
 
             ColumnLayout {
+                visible: wHost.wKind === "plugin"
+                anchors.fill: parent; anchors.margins: 12; spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    LuminaIcon { name: "widgets"; width: 15; height: 15; color: root.theme.primary }
+                    Text { text: modelData.title; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; spacing: 4
+                    Repeater {
+                        model: modelData.items ? modelData.items : []
+                        delegate: LuminaButton {
+                            required property var modelData
+                            Layout.fillWidth: true; theme: root.theme; motion: root.motion; compact: true
+                            text: modelData.label
+                            onClicked: dexState.openPluginUrl(modelData.url)
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
                 visible: wHost.wKind === "phone"
                 anchors.fill: parent; anchors.margins: 10; spacing: 6
                 RowLayout {

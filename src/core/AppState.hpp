@@ -61,6 +61,7 @@ class AppState : public QObject {
     Q_PROPERTY(bool forwardNotifsToWindows READ forwardNotifsToWindows WRITE setForwardNotifsToWindows NOTIFY devicePrefsChanged)
     Q_PROPERTY(int widgetRefreshSec READ widgetRefreshSec WRITE setWidgetRefreshSec NOTIFY devicePrefsChanged)
     Q_PROPERTY(bool mediaHotkeysEnabled READ mediaHotkeysEnabled WRITE setMediaHotkeysEnabled NOTIFY devicePrefsChanged)
+    Q_PROPERTY(bool onboardingCompleted READ onboardingCompleted WRITE setOnboardingCompleted NOTIFY devicePrefsChanged)
     Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
 
     Q_PROPERTY(double ramUsageMb READ ramUsageMb NOTIFY telemetryChanged)
@@ -145,6 +146,8 @@ public:
     void setWidgetRefreshSec(int v) { int c = std::clamp(v, 3, 60); if (m_widgetRefreshSec != c) { m_widgetRefreshSec = c; emit devicePrefsChanged(); saveConfigNow(); } }
     bool mediaHotkeysEnabled() const { return m_mediaHotkeys; }
     void setMediaHotkeysEnabled(bool v) { if (m_mediaHotkeys != v) { m_mediaHotkeys = v; emit devicePrefsChanged(); saveConfigNow(); } }
+    bool onboardingCompleted() const { return m_onboardingDone; }
+    void setOnboardingCompleted(bool v) { if (m_onboardingDone != v) { m_onboardingDone = v; emit devicePrefsChanged(); saveConfigNow(); } }
     QString configFilePath() const { return m_configPath; }
 
     void rememberLastDevice(const QString& ip, int port);
@@ -233,6 +236,7 @@ private:
     bool m_magicInputEnabled = true; double m_magicSensitivity = 1.0; bool m_magicVolSlides = true;
     bool m_sensitiveClipGuard = true; bool m_otpAutoClear60s = true;
     bool m_forwardNotifsToWin = true; int m_widgetRefreshSec = 10; bool m_mediaHotkeys = true;
+    bool m_onboardingDone = false;
 
     double m_ramUsageMb = 0.0;
     int m_fps = 0, m_frameCounter = 0;

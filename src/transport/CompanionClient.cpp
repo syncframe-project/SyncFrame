@@ -180,6 +180,46 @@ bool CompanionClient::pullBinaryToBytes(const QString& host, const QString& comm
     return true;
 }
 
+bool CompanionClient::streamBinaryProgressive(const QString& host, const QString& commandLine,
+                                              const std::atomic<bool>& stopFlag,
+                                              const std::function<void(int64_t)>& onHeader,
+                                              const std::function<void(const uint8_t*, size_t)>& onChunk,
+                                              QString& outError) {
+    if (host.trimmed().isEmpty()) { outError = QStringLiteral("No phone IP"); return false; }
+    QTcpSocket sock;
+    sock.connectToHost(host.trimmed(), kDefaultPort);
+    if (!sock.waitForConnected(3500)) { outError = sock.errorString(); return false; }
+    configureHighSpeedSocket(sock);
+
+    QByteArray req = (commandLine + QStringLiteral("\n")).toUtf8();
+    if (!writeAllFlush(sock, req.constData(), req.size(), 3500)) { outError = QStringLiteral("Send failed"); return false; }
+
+    QByteArray hdrLine;
+    if (!readLineFromSocket(sock, hdrLine, 5000)) { outError = QStringLiteral("No response"); return false; }
+    QJsonObject hdr = QJsonDocument::fromJson(hdrLine).object();
+    if (!hdr.value(QStringLiteral("ok")).toBool(false)) {
+        outError = hdr.value(QStringLiteral("error")).toString(QStringLiteral("Phone returned error"));
+        return false;
+    }
+
+    int64_t totalSize = static_cast<int64_t>(hdr.value(QStringLiteral("size")).toDouble(0));
+    if (onHeader) onHeader(totalSize);
+
+    int64_t received = 0;
+    while (received < totalSize && !stopFlag.load()) {
+        if (sock.bytesAvailable() == 0 && !sock.waitForReadyRead(120)) {
+            if (sock.state() != QAbstractSocket::ConnectedState) break;
+            continue;
+        }
+        qint64 want = std::min<qint64>(262144, totalSize - received);
+        QByteArray chunk = sock.read(want);
+        if (chunk.isEmpty()) continue;
+        if (onChunk) onChunk(reinterpret_cast<const uint8_t*>(chunk.constData()), static_cast<size_t>(chunk.size()));
+        received += chunk.size();
+    }
+    return received >= totalSize || stopFlag.load();
+}
+
 bool CompanionClient::pushFileStream(const QString& host, const QString& localFilePath,
                                      const QString& remoteDestPath,
                                      const std::function<void(int64_t, int64_t)>& progressCb,

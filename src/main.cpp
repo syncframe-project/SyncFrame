@@ -10,6 +10,7 @@
 #include "video/WebcamController.hpp"
 #include "sync/SyncHubController.hpp"
 #include "audio/AudioStudioController.hpp"
+#include "audio/GlobalMediaHotkeys.hpp"
 #include "dex/DexController.hpp"
 #include "system/ReleaseServices.hpp"
 
@@ -168,7 +169,23 @@ int main(int argc, char* argv[]) {
         }
     }
     syncframe::dex::DexController dexState(&netState, &mirrorState, &appState, imgProv, dataDir);
-    syncframe::audio::AudioStudioController audioState(&netState, &appState, imgProv);
+    syncframe::audio::AudioStudioController audioState(&netState, &appState, imgProv, dataDir);
+    syncframe::audio::GlobalMediaHotkeys mediaHotkeys;
+    app.installNativeEventFilter(&mediaHotkeys);
+    mediaHotkeys.setEnabled(appState.mediaHotkeysEnabled());
+    QObject::connect(&appState, &syncframe::core::AppState::devicePrefsChanged, [&]() { mediaHotkeys.setEnabled(appState.mediaHotkeysEnabled()); });
+    QObject::connect(&mediaHotkeys, &syncframe::audio::GlobalMediaHotkeys::playPausePressed, [&]() {
+        if (audioState.isPlaying() || audioState.isPaused()) audioState.togglePlayPause();
+        else syncState.sendMediaAction(QStringLiteral("PLAY_PAUSE"));
+    });
+    QObject::connect(&mediaHotkeys, &syncframe::audio::GlobalMediaHotkeys::nextPressed, [&]() {
+        if (audioState.isPlaying() || audioState.isPaused()) audioState.playNext();
+        else syncState.sendMediaAction(QStringLiteral("NEXT"));
+    });
+    QObject::connect(&mediaHotkeys, &syncframe::audio::GlobalMediaHotkeys::prevPressed, [&]() {
+        if (audioState.isPlaying() || audioState.isPaused()) audioState.playPrev();
+        else syncState.sendMediaAction(QStringLiteral("PREV"));
+    });
     syncframe::system::ReleaseServices releaseState(dataDir);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &netState, &syncframe::transport::ConnectivityController::notifyCompanionShutdown);
 

@@ -160,11 +160,15 @@ public final class Server {
                         int act = Integer.parseInt(parts[0]);
                         float nx = Float.parseFloat(parts[1]);
                         float ny = Float.parseFloat(parts[2]);
-                        boolean dexTarget = (parts.length >= 4 && "dex".equals(parts[3])) && vdm.isActive();
+                        int dexSlot = -1;
+                        if (parts.length >= 4 && parts[3].startsWith("dex")) {
+                            dexSlot = (parts[3].length() > 4 && parts[3].charAt(3) == ':') ? Integer.parseInt(parts[3].substring(4)) : 0;
+                        }
                         synchronized (INPUT_LOCK) {
-                            if (dexTarget) {
-                                inputInjector.setTargetDisplayId(vdm.getDisplayId());
-                                injected = inputInjector.injectTouch(act, nx * vdm.getWidth(), ny * vdm.getHeight());
+                            if (dexSlot >= 0 && vdm.isActive(dexSlot)) {
+                                vdm.setFocusedSlot(dexSlot);
+                                inputInjector.setTargetDisplayId(vdm.getDisplayId(dexSlot));
+                                injected = inputInjector.injectTouch(act, nx * vdm.getWidth(dexSlot), ny * vdm.getHeight(dexSlot));
                             } else {
                                 inputInjector.setTargetDisplayId(0);
                                 injected = inputInjector.injectTouch(act, nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight());
@@ -179,11 +183,15 @@ public final class Server {
                         float nx = Float.parseFloat(parts[0]);
                         float ny = Float.parseFloat(parts[1]);
                         float dy = Float.parseFloat(parts[2]);
-                        boolean dexTarget = (parts.length >= 4 && "dex".equals(parts[3])) && vdm.isActive();
+                        int dexSlot = -1;
+                        if (parts.length >= 4 && parts[3].startsWith("dex")) {
+                            dexSlot = (parts[3].length() > 4 && parts[3].charAt(3) == ':') ? Integer.parseInt(parts[3].substring(4)) : 0;
+                        }
                         synchronized (INPUT_LOCK) {
-                            if (dexTarget) {
-                                inputInjector.setTargetDisplayId(vdm.getDisplayId());
-                                injected = inputInjector.injectScroll(nx * vdm.getWidth(), ny * vdm.getHeight(), dy);
+                            if (dexSlot >= 0 && vdm.isActive(dexSlot)) {
+                                vdm.setFocusedSlot(dexSlot);
+                                inputInjector.setTargetDisplayId(vdm.getDisplayId(dexSlot));
+                                injected = inputInjector.injectScroll(nx * vdm.getWidth(dexSlot), ny * vdm.getHeight(dexSlot), dy);
                             } else {
                                 inputInjector.setTargetDisplayId(0);
                                 injected = inputInjector.injectScroll(nx * streamer.getRotatedWidth(), ny * streamer.getRotatedHeight(), dy);
@@ -206,26 +214,44 @@ public final class Server {
                 } else if (cmd.startsWith("DEX_DISPLAY_RESIZE ")) {
                     String[] parts = cmd.substring(19).trim().split("\\s+");
                     boolean ok = false;
-                    if (parts.length >= 3) {
+                    int slot = 0;
+                    if (parts.length >= 4) {
+                        slot = Integer.parseInt(parts[0]);
+                        int dw = Integer.parseInt(parts[1]);
+                        int dh = Integer.parseInt(parts[2]);
+                        int ddpi = Integer.parseInt(parts[3]);
+                        streamer.setDexWindowProfile(slot, dw, dh, ddpi);
+                        if (vdm.isActive(slot)) vdm.resize(slot, dw, dh, ddpi, caps.isMediaTek);
+                        ok = true;
+                    } else if (parts.length >= 3) {
                         int dw = Integer.parseInt(parts[0]);
                         int dh = Integer.parseInt(parts[1]);
                         int ddpi = Integer.parseInt(parts[2]);
-                        streamer.setDexWindowProfile(dw, dh, ddpi);
-                        if (vdm.isActive()) vdm.resize(dw, dh, ddpi, caps.isMediaTek);
+                        streamer.setDexWindowProfile(0, dw, dh, ddpi);
+                        if (vdm.isActive(0)) vdm.resize(0, dw, dh, ddpi, caps.isMediaTek);
                         ok = true;
                     }
-                    reply = "{\"ok\":" + ok + ",\"dexDisplayId\":" + vdm.getDisplayId() + "}";
-                } else if ("DEX_DISPLAY_CLEAR".equals(cmd)) {
-                    streamer.clearDexWindowProfile();
-                    vdm.destroy();
+                    reply = "{\"ok\":" + ok + ",\"slot\":" + slot + ",\"dexDisplayId\":" + vdm.getDisplayId(slot) + "}";
+                } else if (cmd.startsWith("DEX_DISPLAY_CLEAR")) {
+                    String rem = cmd.length() > 17 ? cmd.substring(17).trim() : "";
+                    if (!rem.isEmpty()) {
+                        int slot = Integer.parseInt(rem);
+                        streamer.clearDexWindowProfile(slot);
+                        vdm.destroySlot(slot);
+                    } else {
+                        streamer.clearDexWindowProfile();
+                        vdm.destroy();
+                    }
                     reply = "{\"ok\":true}";
                 } else if (cmd.startsWith("LAUNCH_APP ")) {
-                    String pkg = cmd.substring(11).trim();
-                    for (int w = 0; w < 15 && !vdm.isActive(); ++w) {
+                    String[] parts = cmd.substring(11).trim().split("\\s+");
+                    String pkg = parts[0];
+                    int slot = (parts.length >= 2) ? Integer.parseInt(parts[1]) : 0;
+                    for (int w = 0; w < 15 && !vdm.isActive(slot); ++w) {
                         try { Thread.sleep(100L); } catch (InterruptedException ignored) { break; }
                     }
-                    boolean ok = vdm.isActive() && vdm.launchPackageOnVirtualDisplay(pkg);
-                    reply = "{\"ok\":" + ok + ",\"displayId\":" + vdm.getDisplayId() + ",\"err\":\"" + escapeJson(vdm.getLastError()) + "\"}";
+                    boolean ok = vdm.isActive(slot) && vdm.launchPackageOnVirtualDisplay(slot, pkg);
+                    reply = "{\"ok\":" + ok + ",\"slot\":" + slot + ",\"displayId\":" + vdm.getDisplayId(slot) + ",\"err\":\"" + escapeJson(vdm.getLastError()) + "\"}";
                 } else if (cmd.startsWith("STOP_APP ")) {
                     String pkg = cmd.substring(9).trim();
                     VirtualDisplayManager.cleanupPackageFromRecents(pkg);

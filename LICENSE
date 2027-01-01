@@ -1,0 +1,39 @@
+SyncFrame Dual License (GNU AGPLv3 / Commercial License)
+Copyright (c) 2026 SyncFrame Project & Original Author. All Rights Reserved.
+
+SyncFrame is dual-licensed under the following two options:
+
+===============================================================================
+OPTION 1 — OPEN-SOURCE LICENSE: GNU AFFERO GENERAL PUBLIC LICENSE v3.0 (AGPL-3.0-only)
+===============================================================================
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 of the License ONLY.
+
+Under the GNU AGPLv3, ANY person or organization who modifies, forks, packages,
+redistributes, or integrates SyncFrame (in whole or in part) MUST:
+  1. Preserve all copyright notices, author attribution, and the `NOTICE` file
+     intact in source code, binaries, and About/License user interfaces.
+  2. Release the COMPLETE corresponding source code of any modified or derived
+     work under the exact same GNU AGPLv3 license (strict strong copyleft).
+  3. Prominently state all modifications made to the original files.
+  4. Comply strictly with `TRADEMARK.md` — rebranding or redistributing forks
+     using the "SyncFrame", "SyncFrame Link", or "Lumina Frame" names or logos
+     without prior written consent is strictly prohibited.
+
+Full GNU AGPLv3 legal text: https://www.gnu.org/licenses/agpl-3.0.txt
+
+===============================================================================
+OPTION 2 — COMMERCIAL / PROPRIETARY LICENSE
+===============================================================================
+If you wish to incorporate SyncFrame into a closed-source product, distribute
+modified builds without disclosing your source code under AGPLv3, or obtain
+commercial redistribution/OEM rights, you MUST obtain a written Commercial
+License from the SyncFrame copyright holder prior to distribution.
+
+Contact / Licensing Inquiries:
+https://github.com/syncframe-project/SyncFrame
+
+THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.

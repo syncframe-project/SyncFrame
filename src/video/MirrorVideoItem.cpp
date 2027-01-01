@@ -124,7 +124,7 @@ QSGNode* MirrorVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
     }
 
     if (dirty && !imgCopy.isNull() && window()) {
-        QSGTexture* tex = window()->createTextureFromImage(imgCopy);
+        QSGTexture* tex = window()->createTextureFromImage(imgCopy, QQuickWindow::TextureIsOpaque);
         if (tex) node->setTexture(tex);
     }
 

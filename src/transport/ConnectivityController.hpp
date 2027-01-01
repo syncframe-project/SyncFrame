@@ -164,6 +164,11 @@ public:
                          const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
                          const std::function<bool(std::string&)>& popControlCmd,
                          std::string& outError);
+    bool runDexSlotVideoLoop(int slot,
+                             const std::atomic<bool>& stopFlag,
+                             const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                             const std::function<bool(std::string&)>& popControlCmd,
+                             std::string& outError);
     bool runLivePhoneAudioLoop(const std::atomic<bool>& stopFlag,
                                const std::function<void(const uint8_t*, size_t)>& onAudioBytes,
                                std::string& outError);

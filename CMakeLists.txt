@@ -45,7 +45,10 @@ add_test(NAME Phase5DexTests COMMAND SyncFramePhase5Tests)
 add_executable(SyncFramePhase7Tests src/security/CryptoPrimitives.cpp src/security/PrivacyMasker.cpp tests/test_phase7_release.cpp)
 target_include_directories(SyncFramePhase7Tests PRIVATE src)
 add_test(NAME Phase6AudioTests COMMAND SyncFramePhase6Tests)
+add_executable(SyncFramePhase8Tests src/transport/ConfigSyncManifest.cpp tests/test_phase8_v100.cpp)
+target_include_directories(SyncFramePhase8Tests PRIVATE src)
 add_test(NAME Phase7ReleaseTests COMMAND SyncFramePhase7Tests)
+add_test(NAME Phase8V100Tests COMMAND SyncFramePhase8Tests)
 
 if(WIN32)
     add_executable(SyncFrame WIN32 src/launcher/SyncFrameLauncher.cpp assets/app.rc)
@@ -68,6 +71,7 @@ find_library(SWRESAMPLE_LIB NAMES swresample HINTS "${FFMPEG_ROOT}/lib")
 
 set(SYNCFRAME_QML_FILES
     qml/Main.qml
+    qml/OnboardingSheet.qml
     qml/AcrylicShell.qml
     qml/SettingsWindow.qml
     qml/MirrorWindow.qml
@@ -131,8 +135,11 @@ set(CORE_SOURCES
     src/sync/Win32VirtualDrag.hpp src/sync/Win32VirtualDrag.cpp
     src/sync/SyncHubController.hpp src/sync/SyncHubController.cpp
     src/dex/JalaliCalendar.hpp src/dex/JalaliCalendar.cpp
+    src/dex/WidgetPluginService.hpp src/dex/WidgetPluginService.cpp
     src/dex/DexController.hpp src/dex/DexController.cpp
     src/audio/LrcParser.hpp src/audio/LrcParser.cpp
+    src/audio/ProgressiveAudioBuffer.hpp
+    src/audio/GlobalMediaHotkeys.hpp src/audio/GlobalMediaHotkeys.cpp
     src/audio/WasapiAudioEngine.hpp src/audio/WasapiAudioEngine.cpp
     src/audio/AudioStudioController.hpp src/audio/AudioStudioController.cpp
     src/system/ReleaseServices.hpp src/system/ReleaseServices.cpp

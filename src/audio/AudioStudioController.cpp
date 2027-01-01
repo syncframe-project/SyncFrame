@@ -14,6 +14,7 @@ extern "C" {
 #endif
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
 #include <QVariantMap>
@@ -27,13 +28,16 @@ namespace syncframe::audio {
 AudioStudioController::AudioStudioController(syncframe::transport::ConnectivityController* netCtrl,
                                              syncframe::core::AppState* appState,
                                              syncframe::core::WallpaperImageProvider* imgProv,
+                                             const QString& dataDir,
                                              QObject* parent)
-    : QObject(parent), m_netCtrl(netCtrl), m_appState(appState), m_imgProv(imgProv) {
+    : QObject(parent), m_netCtrl(netCtrl), m_appState(appState), m_imgProv(imgProv),
+      m_playlistsPath(dataDir.isEmpty() ? QString() : QDir(dataDir).filePath(QStringLiteral("playlists.json"))) {
     m_folders << QStringLiteral("All");
+    loadPlaylists();
     refreshOutputDevices();
 }
 
-AudioStudioController::~AudioStudioController() { m_engine.stop(); }
+AudioStudioController::~AudioStudioController() { m_streamAbortFlag = true; m_engine.stop(); }
 
 QString AudioStudioController::formatMmSs(double sec) {
     int s = std::max(0, static_cast<int>(std::floor(sec)));
@@ -82,6 +86,10 @@ QVariantList AudioStudioController::filteredTracks() const {
     QVariantList out;
     for (const QVariant& v : m_allTracks) {
         auto m = v.toMap();
+        if (!m_selectedPlaylist.isEmpty()) {
+            const auto& pl = m_playlists.value(m_selectedPlaylist);
+            if (!pl.contains(m.value(QStringLiteral("path")).toString())) continue;
+        }
         if (m_favoritesOnly && !m_favorites.contains(m.value(QStringLiteral("path")).toString())) continue;
         if (!m_favoritesOnly && m_selectedFolder != QStringLiteral("All") && m.value(QStringLiteral("folder")).toString() != m_selectedFolder) continue;
         if (!needle.isEmpty()) {
@@ -206,28 +214,34 @@ void AudioStudioController::playTrackAtPath(const QString& remotePath) {
     QString devId = (m_selectedDevIdx >= 0 && m_selectedDevIdx < m_devices.size()) ? m_devices[m_selectedDevIdx].id : QString();
     bool wantExcl = m_preferExclusive;
 
-    std::thread([this, ip, remotePath, isLocalFile, devId, wantExcl]() {
-        QByteArray rawBytes; QString err; bool ok = false;
-        if (isLocalFile) {
-            QFile f(remotePath);
-            if (f.open(QIODevice::ReadOnly)) { rawBytes = f.readAll(); ok = !rawBytes.isEmpty(); }
-            else err = QStringLiteral("Cannot open local audio file");
-        } else {
-            ok = syncframe::transport::CompanionClient::pullBinaryToBytes(
-                ip, QStringLiteral("AUDIO_STREAM 0 ") + remotePath, rawBytes, nullptr, err);
-        }
+    m_streamAbortFlag = true;
+    m_streamAbortFlag = false;
+    auto progBuf = std::make_shared<ProgressiveAudioBuffer>();
 
-        QMetaObject::invokeMethod(this, [this, ok, rawBytes, devId, wantExcl, err, remotePath]() {
-            if (m_curPath != remotePath) return;
-            m_buffering = false;
-            if (!ok || rawBytes.isEmpty()) {
-                m_formatBadge = QStringLiteral("Stream error");
-                emit playbackChanged();
-                emit toastRequested(QStringLiteral("Direct phone audio stream failed: %1").arg(err));
-                return;
-            }
-            m_engine.startFromMemory(
-                rawBytes, devId, wantExcl,
+    if (isLocalFile) {
+        QFile f(remotePath);
+        if (!f.open(QIODevice::ReadOnly)) {
+            m_buffering = false; m_formatBadge = QStringLiteral("File open failed"); emit playbackChanged(); return;
+        }
+        QByteArray all = f.readAll();
+        progBuf->setExpectedTotalSize(all.size());
+        progBuf->append(reinterpret_cast<const uint8_t*>(all.constData()), static_cast<size_t>(all.size()));
+        progBuf->markFinished(false);
+    } else {
+        std::thread([this, ip, remotePath, progBuf]() {
+            QString sErr;
+            bool ok = syncframe::transport::CompanionClient::streamBinaryProgressive(
+                ip, QStringLiteral("AUDIO_STREAM 0 ") + remotePath, m_streamAbortFlag,
+                [progBuf](int64_t totalSz) { progBuf->setExpectedTotalSize(totalSz); },
+                [progBuf](const uint8_t* bytes, size_t len) { progBuf->append(bytes, len); },
+                sErr);
+            progBuf->markFinished(!ok);
+        }).detach();
+    }
+
+    m_buffering = false;
+    m_engine.startFromProgressiveBuffer(
+        progBuf, devId, wantExcl,
                 [this](const AudioStreamFormatInfo& info) {
                     QMetaObject::invokeMethod(this, [this, info]() {
                         m_exclusiveActive = info.exclusiveActive;
@@ -256,9 +270,7 @@ void AudioStudioController::playTrackAtPath(const QString& remotePath) {
                         else if (endedNaturally) playNext();
                     }, Qt::QueuedConnection);
                 });
-            emit playbackChanged();
-        }, Qt::QueuedConnection);
-    }).detach();
+    emit playbackChanged();
 }
 
 void AudioStudioController::fetchCoverAndLyricsAsync(const QString& ip, const QString& remotePath) {
@@ -398,6 +410,57 @@ void AudioStudioController::refreshPhonePlayers() {
         }, Qt::QueuedConnection);
     }).detach();
 }
+QStringList AudioStudioController::playlistNames() const {
+    QStringList names = m_playlists.keys(); names.sort(Qt::CaseInsensitive); return names;
+}
+void AudioStudioController::setSelectedPlaylist(const QString& name) {
+    if (m_selectedPlaylist == name) return;
+    m_selectedPlaylist = name; emit playlistsChanged(); emit libraryChanged();
+}
+void AudioStudioController::createPlaylist(const QString& name) {
+    QString n = name.trimmed(); if (n.isEmpty() || m_playlists.contains(n)) return;
+    m_playlists.insert(n, QStringList{}); savePlaylists(); emit playlistsChanged();
+    emit toastRequested(QStringLiteral("Created playlist: %1").arg(n));
+}
+void AudioStudioController::deletePlaylist(const QString& name) {
+    if (!m_playlists.remove(name)) return;
+    if (m_selectedPlaylist == name) m_selectedPlaylist.clear();
+    savePlaylists(); emit playlistsChanged(); emit libraryChanged();
+}
+void AudioStudioController::addCurrentTrackToPlaylist(const QString& name) {
+    if (m_curPath.isEmpty() || name.trimmed().isEmpty()) return;
+    if (!m_playlists.contains(name)) m_playlists.insert(name, QStringList{});
+    auto& list = m_playlists[name];
+    if (!list.contains(m_curPath)) {
+        list.append(m_curPath); savePlaylists(); emit playlistsChanged(); emit libraryChanged();
+        emit toastRequested(QStringLiteral("Added to playlist: %1").arg(name));
+    }
+}
+void AudioStudioController::removeTrackFromPlaylist(const QString& name, const QString& path) {
+    if (!m_playlists.contains(name)) return;
+    m_playlists[name].removeAll(path); savePlaylists(); emit playlistsChanged(); emit libraryChanged();
+}
+void AudioStudioController::loadPlaylists() {
+    if (m_playlistsPath.isEmpty()) return;
+    QFile f(m_playlistsPath); if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    m_playlists.clear();
+    for (auto it = root.begin(); it != root.end(); ++it) {
+        QStringList paths; for (const QJsonValue& v : it.value().toArray()) paths.append(v.toString());
+        m_playlists.insert(it.key(), paths);
+    }
+}
+void AudioStudioController::savePlaylists() {
+    if (m_playlistsPath.isEmpty()) return;
+    QJsonObject root;
+    for (auto it = m_playlists.begin(); it != m_playlists.end(); ++it) {
+        QJsonArray arr; for (const QString& p : it.value()) arr.append(p);
+        root.insert(it.key(), arr);
+    }
+    QFile f(m_playlistsPath);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+}
+
 void AudioStudioController::launchPreferredPhonePlayer() {
     QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
     if (ip.isEmpty() || m_prefPhonePlayer.isEmpty()) { emit toastRequested(QStringLiteral("Select a phone player first")); return; }

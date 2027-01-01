@@ -141,9 +141,13 @@ Window {
 
                     SlidingPillToggle {
                         Layout.fillWidth: true; implicitHeight: 28; theme: lumina; motion: luminaMotion
-                        options: appState.isRtl ? ["پوشه‌ها", "آهنگ‌ها", "علاقه‌مندی"] : ["Folders", "Tracks", "Favorites"]
+                        options: appState.isRtl ? ["پوشه", "آهنگ", "علاقه", "پلی‌لیست"] : ["Dirs", "Tracks", "Favs", "Lists"]
                         selectedIndex: win.leftTab
-                        onSelected: function(i) { win.leftTab = i; audioState.favoritesOnly = (i === 2); }
+                        onSelected: function(i) {
+                            win.leftTab = i;
+                            audioState.favoritesOnly = (i === 2);
+                            if (i !== 3) audioState.selectedPlaylist = "";
+                        }
                     }
 
                     Rectangle {
@@ -183,8 +187,43 @@ Window {
                             }
                         }
 
+                        ColumnLayout {
+                            visible: win.leftTab === 3
+                            anchors.fill: parent; anchors.margins: 6; spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Rectangle {
+                                    Layout.fillWidth: true; Layout.preferredHeight: 28; radius: 8; color: Qt.rgba(0, 0, 0, 0.30); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+                                    TextField {
+                                        id: newPlField; anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                                        placeholderText: appState.isRtl ? "نام پلی‌لیست جدید..." : "New playlist..."
+                                        color: "#FFFFFF"; placeholderTextColor: "#8C98B0"; font.family: lumina.fontFamily; font.pixelSize: 10
+                                        background: Rectangle { color: "transparent" }
+                                        onAccepted: { audioState.createPlaylist(text); text = ""; }
+                                    }
+                                }
+                                LuminaButton { theme: lumina; motion: luminaMotion; compact: true; active: true; text: "+"; onClicked: { audioState.createPlaylist(newPlField.text); newPlField.text = ""; } }
+                            }
+                            ListView {
+                                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
+                                model: audioState.playlistNames
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    width: ListView.view.width; height: 34; radius: 9
+                                    color: audioState.selectedPlaylist === modelData ? Qt.rgba(lumina.primary.r, lumina.primary.g, lumina.primary.b, 0.28) : Qt.rgba(1, 1, 1, 0.04)
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 6; spacing: 4
+                                        Text { text: modelData; color: "#FFFFFF"; font.family: lumina.fontFamily; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight }
+                                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; minWidthOverride: 34; text: "+♪"; tipText: appState.isRtl ? "افزودن آهنگ فعلی" : "Add Current"; onClicked: audioState.addCurrentTrackToPlaylist(modelData) }
+                                        LuminaButton { theme: lumina; motion: luminaMotion; compact: true; iconOnly: true; iconName: "close"; danger: true; onClicked: audioState.deletePlaylist(modelData) }
+                                    }
+                                    MouseArea { anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor; onClicked: { audioState.selectedPlaylist = modelData; win.leftTab = 1; } }
+                                }
+                            }
+                        }
+
                         ListView {
-                            visible: win.leftTab !== 0
+                            visible: win.leftTab === 1 || win.leftTab === 2
                             anchors.fill: parent; anchors.margins: 6; clip: true; spacing: 4
                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                             model: audioState.tracks

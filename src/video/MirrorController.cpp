@@ -107,7 +107,7 @@ MirrorController::MirrorController(syncframe::transport::ConnectivityController*
     });
 }
 
-MirrorController::~MirrorController() { stopMirror(); m_magicUdp.close(); }
+MirrorController::~MirrorController() { stopAllDexSlots(); stopMirror(); m_magicUdp.close(); }
 
 void MirrorController::setPersianKeyboardMode(bool v) {
     if (m_persianKbMode == v) return;
@@ -272,6 +272,36 @@ void MirrorController::sendPersianText(const QString& text) {
     enqueueControlCommand("INJECT_TEXT_B64 " + std::string(b64.constData(), static_cast<size_t>(b64.size())), false);
 }
 
+int MirrorController::qtKeyToHidUsage(int qtKey) {
+    if (qtKey >= Qt::Key_A && qtKey <= Qt::Key_Z) return 0x04 + (qtKey - Qt::Key_A);
+    if (qtKey >= Qt::Key_1 && qtKey <= Qt::Key_9) return 0x1E + (qtKey - Qt::Key_1);
+    switch (qtKey) {
+        case Qt::Key_0:            return 0x27;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:        return 0x28;
+        case Qt::Key_Escape:       return 0x29;
+        case Qt::Key_Backspace:    return 0x2A;
+        case Qt::Key_Tab:          return 0x2B;
+        case Qt::Key_Space:        return 0x2C;
+        case Qt::Key_Minus:        return 0x2D;
+        case Qt::Key_Equal:        return 0x2E;
+        case Qt::Key_BracketLeft:  return 0x2F;
+        case Qt::Key_BracketRight: return 0x30;
+        case Qt::Key_Backslash:    return 0x31;
+        case Qt::Key_Semicolon:    return 0x33;
+        case Qt::Key_Apostrophe:   return 0x34;
+        case Qt::Key_Comma:        return 0x36;
+        case Qt::Key_Period:       return 0x37;
+        case Qt::Key_Slash:        return 0x38;
+        case Qt::Key_Delete:       return 0x4C;
+        case Qt::Key_Right:        return 0x4F;
+        case Qt::Key_Left:         return 0x50;
+        case Qt::Key_Down:         return 0x51;
+        case Qt::Key_Up:           return 0x52;
+        default:                   return 0;
+    }
+}
+
 bool MirrorController::handlePhysicalKeyPress(int qtKey, int qtModifiers, const QString& text) {
     if (!m_netCtrl || !m_netCtrl->isConnected()) return false;
     const bool ctrl  = (qtModifiers & Qt::ControlModifier) != 0;
@@ -279,6 +309,16 @@ bool MirrorController::handlePhysicalKeyPress(int qtKey, int qtModifiers, const 
     const bool alt   = (qtModifiers & Qt::AltModifier) != 0;
 
     if (ctrl && shift && qtKey == Qt::Key_P) { setPersianKeyboardMode(!m_persianKbMode); return true; }
+
+    int hidUsage = qtKeyToHidUsage(qtKey);
+    if (m_uhidFocused.load() && hidUsage > 0 && !m_persianKbMode) {
+        int modMask = (ctrl ? 0x01 : 0) | (shift ? 0x02 : 0) | (alt ? 0x04 : 0);
+        bool isAsciiOrControl = text.isEmpty() || text.at(0).unicode() < 128;
+        if (isAsciiOrControl) {
+            enqueueControlCommand("UHID_KEY " + std::to_string(modMask) + " " + std::to_string(hidUsage), false);
+            return true;
+        }
+    }
 
     int specialKc = qtSpecialKeyToAndroid(qtKey);
     if (specialKc > 0) { enqueueControlCommand("INJECT_KEY " + std::to_string(specialKc), false); return true; }
@@ -395,8 +435,75 @@ void MirrorController::toggleRecording() {
 void MirrorController::cycleDockEdge() { m_dockEdge = (m_dockEdge + 1) % 4; emit mirrorChanged(); }
 
 void MirrorController::setUhidFocus(bool focused) {
+    m_uhidFocused.store(focused);
     if (!m_netCtrl || !m_netCtrl->daemonRunning()) return;
     enqueueControlCommand(focused ? "UHID_ON" : "UHID_OFF", false);
+}
+
+void MirrorController::startDexSlot(int slot) {
+    if (slot < 0 || slot >= 3) return;
+    if (!m_netCtrl || !m_netCtrl->isConnected() || !m_netCtrl->daemonRunning()) return;
+    stopDexSlot(slot);
+
+    std::lock_guard<std::mutex> lk(m_dexSlotsMutex);
+    auto& st = m_dexSlots[slot];
+    st.stopFlag = false; st.active = true;
+    QString chanId = QStringLiteral("dex_app_%1").arg(slot);
+
+    st.worker = std::thread([this, slot, chanId]() {
+        VideoDecoder decoder;
+        decoder.initialize(VideoCodecId::Hevc, true);
+        VideoStreamAssembler assembler;
+        std::string err;
+        m_netCtrl->runDexSlotVideoLoop(
+            slot, m_dexSlots[slot].stopFlag,
+            [this, slot, chanId, &decoder, &assembler](const uint8_t* bytes, size_t len) {
+                assembler.feed(bytes, len);
+                VideoAccessUnit au;
+                while (assembler.popUnit(au)) {
+                    QImage rgba;
+                    if (decoder.decodeAccessUnit(au.codec, au.nalBytes.data(), au.nalBytes.size(), au.ptsUs, rgba)) {
+                        m_dexSlots[slot].videoW.store(rgba.width());
+                        m_dexSlots[slot].videoH.store(rgba.height());
+                        if (auto* item = MirrorVideoItem::instanceForChannel(chanId)) item->presentFrameThreadSafe(rgba);
+                    }
+                }
+            },
+            nullptr, err);
+        m_dexSlots[slot].active = false;
+    });
+}
+
+void MirrorController::stopDexSlot(int slot) {
+    if (slot < 0 || slot >= 3) return;
+    std::thread old;
+    { std::lock_guard<std::mutex> lk(m_dexSlotsMutex); m_dexSlots[slot].stopFlag = true; old = std::move(m_dexSlots[slot].worker); }
+    if (old.joinable()) old.join();
+    m_dexSlots[slot].active = false;
+    if (auto* item = MirrorVideoItem::instanceForChannel(QStringLiteral("dex_app_%1").arg(slot))) item->clearFrame();
+}
+
+void MirrorController::stopAllDexSlots() { for (int s = 0; s < 3; ++s) stopDexSlot(s); }
+
+void MirrorController::handleDexSlotPointer(int slot, int action, double mouseX, double mouseY, double viewW, double viewH) {
+    if (slot < 0 || slot >= 3 || !m_netCtrl || !m_netCtrl->daemonRunning()) return;
+    int vw = m_dexSlots[slot].videoW.load(), vh = m_dexSlots[slot].videoH.load();
+    auto mp = TouchMapper::mapViewportToNormalized(mouseX, mouseY, viewW, viewH, vw, vh, 0, action != 0);
+    if (!mp.inside) return;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "INJECT_TOUCH %d %.5f %.5f dex:%d", action, mp.normX, mp.normY, slot);
+    m_netCtrl->sendDaemonCommandDirect(QString::fromLatin1(buf));
+}
+
+void MirrorController::handleDexSlotScroll(int slot, double mouseX, double mouseY, double viewW, double viewH, double deltaY) {
+    if (slot < 0 || slot >= 3 || !m_netCtrl || !m_netCtrl->daemonRunning()) return;
+    int vw = m_dexSlots[slot].videoW.load(), vh = m_dexSlots[slot].videoH.load();
+    auto mp = TouchMapper::mapViewportToNormalized(mouseX, mouseY, viewW, viewH, vw, vh, 0);
+    if (!mp.inside) return;
+    double vScroll = (deltaY > 0) ? 1.5 : -1.5;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "INJECT_SCROLL %.5f %.5f %.2f dex:%d", mp.normX, mp.normY, vScroll, slot);
+    m_netCtrl->sendDaemonCommandDirect(QString::fromLatin1(buf));
 }
 
 void MirrorController::toggleMagicInput() {

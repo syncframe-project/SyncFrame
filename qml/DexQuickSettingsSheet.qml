@@ -5,7 +5,7 @@ import QtQuick.Layouts
 LuminaMorphSheet {
     id: root
     signal closeRequested()
-    signal openSettingsRequested()
+    signal openFullSettingsRequested()
 
     property int qsTab: 0
     targetWidth: 376
@@ -26,7 +26,7 @@ LuminaMorphSheet {
                 implicitWidth: batLbl.implicitWidth + 14; implicitHeight: 22; radius: 11; color: Qt.rgba(0.06, 0.72, 0.50, 0.22)
                 Text { id: batLbl; anchors.centerIn: parent; text: (netState.daemonBattery >= 0 ? (netState.daemonBattery + "%") : "--%") + " • " + netState.daemonTempC.toFixed(0) + "°"; color: "#6EE7B7"; font.family: "Consolas"; font.pixelSize: 9; font.weight: Font.Bold }
             }
-            LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "settings"; tipText: appState.isRtl ? "تنظیمات کامل" : "All Settings"; onClicked: { root.closeRequested(); root.openSettingsRequested(); } }
+            LuminaButton { theme: root.theme; motion: root.motion; compact: true; iconOnly: true; iconName: "settings"; tipText: appState.isRtl ? "تنظیمات کامل" : "All Settings"; onClicked: { root.closeRequested(); root.openFullSettingsRequested(); } }
         }
 
         SlidingPillToggle {

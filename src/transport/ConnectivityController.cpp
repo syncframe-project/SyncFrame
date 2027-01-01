@@ -659,8 +659,17 @@ bool ConnectivityController::runDexVideoLoop(const std::atomic<bool>& stopFlag,
                                              const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
                                              const std::function<bool(std::string&)>& popControlCmd,
                                              std::string& outError) {
+    return runDexSlotVideoLoop(0, stopFlag, onVideoBytes, popControlCmd, outError);
+}
+
+bool ConnectivityController::runDexSlotVideoLoop(int slot,
+                                                 const std::atomic<bool>& stopFlag,
+                                                 const std::function<void(const uint8_t*, size_t)>& onVideoBytes,
+                                                 const std::function<bool(std::string&)>& popControlCmd,
+                                                 std::string& outError) {
+    std::string sockName = (slot <= 0) ? "syncframe_dex_v2" : ("syncframe_dex_v2_" + std::to_string(slot));
     return m_transport.runMultiplexedVideoSession(
-        "syncframe_dex_v2",
+        sockName,
         syncframe::daemon::DaemonProtocol::kAbstractSocket,
         stopFlag, onVideoBytes, popControlCmd, outError);
 }

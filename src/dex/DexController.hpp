@@ -1,6 +1,7 @@
 #pragma once
 
 #include "JalaliCalendar.hpp"
+#include "WidgetPluginService.hpp"
 #include "../core/AppState.hpp"
 #include "../core/WallpaperImageProvider.hpp"
 #include "../transport/ConnectivityController.hpp"
@@ -43,6 +44,7 @@ class DexController : public QObject {
     Q_PROPERTY(QString widgetSearchQuery READ widgetSearchQuery WRITE setWidgetSearchQuery NOTIFY widgetsChanged)
     Q_PROPERTY(QVariantList filteredLuminaWidgets READ filteredLuminaWidgets NOTIFY widgetsChanged)
     Q_PROPERTY(QVariantList filteredPhoneWidgets READ filteredPhoneWidgets NOTIFY widgetsChanged)
+    Q_PROPERTY(QVariantList pluginWidgets READ pluginWidgets NOTIFY widgetsChanged)
     Q_PROPERTY(QVariantList activeDesktopWidgets READ activeDesktopWidgets NOTIFY widgetsChanged)
     Q_PROPERTY(QString quickNoteText READ quickNoteText WRITE setQuickNoteText NOTIFY widgetsChanged)
     Q_PROPERTY(int widgetPreviewRevision READ widgetPreviewRevision NOTIFY widgetPreviewsChanged)
@@ -82,6 +84,7 @@ public:
     void setWidgetSearchQuery(const QString& q);
     QVariantList filteredLuminaWidgets() const;
     QVariantList filteredPhoneWidgets() const;
+    QVariantList pluginWidgets() const { return m_pluginWidgets; }
     QVariantList activeDesktopWidgets() const { return m_activeWidgets; }
     QString quickNoteText() const { return m_quickNote; }
     void setQuickNoteText(const QString& txt);
@@ -103,6 +106,7 @@ public:
     Q_INVOKABLE void focusDexWindow(const QString& pkg);
     Q_INVOKABLE void toggleMinimizeDexWindow(const QString& pkg);
     Q_INVOKABLE void closeDexWindow(const QString& pkg);
+    Q_INVOKABLE void minimizeDexWindow(const QString& pkg);
 
     Q_INVOKABLE bool isWidgetActive(const QString& widgetId) const;
     Q_INVOKABLE void toggleDesktopWidget(const QString& widgetId, const QString& title, const QString& kind);
@@ -110,6 +114,9 @@ public:
     Q_INVOKABLE void moveDesktopWidget(const QString& widgetId, double nx, double ny);
     Q_INVOKABLE void setDesktopWidgetScale(const QString& widgetId, int sizeTier);
     Q_INVOKABLE void resizeDexAppDisplay(int widthPx, int heightPx);
+    Q_INVOKABLE void resizeDexSlotDisplay(int slot, int widthPx, int heightPx);
+    Q_INVOKABLE void openPluginUrl(const QString& url);
+    Q_INVOKABLE void refreshPluginWidgets();
     Q_INVOKABLE void togglePomodoro();
     Q_INVOKABLE void resetPomodoro();
     Q_INVOKABLE void dialPhoneNumber(const QString& number);
@@ -162,6 +169,7 @@ private:
     QString m_widgetSearch;
     QVariantList m_luminaCatalog;
     QVariantList m_phoneWidgets;
+    QVariantList m_pluginWidgets;
     QVariantList m_activeWidgets;
     QString m_quickNote = QStringLiteral("یادداشت سریع DeX — SyncFrame 2.0");
     int m_wPrevRev = 1;

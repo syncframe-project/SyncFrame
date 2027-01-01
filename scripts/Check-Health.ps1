@@ -165,6 +165,21 @@ foreach ($f in $cppFiles) {
     if ($clean -match '\bPEM_(?:read|write)_(?!bio_)') { Add-Err "$rel : Non-BIO OpenSSL PEM call (causes Win32 OPENSSL_Applink crash)" }
     if ($clean -match '\bBIO_new_fp\b') { Add-Err "$rel : BIO_new_fp call (causes Win32 OPENSSL_Applink crash)" }
     if ($clean -match '\}\s*else\s*\{[^{}]*\}\s*else\b') { Add-Err "$rel : Duplicate '} else { ... } else' block detected" }
+    if ($f.Extension -eq ".cpp") {
+        $hppPath = $f.FullName -replace '\.cpp$', '.hpp'
+        $hdrTxt = if (Test-Path $hppPath) { Get-Content -Raw -Encoding UTF8 $hppPath } else { "" }
+        $both = $raw + "`n" + $hdrTxt
+        foreach ($rule in @(
+            @('std::mutex', '<mutex>'), @('std::lock_guard', '<mutex>'),
+            @('std::atomic', '<atomic>'), @('std::array', '<array>'),
+            @('std::clamp', '<algorithm>'), @('std::memcpy', '<cstring>'),
+            @('std::thread', '<thread>')
+        )) {
+            if ($clean.Contains($rule[0]) -and -not $both.Contains($rule[1])) {
+                Add-Err "$rel : Missing standard header $($rule[1]) for $($rule[0]) (MSVC strict)"
+            }
+        }
+    }
 }
 if ($script:Errors.Count -eq $cppErrBefore) { Pass-Step "Audited $($cppFiles.Count) C++20 files cleanly." }
 
@@ -213,7 +228,49 @@ foreach ($qf in $qmlFiles) {
         }
     }
 }
-if ($script:Errors.Count -eq $qmlErrBefore) { Pass-Step "Audited $($qmlFiles.Count) QML files - all C++ bindings valid." }
+# Cross-component custom QML signal verification
+$qmlSignals = @{}
+$qmlProps = @{}
+foreach ($qf in $qmlFiles) {
+    $cname = [System.IO.Path]::GetFileNameWithoutExtension($qf.Name)
+    $qraw = Get-Content -Raw -Encoding UTF8 $qf.FullName
+    $sSet = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($sm in [regex]::Matches($qraw, '(?m)^\s{0,8}signal\s+([A-Za-z0-9_]+)\b')) {
+        $sn = $sm.Groups[1].Value
+        [void]$sSet.Add("on" + $sn.Substring(0,1).ToUpper() + $sn.Substring(1))
+    }
+    foreach ($pm in [regex]::Matches($qraw, '(?m)^\s{0,8}(?:required\s+|readonly\s+)?property\s+[A-Za-z0-9_<>.]+\s+([A-Za-z0-9_]+)\b')) {
+        $pn = $pm.Groups[1].Value
+        [void]$sSet.Add("on" + $pn.Substring(0,1).ToUpper() + $pn.Substring(1) + "Changed")
+    }
+    $qmlSignals[$cname] = $sSet
+}
+$qtStdHandlers = @("onCompleted","onDestruction","onWidthChanged","onHeightChanged","onXChanged","onYChanged","onVisibleChanged","onActiveChanged","onClosing","onOpacityChanged","onFocusChanged","onEnabledChanged","onClicked","onPressed","onReleased","onMoved","onSelected","onOpenChanged")
+foreach ($qf in $qmlFiles) {
+    $rel = "qml/" + $qf.Name
+    $qraw = Strip-CLike (Get-Content -Raw -Encoding UTF8 $qf.FullName)
+    foreach ($cname in $qmlSignals.Keys) {
+        foreach ($cm in [regex]::Matches($qraw, "\b$([regex]::Escape($cname))\s*\{")) {
+            $pos = $cm.Index + $cm.Length
+            $depth = 1; $buf = New-Object System.Text.StringBuilder
+            while ($pos -lt $qraw.Length -and $depth -gt 0) {
+                $ch = $qraw[$pos]
+                if ($ch -eq '{') { $depth++ }
+                elseif ($ch -eq '}') { $depth-- }
+                elseif ($depth -eq 1) { [void]$buf.Append($ch) }
+                $pos++
+            }
+            $body = $buf.ToString()
+            foreach ($hm in [regex]::Matches($body, '(?m)(?:^|;)\s*(on[A-Z][A-Za-z0-9_]*)\s*:')) {
+                $hname = $hm.Groups[1].Value
+                if (-not $qmlSignals[$cname].Contains($hname) -and ($qtStdHandlers -notcontains $hname)) {
+                    Add-Err "$rel : Unknown signal handler '$hname' on custom component '$cname'"
+                }
+            }
+        }
+    }
+}
+if ($script:Errors.Count -eq $qmlErrBefore) { Pass-Step "Audited $($qmlFiles.Count) QML files - all C++ bindings & component signals valid." }
 
 Write-Host "[5/8] Auditing Android Companion Kotlin code (companion/)..." -ForegroundColor Cyan
 $ktFiles = Get-ChildItem -Path (Join-Path $root "companion\app\src") -Recurse -Filter "*.kt" -File
@@ -262,6 +319,30 @@ foreach ($kf in $ktFiles) {
                 if ($helperTail -match "\b$leaked\b") {
                     Add-Err "$rel : Out-of-scope variable '$leaked' referenced inside helper @Composable!"
                 }
+            }
+        }
+    }
+}
+# Cross-class Kotlin member resolution check
+$ktMembers = @{}
+foreach ($kf in $ktFiles) {
+    $cls = [System.IO.Path]::GetFileNameWithoutExtension($kf.Name)
+    $kraw = Get-Content -Raw -Encoding UTF8 $kf.FullName
+    $mSet = New-Object 'System.Collections.Generic.HashSet[string]'
+    [void]$mSet.Add("class"); [void]$mSet.Add("java")
+    foreach ($fm in [regex]::Matches($kraw, '\bfun\s+([A-Za-z0-9_]+)\s*\(')) { [void]$mSet.Add($fm.Groups[1].Value) }
+    foreach ($vm in [regex]::Matches($kraw, '\b(?:val|var)\s+([A-Za-z0-9_]+)\b')) { [void]$mSet.Add($vm.Groups[1].Value) }
+    $ktMembers[$cls] = $mSet
+}
+foreach ($kf in $ktFiles) {
+    $rel = $kf.FullName.Substring($root.Length + 1).Replace('\', '/')
+    $kclean = Strip-CLike (Get-Content -Raw -Encoding UTF8 $kf.FullName)
+    foreach ($tcls in @("SyncFrameNotificationListener","ApkUpdateHelper","ThemeBridge","SyncFrameLinkService","WidgetHostBridge","Camera2WebcamStreamer")) {
+        if (-not $ktMembers.ContainsKey($tcls)) { continue }
+        foreach ($rm in [regex]::Matches($kclean, "\b${tcls}\.([A-Za-z0-9_]+)\b")) {
+            $mem = $rm.Groups[1].Value
+            if (-not $ktMembers[$tcls].Contains($mem)) {
+                Add-Err "$rel : Unresolved Kotlin member '${tcls}.${mem}'"
             }
         }
     }

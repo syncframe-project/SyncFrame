@@ -1,0 +1,14 @@
+SyncFrame — Official Attribution Notice
+Copyright (c) 2026 SyncFrame Project (https://github.com/syncframe-project/SyncFrame)
+
+This product includes software originally created and maintained by the
+SyncFrame Project ("SyncFrame", "SyncFrame Link", and "Lumina Frame").
+
+Mandatory Attribution Terms:
+1. All copies, builds, forks, and derivative works MUST retain this NOTICE file
+   and display clear attribution to the SyncFrame Project with a direct link to
+   https://github.com/syncframe-project/SyncFrame in documentation and About screens.
+2. You may NOT remove copyright headers, author credits, or license notices.
+3. Third-party runtime tools optionally downloaded at runtime (such as Android
+   Platform-Tools `adb` and Genymobile `scrcpy`) remain under their respective
+   Apache-2.0 licenses.

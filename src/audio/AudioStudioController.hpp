@@ -58,11 +58,14 @@ class AudioStudioController : public QObject {
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY libraryChanged)
     Q_PROPERTY(QVariantList phonePlayers READ phonePlayers NOTIFY libraryChanged)
     Q_PROPERTY(QString preferredPhonePlayer READ preferredPhonePlayer WRITE setPreferredPhonePlayer NOTIFY settingsChanged)
+    Q_PROPERTY(QStringList playlistNames READ playlistNames NOTIFY playlistsChanged)
+    Q_PROPERTY(QString selectedPlaylist READ selectedPlaylist WRITE setSelectedPlaylist NOTIFY playlistsChanged)
 
 public:
     explicit AudioStudioController(syncframe::transport::ConnectivityController* netCtrl,
                                    syncframe::core::AppState* appState,
                                    syncframe::core::WallpaperImageProvider* imgProv,
+                                   const QString& dataDir = QString(),
                                    QObject* parent = nullptr);
     ~AudioStudioController() override;
 
@@ -118,6 +121,9 @@ public:
     QVariantList phonePlayers() const { return m_phonePlayers; }
     QString preferredPhonePlayer() const { return m_prefPhonePlayer; }
     void setPreferredPhonePlayer(const QString& pkg) { if (m_prefPhonePlayer != pkg) { m_prefPhonePlayer = pkg; emit settingsChanged(); } }
+    QStringList playlistNames() const;
+    QString selectedPlaylist() const { return m_selectedPlaylist; }
+    void setSelectedPlaylist(const QString& name);
 
     void detachImageProvider() { m_imgProv = nullptr; }
 
@@ -135,6 +141,10 @@ public:
     Q_INVOKABLE void adjustVolumeDelta(double delta);
     Q_INVOKABLE void refreshPhonePlayers();
     Q_INVOKABLE void launchPreferredPhonePlayer();
+    Q_INVOKABLE void createPlaylist(const QString& name);
+    Q_INVOKABLE void deletePlaylist(const QString& name);
+    Q_INVOKABLE void addCurrentTrackToPlaylist(const QString& name);
+    Q_INVOKABLE void removeTrackFromPlaylist(const QString& name, const QString& path);
 
 signals:
     void libraryChanged();
@@ -145,6 +155,7 @@ signals:
     void lyricsChanged();
     void activeLyricChanged();
     void devicesChanged();
+    void playlistsChanged();
     void toastRequested(const QString& msg);
 
 private:
@@ -194,6 +205,12 @@ private:
     bool m_favoritesOnly = false;
     QVariantList m_phonePlayers;
     QString m_prefPhonePlayer;
+    QString m_playlistsPath;
+    QHash<QString, QStringList> m_playlists;
+    QString m_selectedPlaylist;
+    std::atomic<bool> m_streamAbortFlag{false};
+    void loadPlaylists();
+    void savePlaylists();
 };
 
 } // namespace syncframe::audio

@@ -82,6 +82,12 @@ public:
     Q_INVOKABLE void toggleRecording();
     Q_INVOKABLE void cycleDockEdge();
     Q_INVOKABLE void setUhidFocus(bool focused);
+    Q_INVOKABLE void startDexSlot(int slot);
+    Q_INVOKABLE void stopDexSlot(int slot);
+    Q_INVOKABLE void stopAllDexSlots();
+    Q_INVOKABLE void handleDexSlotPointer(int slot, int action, double mouseX, double mouseY, double viewW, double viewH);
+    Q_INVOKABLE void handleDexSlotScroll(int slot, double mouseX, double mouseY, double viewW, double viewH, double deltaY);
+    static int qtKeyToHidUsage(int qtKey);
 
     Q_INVOKABLE void toggleMagicInput();
     Q_INVOKABLE void applyFourPointCalibration(double x0, double y0, double x1, double y1,
@@ -122,6 +128,16 @@ private:
     bool m_localPanelOff = false;
     bool m_autoDimmedPanel = false;
     bool m_persianKbMode = false;
+    struct DexSlotWorker {
+        std::thread worker;
+        std::atomic<bool> stopFlag{true};
+        std::atomic<bool> active{false};
+        std::atomic<int> videoW{1280};
+        std::atomic<int> videoH{720};
+    };
+    std::mutex m_dexSlotsMutex;
+    DexSlotWorker m_dexSlots[3];
+    std::atomic<bool> m_uhidFocused{false};
     std::atomic<bool> m_recording{false};
     Mp4VideoRecorder m_mp4Recorder;
     VideoCodecId m_lastCodec = VideoCodecId::Hevc;

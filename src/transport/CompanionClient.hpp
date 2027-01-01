@@ -35,6 +35,12 @@ public:
                                   const std::function<void(int64_t, int64_t)>& progressCb,
                                   QString& outError);
 
+    static bool streamBinaryProgressive(const QString& host, const QString& commandLine,
+                                        const std::atomic<bool>& stopFlag,
+                                        const std::function<void(int64_t totalSize)>& onHeader,
+                                        const std::function<void(const uint8_t*, size_t)>& onChunk,
+                                        QString& outError);
+
     static bool pushFileStream(const QString& host, const QString& localFilePath,
                                const QString& remoteDestPath,
                                const std::function<void(int64_t, int64_t)>& progressCb,

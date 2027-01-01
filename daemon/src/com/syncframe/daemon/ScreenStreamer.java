@@ -27,15 +27,15 @@ public final class ScreenStreamer {
 
     private volatile boolean streaming = false;
     private Thread acceptThread;
-    private Thread dexAcceptThread;
+    private final Thread[] dexAcceptThreads = new Thread[VirtualDisplayManager.MAX_SLOTS];
     private VirtualDisplayManager dexVdm;
     private int screenWidth = 1080;
     private int screenHeight = 2400;
     private volatile int currentRotation = 0;
-    private volatile int dexReqW = 0;
-    private volatile int dexReqH = 0;
-    private volatile int dexReqDpi = 160;
-    private volatile int dexProfileRev = 0;
+    private final int[] dexReqW = new int[]{ 1280, 1024, 1024 };
+    private final int[] dexReqH = new int[]{ 720, 640, 640 };
+    private final int[] dexReqDpi = new int[]{ 160, 170, 170 };
+    private final int[] dexProfileRev = new int[]{ 0, 0, 0 };
     private volatile String activeCapturePath = "idle";
     private volatile String activeCodecLabel = "HEVC";
     private volatile String lastCaptureError = "";
@@ -45,14 +45,20 @@ public final class ScreenStreamer {
     public int getCurrentRotation() { return currentRotation; }
     public int getRotatedWidth()  { return (currentRotation % 2 == 1) ? screenHeight : screenWidth; }
     public int getRotatedHeight() { return (currentRotation % 2 == 1) ? screenWidth : screenHeight; }
-    public synchronized void setDexWindowProfile(int w, int h, int dpi) {
-        dexReqW = Math.max(480, Math.min(1920, (w / 16) * 16));
-        dexReqH = Math.max(360, Math.min(1440, (h / 16) * 16));
-        dexReqDpi = Math.max(120, Math.min(320, dpi));
-        ++dexProfileRev;
+    public synchronized void setDexWindowProfile(int w, int h, int dpi) { setDexWindowProfile(0, w, h, dpi); }
+    public synchronized void setDexWindowProfile(int slot, int w, int h, int dpi) {
+        int s = Math.max(0, Math.min(VirtualDisplayManager.MAX_SLOTS - 1, slot));
+        dexReqW[s] = Math.max(480, Math.min(1920, (w / 16) * 16));
+        dexReqH[s] = Math.max(360, Math.min(1440, (h / 16) * 16));
+        dexReqDpi[s] = Math.max(120, Math.min(320, dpi));
+        ++dexProfileRev[s];
     }
     public synchronized void clearDexWindowProfile() {
-        if (dexReqW != 0 || dexReqH != 0) { dexReqW = 0; dexReqH = 0; ++dexProfileRev; }
+        for (int s = 0; s < VirtualDisplayManager.MAX_SLOTS; ++s) ++dexProfileRev[s];
+    }
+    public synchronized void clearDexWindowProfile(int slot) {
+        int s = Math.max(0, Math.min(VirtualDisplayManager.MAX_SLOTS - 1, slot));
+        ++dexProfileRev[s];
     }
     public boolean isStreaming() { return streaming; }
     public String getActiveCapturePath() { return activeCapturePath; }
@@ -100,11 +106,15 @@ public final class ScreenStreamer {
 
     public void attachDexVirtualDisplayManager(VirtualDisplayManager vdm) { this.dexVdm = vdm; }
     public synchronized void startServer(final int maxDim, final int bitrateBps, final int fps, final EncoderProfiles.CodecCaps caps) {
-        if (dexAcceptThread == null || !dexAcceptThread.isAlive()) {
-            streaming = true;
-            dexAcceptThread = new Thread(() -> runDexVideoLoop(bitrateBps, fps, caps), "SyncFrameDexVideo");
-            dexAcceptThread.setDaemon(true);
-            dexAcceptThread.start();
+        for (int slotIdx = 0; slotIdx < VirtualDisplayManager.MAX_SLOTS; ++slotIdx) {
+            final int s = slotIdx;
+            if (dexAcceptThreads[s] == null || !dexAcceptThreads[s].isAlive()) {
+                streaming = true;
+                String sockName = (s == 0) ? DEX_VIDEO_SOCKET_NAME : (DEX_VIDEO_SOCKET_NAME + "_" + s);
+                dexAcceptThreads[s] = new Thread(() -> runDexVideoLoop(s, sockName, bitrateBps, fps, caps), "SyncFrameDexVideo" + s);
+                dexAcceptThreads[s].setDaemon(true);
+                dexAcceptThreads[s].start();
+            }
         }
         if (acceptThread != null && acceptThread.isAlive()) return;
         probePhysicalSize();
@@ -148,19 +158,12 @@ public final class ScreenStreamer {
 
         while (streaming) {
             int rot = probeDisplayRotation();
-            int startDexRev = dexProfileRev;
-            int srcW, srcH, encW, encH;
-            if (dexReqW > 0 && dexReqH > 0) {
-                srcW = dexReqW; srcH = dexReqH;
-                encW = EncoderProfiles.alignDimension(dexReqW, caps.isMediaTek);
-                encH = EncoderProfiles.alignDimension(dexReqH, caps.isMediaTek);
-            } else {
-                srcW = (rot % 2 == 1) ? screenHeight : screenWidth;
-                srcH = (rot % 2 == 1) ? screenWidth : screenHeight;
-                double scale = Math.min(1.0, (double) maxDim / Math.max(srcW, srcH));
-                encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), caps.isMediaTek);
-                encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), caps.isMediaTek);
-            }
+            int startDexRev = 0;
+            int srcW = (rot % 2 == 1) ? screenHeight : screenWidth;
+            int srcH = (rot % 2 == 1) ? screenWidth : screenHeight;
+            double scale = Math.min(1.0, (double) maxDim / Math.max(srcW, srcH));
+            int encW = EncoderProfiles.alignDimension((int) Math.round(srcW * scale), caps.isMediaTek);
+            int encH = EncoderProfiles.alignDimension((int) Math.round(srcH * scale), caps.isMediaTek);
 
             String mime = "video/avc";
             int codecId = CODEC_H264;
@@ -285,7 +288,7 @@ public final class ScreenStreamer {
                 if (nowMs - lastRotCheckMs >= 250L) {
                     lastRotCheckMs = nowMs;
                     int curRot = probeDisplayRotation();
-                    if ((curRot % 2) != (startRot % 2) || dexProfileRev != startDexRev) return 1;
+                    if ((curRot % 2) != (startRot % 2)) return 1;
                 }
 
                 int outIdx = codec.dequeueOutputBuffer(info, 25_000L);
@@ -365,27 +368,27 @@ public final class ScreenStreamer {
         return null;
     }
 
-    private void runDexVideoLoop(int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
-        try (LocalServerSocket server = new LocalServerSocket(DEX_VIDEO_SOCKET_NAME)) {
+    private void runDexVideoLoop(int slot, String socketName, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
+        try (LocalServerSocket server = new LocalServerSocket(socketName)) {
             while (streaming) {
                 try (LocalSocket client = server.accept()) {
-                    streamIsolatedDexToClient(client, bitrateBps, fps, caps);
+                    streamIsolatedDexToClient(slot, client, bitrateBps, fps, caps);
                 } catch (Throwable ignored) {}
             }
         } catch (Throwable ignored) {}
     }
 
-    private void streamIsolatedDexToClient(LocalSocket client, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
+    private void streamIsolatedDexToClient(int slot, LocalSocket client, int bitrateBps, int fps, EncoderProfiles.CodecCaps caps) {
         if (dexVdm == null) return;
         try {
             DataOutputStream dos = new DataOutputStream(client.getOutputStream());
             String mime = caps.hasHevc ? "video/hevc" : "video/avc";
             int codecId = caps.hasHevc ? CODEC_HEVC : CODEC_H264;
             while (streaming) {
-                int startRev = dexProfileRev;
-                int w = EncoderProfiles.alignDimension(dexReqW > 0 ? dexReqW : 1280, caps.isMediaTek);
-                int h = EncoderProfiles.alignDimension(dexReqH > 0 ? dexReqH : 720, caps.isMediaTek);
-                int dpi = dexReqDpi > 0 ? dexReqDpi : 160;
+                int startRev = dexProfileRev[slot];
+                int w = EncoderProfiles.alignDimension(dexReqW[slot] > 0 ? dexReqW[slot] : 1280, caps.isMediaTek);
+                int h = EncoderProfiles.alignDimension(dexReqH[slot] > 0 ? dexReqH[slot] : 720, caps.isMediaTek);
+                int dpi = dexReqDpi[slot] > 0 ? dexReqDpi[slot] : 160;
                 MediaCodec codec = null; Surface surf = null;
                 try {
                     codec = MediaCodec.createEncoderByType(mime);
@@ -398,10 +401,10 @@ public final class ScreenStreamer {
                     codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                     surf = codec.createInputSurface();
                     codec.start();
-                    if (!dexVdm.createForSurface(w, h, dpi, surf, caps.isMediaTek)) return;
+                    if (!dexVdm.createForSurface(slot, w, h, dpi, surf, caps.isMediaTek)) return;
                     MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                     byte[] copyBuf = new byte[512 * 1024];
-                    while (streaming && dexProfileRev == startRev) {
+                    while (streaming && dexProfileRev[slot] == startRev) {
                         int outIdx = codec.dequeueOutputBuffer(info, 25_000L);
                         if (outIdx >= 0) {
                             try {
@@ -419,9 +422,9 @@ public final class ScreenStreamer {
                         }
                     }
                 } catch (Exception io) {
-                    if (dexProfileRev == startRev) return;
+                    if (dexProfileRev[slot] == startRev) return;
                 } finally {
-                    dexVdm.destroy();
+                    dexVdm.destroySlot(slot);
                     if (codec != null) { try { codec.stop(); } catch (Throwable ignored) {} try { codec.release(); } catch (Throwable ignored) {} }
                     if (surf != null) { try { surf.release(); } catch (Throwable ignored) {} }
                 }
@@ -439,7 +442,7 @@ public final class ScreenStreamer {
             while (streaming && !rotatedFlag[0]) {
                 try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
                 int curRot = probeDisplayRotation();
-                if ((curRot % 2) != (startRot % 2) || dexProfileRev != startDexRev) {
+                if ((curRot % 2) != (startRot % 2)) {
                     rotatedFlag[0] = true;
                     Process p = holder[0];
                     if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) {} }

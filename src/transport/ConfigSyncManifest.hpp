@@ -33,6 +33,7 @@ struct SyncConfigData {
     bool forwardNotifsToWindows = true;
     int widgetRefreshSec = 10;
     bool mediaHotkeysEnabled = true;
+    bool onboardingCompleted = false;
 };
 
 class ConfigSyncManifest {

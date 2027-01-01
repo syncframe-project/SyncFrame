@@ -194,10 +194,19 @@ Window {
             backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
         }
 
-        // FLOATING MULTI-WINDOW ANDROID APP HOST INSIDE DeX
-        DexAppWindow {
-            z: 25
-            backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+        // FLOATING MULTI-WINDOW ANDROID APP HOST INSIDE DeX (Up to 3 Simultaneous Isolated Apps!)
+        Repeater {
+            model: dexState.runningWindows
+            delegate: DexAppWindow {
+                required property var modelData
+                backdropTarget: wallpaperCanvas; sharedBackdrop: sharedGlassBackdrop; theme: lumina; motion: luminaMotion
+                appPkg: modelData.pkg
+                appLabel: modelData.label
+                appIconUrl: modelData.iconUrl
+                slotIndex: modelData.slot !== undefined ? modelData.slot : 0
+                videoChannelId: modelData.channelId !== undefined ? modelData.channelId : "dex_app_0"
+                isMinimized: modelData.minimized === true
+            }
         }
 
         // =====================================================================

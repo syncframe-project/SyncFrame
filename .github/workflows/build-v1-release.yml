@@ -181,6 +181,8 @@ jobs:
             throw "SyncFrameCore.exe --smoke-test FAILED with exit code $($proc.ExitCode)!"
           }
           Remove-Item $logFile -Force -ErrorAction SilentlyContinue
+          if (Test-Path "assets\plugins") { Copy-Item "assets\plugins" "$dist\assets\plugins" -Recurse -Force }
+          foreach ($doc in @("LICENSE","NOTICE","TRADEMARK.md","README.md","CHANGELOG.md")) { if (Test-Path $doc) { Copy-Item $doc "$dist\$doc" -Force } }
           Compress-Archive -Path "$dist\*" -DestinationPath "SyncFrame_v1.0.0_Win64.zip" -Force
           $hWin = (Get-FileHash "SyncFrame_v1.0.0_Win64.zip" -Algorithm SHA256).Hash.ToLower()
           $hApk = (Get-FileHash "assets\apk\SyncFrameLink2.apk" -Algorithm SHA256).Hash.ToLower()

@@ -33,27 +33,28 @@ namespace syncframe::audio {
 namespace {
 
 #ifdef SYNCFRAME_HAS_FFMPEG
-struct MemIoState { const uint8_t* data = nullptr; int64_t size = 0; int64_t pos = 0; };
+struct MemIoState { std::shared_ptr<ProgressiveAudioBuffer> prog; int64_t pos = 0; };
 
 int memReadPacket(void* opaque, uint8_t* buf, int bufSize) {
     auto* st = static_cast<MemIoState*>(opaque);
-    if (!st || st->pos >= st->size) return AVERROR_EOF;
-    int64_t rem = st->size - st->pos;
-    int toCopy = static_cast<int>(std::min<int64_t>(rem, bufSize));
-    std::memcpy(buf, st->data + st->pos, static_cast<size_t>(toCopy));
-    st->pos += toCopy;
-    return toCopy;
+    if (!st || !st->prog) return AVERROR_EOF;
+    int got = st->prog->readAt(st->pos, buf, bufSize);
+    if (got <= 0) return AVERROR_EOF;
+    st->pos += got;
+    return got;
 }
 
 int64_t memSeek(void* opaque, int64_t offset, int whence) {
     auto* st = static_cast<MemIoState*>(opaque);
-    if (!st) return -1;
-    if (whence == AVSEEK_SIZE) return st->size;
+    if (!st || !st->prog) return -1;
+    int64_t total = st->prog->knownSize();
+    if (whence == AVSEEK_SIZE) return total;
     int64_t target = st->pos;
     if (whence == SEEK_SET) target = offset;
     else if (whence == SEEK_CUR) target = st->pos + offset;
-    else if (whence == SEEK_END) target = st->size + offset;
-    if (target < 0 || target > st->size) return -1;
+    else if (whence == SEEK_END) target = total + offset;
+    if (target < 0) return -1;
+    if (total > 0 && target > total) return -1;
     st->pos = target;
     return st->pos;
 }
@@ -133,6 +134,7 @@ QList<AudioOutputDeviceInfo> WasapiAudioEngine::enumerateOutputDevices() {
 
 void WasapiAudioEngine::joinWorker() {
     m_stopFlag = true;
+    if (m_activeProgBuf) m_activeProgBuf->abort();
     std::thread old;
     { std::lock_guard<std::mutex> lk(m_workerMutex); old = std::move(m_worker); }
     if (old.joinable()) old.join();
@@ -218,15 +220,30 @@ bool WasapiAudioEngine::startFromMemory(QByteArray rawAudioBytes,
                                         std::function<void(double, double)> onProgress,
                                         std::function<void(bool, const QString&)> onFinished) {
     if (rawAudioBytes.isEmpty()) return false;
+    auto buf = std::make_shared<ProgressiveAudioBuffer>();
+    buf->setExpectedTotalSize(rawAudioBytes.size());
+    buf->append(reinterpret_cast<const uint8_t*>(rawAudioBytes.constData()), static_cast<size_t>(rawAudioBytes.size()));
+    buf->markFinished(false);
+    return startFromProgressiveBuffer(std::move(buf), deviceId, preferExclusive, std::move(onFormatReady), std::move(onProgress), std::move(onFinished));
+}
+
+bool WasapiAudioEngine::startFromProgressiveBuffer(std::shared_ptr<ProgressiveAudioBuffer> progBuf,
+                                                   const QString& deviceId,
+                                                   bool preferExclusive,
+                                                   std::function<void(const AudioStreamFormatInfo&)> onFormatReady,
+                                                   std::function<void(double, double)> onProgress,
+                                                   std::function<void(bool, const QString&)> onFinished) {
+    if (!progBuf) return false;
     joinWorker();
 
     m_stopFlag = false;
     m_paused = false;
     m_pendingSeekSec.store(-1.0);
+    m_activeProgBuf = progBuf;
     m_active = true;
 
     std::lock_guard<std::mutex> lk(m_workerMutex);
-    m_worker = std::thread([this, bytes = std::move(rawAudioBytes), deviceId, preferExclusive,
+    m_worker = std::thread([this, progBuf = std::move(progBuf), deviceId, preferExclusive,
                             onFormatReady = std::move(onFormatReady),
                             onProgress = std::move(onProgress),
                             onFinished = std::move(onFinished)]() {
@@ -236,7 +253,7 @@ bool WasapiAudioEngine::startFromMemory(QByteArray rawAudioBytes,
 #if defined(_WIN32) && defined(SYNCFRAME_HAS_FFMPEG)
         HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
-        MemIoState memSt{reinterpret_cast<const uint8_t*>(bytes.constData()), bytes.size(), 0};
+        MemIoState memSt{progBuf, 0};
         unsigned char* avioBuf = static_cast<unsigned char*>(av_malloc(65536));
         AVIOContext* avioCtx = avio_alloc_context(avioBuf, 65536, 0, &memSt, &memReadPacket, nullptr, &memSeek);
         AVFormatContext* fmtCtx = avformat_alloc_context();
@@ -455,7 +472,7 @@ bool WasapiAudioEngine::startFromMemory(QByteArray rawAudioBytes,
         if (en) en->Release();
         if (SUCCEEDED(hrCo)) CoUninitialize();
 #else
-        (void)bytes; (void)deviceId; (void)preferExclusive; (void)onFormatReady; (void)onProgress;
+        (void)progBuf; (void)deviceId; (void)preferExclusive; (void)onFormatReady; (void)onProgress;
         errOut = QStringLiteral("WASAPI Audio Engine requires Windows + FFmpeg");
 #endif
 

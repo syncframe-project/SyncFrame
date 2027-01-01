@@ -89,7 +89,7 @@ bool VideoDecoder::initialize(VideoCodecId codecId, bool preferHardware) {
     m_impl->pkt = av_packet_alloc();
     m_impl->frame = av_frame_alloc();
     m_impl->swFrame = av_frame_alloc();
-    m_decoderName = std::string(codecLabel) + (m_hwActive ? " (D3D11VA GPU)" : " (AVX2 SIMD)");
+    m_decoderName = std::string(codecLabel) + (m_hwActive ? " (D3D11VA Zero-Alloc)" : " (AVX2 SIMD)");
     return (m_impl->pkt && m_impl->frame && m_impl->swFrame);
 #else
     (void)codecId; (void)preferHardware;
@@ -126,15 +126,15 @@ bool VideoDecoder::decodeAccessUnit(VideoCodecId codecId, const uint8_t* data, s
 
         if (!m_impl->sws || m_impl->swsW != w || m_impl->swsH != h || m_impl->swsFmt != fmt) {
             if (m_impl->sws) sws_freeContext(m_impl->sws);
-            m_impl->sws = sws_getContext(w, h, fmt, w, h, AV_PIX_FMT_RGBA, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
+            m_impl->sws = sws_getContext(w, h, fmt, w, h, AV_PIX_FMT_RGB0, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
             m_impl->swsW = w; m_impl->swsH = h; m_impl->swsFmt = fmt;
         }
         if (!m_impl->sws) return false;
 
         QImage& slot = m_impl->framePool[m_impl->poolIdx];
         m_impl->poolIdx ^= 1;
-        if (slot.width() != w || slot.height() != h || slot.format() != QImage::Format_RGBA8888 || slot.isDetached() == false) {
-            slot = QImage(w, h, QImage::Format_RGBA8888);
+        if (slot.width() != w || slot.height() != h || slot.format() != QImage::Format_RGBX8888 || slot.isDetached() == false) {
+            slot = QImage(w, h, QImage::Format_RGBX8888);
         }
         uint8_t* dstData[4] = { slot.bits(), nullptr, nullptr, nullptr };
         int dstLines[4] = { static_cast<int>(slot.bytesPerLine()), 0, 0, 0 };

@@ -149,6 +149,11 @@ Canvas {
         } else if (n === "screenshot") {
             rrect(3.5, 5.5, 17, 13, 2.2); ctx.stroke();
             ctx.beginPath(); ctx.arc(12, 12, 3, 0, Math.PI * 2); ctx.stroke();
+        } else if (n === "wifi") {
+            ctx.beginPath(); ctx.arc(12, 18.2, 1.3, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(12, 18.2, 4.8, Math.PI * 1.22, Math.PI * 1.78); ctx.stroke();
+            ctx.beginPath(); ctx.arc(12, 18.2, 8.4, Math.PI * 1.20, Math.PI * 1.80); ctx.stroke();
+            ctx.beginPath(); ctx.arc(12, 18.2, 12.0, Math.PI * 1.20, Math.PI * 1.80); ctx.stroke();
         } else if (n === "dnd") {
             ctx.beginPath(); ctx.arc(13, 12, 7, 0.7, Math.PI * 1.65); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(7, 12); ctx.lineTo(14, 12); ctx.stroke();

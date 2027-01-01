@@ -1,6 +1,8 @@
 #pragma once
 
+#include "ProgressiveAudioBuffer.hpp"
 #include <QByteArray>
+#include <memory>
 #include <QList>
 #include <QString>
 #include <atomic>
@@ -34,6 +36,13 @@ public:
 
     static QList<AudioOutputDeviceInfo> enumerateOutputDevices();
 
+    bool startFromProgressiveBuffer(std::shared_ptr<ProgressiveAudioBuffer> progBuf,
+                                    const QString& deviceId,
+                                    bool preferExclusive,
+                                    std::function<void(const AudioStreamFormatInfo&)> onFormatReady,
+                                    std::function<void(double posSec, double durSec)> onProgress,
+                                    std::function<void(bool endedNaturally, const QString& err)> onFinished);
+
     bool startFromMemory(QByteArray rawAudioBytes,
                          const QString& deviceId,
                          bool preferExclusive,
@@ -64,6 +73,7 @@ private:
     std::atomic<bool> m_paused{false};
     std::atomic<double> m_volume{1.0};
     std::atomic<double> m_pendingSeekSec{-1.0};
+    std::shared_ptr<ProgressiveAudioBuffer> m_activeProgBuf;
 };
 
 } // namespace syncframe::audio

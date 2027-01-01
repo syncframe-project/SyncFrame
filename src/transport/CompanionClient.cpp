@@ -17,7 +17,7 @@ bool isE2eSupportedCmd(const QString& cmd) {
            cmd.startsWith(QStringLiteral("CLIP_SET_B64 ")) || cmd.startsWith(QStringLiteral("SYNC_THEME ")) ||
            cmd.startsWith(QStringLiteral("DND ")) || cmd.startsWith(QStringLiteral("DISMISS_NOTIF ")) ||
            cmd.startsWith(QStringLiteral("REPLY_NOTIF ")) || cmd.startsWith(QStringLiteral("MKDIR ")) ||
-           cmd.startsWith(QStringLiteral("DELETE "));
+           cmd.startsWith(QStringLiteral("DELETE ")) || cmd.startsWith(QStringLiteral("WIDGET_BIND ")) || cmd.startsWith(QStringLiteral("WIDGET_TAP ")) || cmd.startsWith(QStringLiteral("WIDGET_UNBIND ")) || cmd == QStringLiteral("CHECK_STAGED_UPDATE");
 }
 } // namespace
 void CompanionClient::registerGlobalE2EChannel(const QString& host, syncframe::security::SecureChannel* channel) {

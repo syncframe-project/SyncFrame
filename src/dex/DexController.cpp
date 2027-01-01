@@ -68,6 +68,8 @@ DexController::DexController(syncframe::transport::ConnectivityController* netCt
     m_clockTimer.setInterval(1000);
     connect(&m_clockTimer, &QTimer::timeout, this, &DexController::updateClockAndCalendar);
     m_clockTimer.start();
+    m_liveWidgetTimer.setInterval(8000);
+    connect(&m_liveWidgetTimer, &QTimer::timeout, this, &DexController::pollActivePhoneWidgetFrames);
 }
 
 void DexController::initDefaultWidgets() {
@@ -198,9 +200,18 @@ void DexController::enterDexSession() {
     }
     if (m_allApps.isEmpty()) refreshInstalledApps();
     if (m_phoneWidgets.isEmpty()) refreshPhoneWidgets();
+    for (const QVariant& v : m_activeWidgets) {
+        auto m = v.toMap();
+        QString wid = m.value(QStringLiteral("id")).toString();
+        if (wid.startsWith(QStringLiteral("phone:"))) bindPhoneWidgetAsync(wid, m.value(QStringLiteral("sizeTier"), 1).toInt());
+    }
+    int sec = m_appState ? m_appState->widgetRefreshSec() : 10;
+    m_liveWidgetTimer.setInterval(std::clamp(sec, 3, 60) * 1000);
+    m_liveWidgetTimer.start();
 }
 
 void DexController::leaveDexSession() {
+    m_liveWidgetTimer.stop();
     if (!m_runningWindows.isEmpty()) {
         if (m_netCtrl && m_netCtrl->daemonRunning()) m_netCtrl->sendDaemonCommandDirect(QStringLiteral("DEX_DISPLAY_CLEAR"));
         if (m_mirrorCtrl && m_mirrorCtrl->isStreaming() && m_mirrorCtrl->activeTargetChannel() == QStringLiteral("dex_app")) {
@@ -548,6 +559,7 @@ void DexController::toggleDesktopWidget(const QString& widgetId, const QString& 
     m_activeWidgets.append(m);
     saveDexLayout();
     emit widgetsChanged();
+    if (widgetId.startsWith(QStringLiteral("phone:"))) bindPhoneWidgetAsync(widgetId, 1);
 }
 
 void DexController::removeDesktopWidget(const QString& widgetId) {
@@ -556,6 +568,16 @@ void DexController::removeDesktopWidget(const QString& widgetId) {
             m_activeWidgets.removeAt(i);
             saveDexLayout();
             emit widgetsChanged();
+            if (widgetId.startsWith(QStringLiteral("phone:"))) {
+                QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+                int cid = static_cast<int>(qHash(widgetId.mid(6)) & 0x7FFFFFFFu);
+                if (!ip.isEmpty()) {
+                    std::thread([ip, cid]() {
+                        QJsonObject o; QString e;
+                        syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("WIDGET_UNBIND %1").arg(cid), o, e, 1200);
+                    }).detach();
+                }
+            }
             return;
         }
     }
@@ -600,6 +622,98 @@ QString DexController::pomodoroText() const {
 }
 void DexController::togglePomodoro() { m_pomoRunning = !m_pomoRunning; emit pomodoroChanged(); }
 void DexController::resetPomodoro() { m_pomoRunning = false; m_pomoRemainSec = 25 * 60; emit pomodoroChanged(); }
+void DexController::bindPhoneWidgetAsync(const QString& widgetId, int sizeTier) {
+    if (!widgetId.startsWith(QStringLiteral("phone:"))) return;
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty()) return;
+    QString prov = widgetId.mid(6);
+    QString prevKey = QString::number(qHash(prov));
+    int cid = static_cast<int>(qHash(prov) & 0x7FFFFFFFu);
+    int wDp = (sizeTier == 0) ? 240 : ((sizeTier == 2) ? 350 : 284);
+    int hDp = (sizeTier == 0) ? 148 : ((sizeTier == 2) ? 215 : 176);
+
+    std::thread([this, ip, cid, wDp, hDp, prov, prevKey]() {
+        QJsonObject obj; QString err;
+        QString cmd = QStringLiteral("WIDGET_BIND %1 %2 %3 %4").arg(cid).arg(wDp).arg(hDp).arg(prov);
+        if (syncframe::transport::CompanionClient::requestJson(ip, cmd, obj, err, 3500)) {
+            QByteArray png = QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1());
+            QImage img;
+            if (png.size() > 64 && img.loadFromData(png)) {
+                QMetaObject::invokeMethod(this, [this, prevKey, img]() {
+                    if (!m_imgProv) return;
+                    m_imgProv->setWidgetPreview(prevKey, img);
+                    ++m_wPrevRev;
+                    emit widgetPreviewsChanged();
+                }, Qt::QueuedConnection);
+            }
+        }
+    }).detach();
+}
+
+void DexController::pollActivePhoneWidgetFrames() {
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty()) return;
+    QList<QPair<int, QString>> targets;
+    for (const QVariant& v : m_activeWidgets) {
+        QString wid = v.toMap().value(QStringLiteral("id")).toString();
+        if (wid.startsWith(QStringLiteral("phone:"))) {
+            QString prov = wid.mid(6);
+            targets.append({static_cast<int>(qHash(prov) & 0x7FFFFFFFu), QString::number(qHash(prov))});
+        }
+    }
+    if (targets.isEmpty()) return;
+    std::thread([this, ip, targets]() {
+        for (const auto& pr : targets) {
+            QJsonObject obj; QString err;
+            if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("WIDGET_FRAME %1").arg(pr.first), obj, err, 2000)) {
+                QByteArray png = QByteArray::fromBase64(obj.value(QStringLiteral("b64")).toString().toLatin1());
+                QImage img;
+                if (png.size() > 64 && img.loadFromData(png)) {
+                    QString prevKey = pr.second;
+                    QMetaObject::invokeMethod(this, [this, prevKey, img]() {
+                        if (!m_imgProv) return;
+                        m_imgProv->setWidgetPreview(prevKey, img);
+                        ++m_wPrevRev;
+                        emit widgetPreviewsChanged();
+                    }, Qt::QueuedConnection);
+                }
+            }
+        }
+    }).detach();
+}
+
+void DexController::tapPhoneWidget(const QString& widgetId, double xNorm, double yNorm) {
+    if (!widgetId.startsWith(QStringLiteral("phone:"))) return;
+    QString ip = m_netCtrl ? m_netCtrl->activePhoneIp() : QString();
+    if (ip.isEmpty()) return;
+    QString prov = widgetId.mid(6);
+    int cid = static_cast<int>(qHash(prov) & 0x7FFFFFFFu);
+    QString prevKey = QString::number(qHash(prov));
+    double xn = std::clamp(xNorm, 0.0, 1.0);
+    double yn = std::clamp(yNorm, 0.0, 1.0);
+
+    std::thread([this, ip, cid, xn, yn, prevKey]() {
+        QJsonObject obj; QString err;
+        syncframe::transport::CompanionClient::requestJson(
+            ip, QStringLiteral("WIDGET_TAP %1 %2 %3").arg(cid).arg(xn, 0, 'f', 3).arg(yn, 0, 'f', 3),
+            obj, err, 1500);
+        std::this_thread::sleep_for(std::chrono::milliseconds(420));
+        QJsonObject fObj;
+        if (syncframe::transport::CompanionClient::requestJson(ip, QStringLiteral("WIDGET_FRAME %1").arg(cid), fObj, err, 2000)) {
+            QByteArray png = QByteArray::fromBase64(fObj.value(QStringLiteral("b64")).toString().toLatin1());
+            QImage img;
+            if (png.size() > 64 && img.loadFromData(png)) {
+                QMetaObject::invokeMethod(this, [this, prevKey, img]() {
+                    if (!m_imgProv) return;
+                    m_imgProv->setWidgetPreview(prevKey, img);
+                    ++m_wPrevRev;
+                    emit widgetPreviewsChanged();
+                }, Qt::QueuedConnection);
+            }
+        }
+    }).detach();
+}
+
 void DexController::dialPhoneNumber(const QString& number) {
     QString clean; for (QChar ch : number) if (ch.isDigit() || ch == '+' || ch == '*' || ch == '#') clean.append(ch);
     if (clean.isEmpty() || !m_netCtrl || !m_netCtrl->isConnected()) return;

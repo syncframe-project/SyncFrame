@@ -904,8 +904,32 @@ void ConnectivityController::installCompanionApk() {
         }
 
         std::string pmOut, pmErr;
-        m_transport.runShellCommand("pm install -r -g " + remoteApk + " 2>&1; rm -f " + remoteApk, pmOut, pmErr);
+        m_transport.runShellCommand("pm install -r -g " + remoteApk + " 2>&1", pmOut, pmErr);
         bool ok = (pmOut.find("Success") != std::string::npos);
+        if (!ok) {
+            std::string o2, e2;
+            m_transport.runShellCommand("pm install -r " + remoteApk + " 2>&1", o2, e2);
+            if (o2.find("Success") != std::string::npos) { ok = true; pmOut = o2; }
+            else if ((pmOut + o2).find("INSTALL_FAILED_UPDATE_INCOMPATIBLE") != std::string::npos) {
+                std::string o3, e3;
+                m_transport.runShellCommand("pm uninstall com.syncframe.link >/dev/null 2>&1; pm install -g " + remoteApk + " 2>&1", o3, e3);
+                if (o3.find("Success") != std::string::npos) { ok = true; pmOut = o3; }
+            }
+            if (!ok) {
+                std::string o4, e4;
+                m_transport.runShellCommand(
+                    "mkdir -p /sdcard/Android/data/com.syncframe.link/files/updates && "
+                    "cp " + remoteApk + " /sdcard/Android/data/com.syncframe.link/files/updates/SyncFrameLink.apk && "
+                    "cp " + remoteApk + " /sdcard/Download/SyncFrameLink.apk", o4, e4);
+                QString ipNow = activePhoneIp();
+                if (!ipNow.isEmpty()) {
+                    QJsonObject uo; QString ue;
+                    CompanionClient::requestJson(ipNow, QStringLiteral("CHECK_STAGED_UPDATE"), uo, ue, 1200);
+                }
+                pmOut = "Staged SyncFrameLink.apk for 1-Tap In-Place Update (check phone notification / SyncFrame Link banner)";
+            }
+        }
+        { std::string rmO, rmE; m_transport.runShellCommand("rm -f " + remoteApk, rmO, rmE); }
         if (ok) {
             std::string wakeOut, wakeErr;
             m_transport.runShellCommand("am start -n com.syncframe.link/.MainActivity >/dev/null 2>&1", wakeOut, wakeErr);

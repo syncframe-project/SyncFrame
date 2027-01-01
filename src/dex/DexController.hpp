@@ -113,6 +113,7 @@ public:
     Q_INVOKABLE void togglePomodoro();
     Q_INVOKABLE void resetPomodoro();
     Q_INVOKABLE void dialPhoneNumber(const QString& number);
+    Q_INVOKABLE void tapPhoneWidget(const QString& widgetId, double xNorm, double yNorm);
     Q_INVOKABLE void togglePhoneScreenFromDex();
 
 signals:
@@ -131,6 +132,8 @@ private:
     void saveDexLayout();
     void fetchMissingAppIconsAsync(const QString& ip, const QStringList& pkgs);
     void fetchWidgetPreviewsAsync(const QString& ip, const QStringList& providers);
+    void bindPhoneWidgetAsync(const QString& widgetId, int sizeTier);
+    void pollActivePhoneWidgetFrames();
 
     syncframe::transport::ConnectivityController* m_netCtrl = nullptr;
     syncframe::video::MirrorController* m_mirrorCtrl = nullptr;
@@ -141,6 +144,7 @@ private:
     QString m_layoutPath;
 
     QTimer m_clockTimer;
+    QTimer m_liveWidgetTimer;
     QString m_hours = QStringLiteral("12"), m_minutes = QStringLiteral("00"), m_seconds = QStringLiteral("00");
     double m_secProg = 0.0;
     QString m_jalaliShort, m_jalaliFull, m_gregDate, m_jalaliHeader;

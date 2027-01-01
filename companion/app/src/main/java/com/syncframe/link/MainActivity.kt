@@ -56,9 +56,35 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val isActivityResumed = mutableStateOf(true)
+    private var pendingStagedInstall: StagedApkInfo? = null
 
-    override fun onResume() { super.onResume(); isActivityResumed.value = true }
+    override fun onResume() {
+        super.onResume()
+        isActivityResumed.value = true
+        pendingStagedInstall?.let { staged ->
+            if (ApkUpdateHelper.canRequestPackageInstalls(this)) {
+                pendingStagedInstall = null
+                ApkUpdateHelper.launchInPlaceInstall(this, staged.file)
+            }
+        }
+    }
     override fun onPause() { super.onPause(); isActivityResumed.value = false }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(ApkUpdateHelper.EXTRA_TRIGGER_UPDATE, false)) {
+            triggerStagedUpdateInstall()
+        }
+    }
+
+    private fun triggerStagedUpdateInstall() {
+        val staged = ApkUpdateHelper.findStagedUpdateApk(this) ?: return
+        ApkUpdateHelper.cancelUpdateNotification(this)
+        if (!ApkUpdateHelper.launchInPlaceInstall(this, staged.file)) {
+            pendingStagedInstall = staged
+        }
+    }
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         startLinkService()
@@ -69,6 +95,9 @@ class MainActivity : ComponentActivity() {
         ThemeBridge.load(this)
         requestCorePermissions()
         startLinkService()
+        if (intent?.getBooleanExtra(ApkUpdateHelper.EXTRA_TRIGGER_UPDATE, false) == true) {
+            triggerStagedUpdateInstall()
+        }
 
         setContent {
             val isFa = ThemeBridge.language.value != "EN"
@@ -85,6 +114,8 @@ class MainActivity : ComponentActivity() {
             var storageOk by remember { mutableStateOf(hasStoragePerm()) }
             var camOk by remember { mutableStateOf(hasCameraPerm()) }
             var dndOk by remember { mutableStateOf(hasDndPerm()) }
+            var overlayOk by remember { mutableStateOf(hasOverlayPerm()) }
+            var stagedApk by remember { mutableStateOf(ApkUpdateHelper.findStagedUpdateApk(this@MainActivity)) }
             var activeTab by remember { mutableIntStateOf(0) }
 
             LaunchedEffect(isActivityResumed.value) {
@@ -99,6 +130,8 @@ class MainActivity : ComponentActivity() {
                     storageOk = hasStoragePerm()
                     camOk = hasCameraPerm()
                     dndOk = hasDndPerm()
+                    overlayOk = hasOverlayPerm()
+                    stagedApk = ApkUpdateHelper.findStagedUpdateApk(this@MainActivity)
                     delay(800)
                 }
             }
@@ -212,6 +245,26 @@ class MainActivity : ComponentActivity() {
                                 if (pcOnline) Color(0xFF10B981) else (if (serviceOn) pColor else Color(0xFFEF4444)),
                                 tween(240), label = "dot"
                             )
+                            val updInfo = stagedApk
+                            if (updInfo != null) {
+                                GlassOrM3Card(isGlass = isGlass, cardBg = cardBg, radius = cardRadius, primary = pColor, secondary = sColor, highlighted = true) {
+                                    Text(
+                                        if (isFa) "آپدیت جدید آماده است (${updInfo.versionName})" else "New Update Ready (${updInfo.versionName})",
+                                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        if (isFa) "نصب مستقیم روی نسخه فعلی بدون پاک شدن مجوزها" else "1-tap in-place install preserving all granted permissions",
+                                        color = Color(0xFFB4BFD4), fontSize = 11.sp
+                                    )
+                                    JellyActionButton(
+                                        text = if (isFa) "نصب فوری آپدیت" else "Install Update Now",
+                                        containerColor = Color(0xFF10B981), isGlass = isGlass,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { triggerStagedUpdateInstall() }
+                                    )
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(cardBg).border(1.dp, pColor.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -348,6 +401,15 @@ Service Port: 53560 • MagicUDP: 53555", color = Color(0xFFB4BFD4), fontSize = 
                                 granted = notifOk, btnText = if (isFa) "تنظیمات" else "Open",
                                 isGlass = isGlass, primary = pColor, secondary = sColor, cardBg = cardBg, cardRadius = cardRadius,
                                 onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                            )
+
+                            PermissionCard(
+                                iconType = "overlay",
+                                title = if (isFa) "میزبانی ویجت زنده گوشی (Overlay)" else "Live Phone Widgets (Overlay)",
+                                subtitle = if (overlayOk) (if (isFa) "فعال — WidgetHostBridge آماده نمایش و لمس زنده" else "Active — WidgetHostBridge live render & tap ready") else (if (isFa) "برای نمایش زنده ویجت‌های گوشی روی DeX فعال کن" else "Enable Display Over Other Apps for live DeX widgets"),
+                                granted = overlayOk, btnText = if (isFa) "تنظیمات" else "Open",
+                                isGlass = isGlass, primary = pColor, secondary = sColor, cardBg = cardBg, cardRadius = cardRadius,
+                                onClick = { openOverlayPermission() }
                             )
 
                             PermissionCard(
@@ -524,6 +586,16 @@ Service Port: 53560 • MagicUDP: 53555", color = Color(0xFFB4BFD4), fontSize = 
     private fun hasStoragePerm(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
         else ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasOverlayPerm(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+
+    private fun openOverlayPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+            catch (_: Throwable) {}
+        }
+    }
 
     private fun hasDndPerm(): Boolean {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager

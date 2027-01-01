@@ -87,6 +87,7 @@ class SyncFrameLinkService : Service() {
     private var serverSocket: ServerSocket? = null
     @Volatile private var activeWebcamSocket: Socket? = null
     private lateinit var webcamStreamer: Camera2WebcamStreamer
+    private lateinit var widgetBridge: WidgetHostBridge
     private val e2eSession = SyncFrameCryptoSession()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -94,6 +95,11 @@ class SyncFrameLinkService : Service() {
         super.onCreate()
         ThemeBridge.load(this)
         webcamStreamer = Camera2WebcamStreamer(this)
+        widgetBridge = WidgetHostBridge(this)
+        widgetBridge.start()
+        ApkUpdateHelper.findStagedUpdateApk(this)?.let { upd ->
+            ApkUpdateHelper.postUpdateReadyNotification(this, upd.versionName)
+        }
         createNotificationChannel()
         val hasCam = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val fgType = if (Build.VERSION.SDK_INT >= 30 && hasCam) {
@@ -117,6 +123,7 @@ class SyncFrameLinkService : Service() {
     override fun onDestroy() {
         isRunning = false
         webcamStreamer.stop()
+        try { widgetBridge.stop() } catch (_: Throwable) {}
         try { activeWebcamSocket?.close() } catch (_: Throwable) {}
         activeWebcamSocket = null
         try { serverSocket?.close() } catch (_: Throwable) {}
@@ -260,6 +267,26 @@ class SyncFrameLinkService : Service() {
             }
             cmd.startsWith("MKDIR ") -> { val f = File(cmd.substring(6).trim()); """{"ok":${f.exists() || f.mkdirs()}}""" }
             cmd.startsWith("DELETE ") -> { val f = File(cmd.substring(7).trim()); """{"ok":${if (f.exists()) f.deleteRecursively() else false}}""" }
+            cmd.startsWith("WIDGET_BIND ") -> {
+                val p = cmd.substring(12).trim().split(" ", limit = 4)
+                val cid = p.getOrNull(0)?.toIntOrNull() ?: 0
+                val r = widgetBridge.bindWidgetBlocking(cid, p.getOrNull(3).orEmpty().trim(), p.getOrNull(1)?.toIntOrNull() ?: 280, p.getOrNull(2)?.toIntOrNull() ?: 170)
+                """{"ok":${r.first},"status":"${esc(r.second)}","overlay":${widgetBridge.hasOverlayPermission()},"b64":"${widgetBridge.getLatestFrameBase64(cid)}"}"""
+            }
+            cmd.startsWith("WIDGET_TAP ") -> {
+                val p = cmd.substring(11).trim().split(" ")
+                val ok = widgetBridge.dispatchTap(p.getOrNull(0)?.toIntOrNull() ?: 0, p.getOrNull(1)?.toDoubleOrNull() ?: 0.5, p.getOrNull(2)?.toDoubleOrNull() ?: 0.5)
+                """{"ok":$ok}"""
+            }
+            cmd.startsWith("WIDGET_UNBIND ") -> {
+                widgetBridge.unbindWidget(cmd.substring(14).trim().toIntOrNull() ?: 0)
+                """{"ok":true}"""
+            }
+            cmd == "CHECK_STAGED_UPDATE" -> {
+                val upd = ApkUpdateHelper.findStagedUpdateApk(this)
+                if (upd != null) ApkUpdateHelper.postUpdateReadyNotification(this, upd.versionName)
+                """{"ok":true,"available":${upd != null},"versionCode":${upd?.versionCode ?: 0},"versionName":"${esc(upd?.versionName.orEmpty())}"}"""
+            }
             else -> """{"ok":false,"error":"unsupported_e2e_cmd"}"""
         }
     }
@@ -518,6 +545,44 @@ class SyncFrameLinkService : Service() {
                     }
                     sb.append("]}")
                     writeLineUtf8(dos, sb.toString())
+                }
+
+                reqLine.startsWith("WIDGET_BIND ") -> {
+                    val parts = reqLine.substring(12).trim().split(" ", limit = 4)
+                    val cid = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                    val wDp = parts.getOrNull(1)?.toIntOrNull() ?: 280
+                    val hDp = parts.getOrNull(2)?.toIntOrNull() ?: 170
+                    val prov = parts.getOrNull(3).orEmpty().trim()
+                    val res = widgetBridge.bindWidgetBlocking(cid, prov, wDp, hDp)
+                    val b64 = widgetBridge.getLatestFrameBase64(cid)
+                    writeLineUtf8(dos, """{"ok":${res.first},"status":"${esc(res.second)}","overlay":${widgetBridge.hasOverlayPermission()},"b64":"$b64"}""")
+                }
+
+                reqLine.startsWith("WIDGET_FRAME ") -> {
+                    val cid = reqLine.substring(13).trim().toIntOrNull() ?: 0
+                    val b64 = widgetBridge.refreshWidgetSync(cid)
+                    writeLineUtf8(dos, """{"ok":${b64.isNotEmpty()},"b64":"$b64","status":"${esc(widgetBridge.getLatestStatus(cid))}"}""")
+                }
+
+                reqLine.startsWith("WIDGET_TAP ") -> {
+                    val parts = reqLine.substring(11).trim().split(" ")
+                    val cid = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                    val xn = parts.getOrNull(1)?.toDoubleOrNull() ?: 0.5
+                    val yn = parts.getOrNull(2)?.toDoubleOrNull() ?: 0.5
+                    val ok = widgetBridge.dispatchTap(cid, xn, yn)
+                    writeLineUtf8(dos, """{"ok":$ok}""")
+                }
+
+                reqLine.startsWith("WIDGET_UNBIND ") -> {
+                    val cid = reqLine.substring(14).trim().toIntOrNull() ?: 0
+                    widgetBridge.unbindWidget(cid)
+                    writeLineUtf8(dos, """{"ok":true}""")
+                }
+
+                reqLine == "CHECK_STAGED_UPDATE" -> {
+                    val upd = ApkUpdateHelper.findStagedUpdateApk(this)
+                    if (upd != null) ApkUpdateHelper.postUpdateReadyNotification(this, upd.versionName)
+                    writeLineUtf8(dos, """{"ok":true,"available":${upd != null},"versionCode":${upd?.versionCode ?: 0},"versionName":"${esc(upd?.versionName.orEmpty())}"}""")
                 }
 
                 reqLine.startsWith("WIDGET_PREVIEW ") -> {

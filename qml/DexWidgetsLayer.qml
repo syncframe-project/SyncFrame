@@ -263,11 +263,22 @@ Item {
                     Text { text: modelData.title; color: "#FFFFFF"; font.family: root.theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold; Layout.fillWidth: true; elide: Text.ElideRight }
                 }
                 Rectangle {
+                    id: phoneWBox
                     Layout.fillWidth: true; Layout.fillHeight: true; radius: 12; color: Qt.rgba(0, 0, 0, 0.26); clip: true
                     Image {
                         anchors.fill: parent; anchors.margins: 4
                         source: modelData.previewKey ? ("image://sfwall/wprev_" + modelData.previewKey + "?v=" + dexState.widgetPreviewRevision) : ""
                         fillMode: Image.PreserveAspectFit; smooth: true
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: function(m) {
+                            if (phoneWBox.width > 4 && phoneWBox.height > 4) {
+                                dexState.tapPhoneWidget(wHost.wId, m.x / phoneWBox.width, m.y / phoneWBox.height);
+                            }
+                        }
                     }
                 }
             }
